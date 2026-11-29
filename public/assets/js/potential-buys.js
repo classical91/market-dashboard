@@ -360,12 +360,12 @@
   }
 
   function stackCard(tag, items) {
-    // The folder's cover is its oldest screenshot,
-    // with the next-oldest ones peeking out behind it.
-    var byAge = items.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    // The folder's cover is its latest screenshot, with the next-newest ones
+    // peeking out behind it. "Since" and the red marker still follow the oldest.
+    var byAge = items.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
     var top = byAge[0];
     var name = "$" + tag;
-    var since = top.createdAt;
+    var since = byAge[byAge.length - 1].createdAt;
     var stale = isStale(since);
     var peeks = byAge.slice(1, 3).map(function (item, i) {
       return '<img class="pb-stack-peek pb-stack-peek-' + (i + 1) + '" src="' + escapeHtml(item.url) + '" alt="" loading="lazy" />';
