@@ -98,8 +98,12 @@
           <strong>Show in Share Sheet</strong> and set it to receive <strong>Images</strong>.</li>
         <li>First add <strong>Ask for Input</strong> (Text) with the prompt <strong>Ticker?</strong>. It goes before the
           repeat, so one answer covers every screenshot you share at once.</li>
-        <li>Add <strong>Repeat with Each</strong> item in <strong>Shortcut Input</strong> (so several screenshots go at once).</li>
-        <li>Inside the repeat, add <strong>Convert Image</strong> &rarr; <strong>JPEG</strong> (camera photos are HEIC, which browsers can't show).</li>
+        <li>Add <strong>Repeat with Each</strong> item in <strong>Shortcut Input</strong> (so several screenshots go at once).
+          Shortcuts fills this in with <strong>Provided Input</strong> (your ticker) on its own: tap it and pick
+          <strong>Shortcut Input</strong>. Left as it is, the ticker text gets sent as the picture, and every upload
+          shows up as a blank white page with just the ticker in the corner.</li>
+        <li>Inside the repeat, add <strong>Convert Image</strong> &rarr; <strong>JPEG</strong> (camera photos are HEIC, which browsers can't show).
+          Its image must be <strong>Repeat Item</strong>, not <strong>Provided Input</strong>.</li>
         <li>Then <strong>Get Contents of URL</strong>:
           <ul>
             <li>URL: <code id="pbUploadUrl">/api/potential-buys/upload</code></li>
