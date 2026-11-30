@@ -49,6 +49,7 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     page.on("pageerror", err => errors.push(err.message));
     t.after(() => assert.deepEqual(errors, [], "no uncaught page errors"));
     const deletes = [];
+    const posts = [];
     const cards = [card("BTCUSDT", "1W", "ALIGNED", 3), card("XRPUSDT", "4h", "ALIGNED", 2), card("BTCUSDT", "4h", "QUIET", 1)];
     await context.route("**/api/**", async route => {
       const request = route.request();
@@ -63,6 +64,13 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
         await route.fulfill({ json: { tokens: ["BTCUSDT", "XRPUSDT"] } });
       } else if (url.pathname === "/api/watchlist") {
         await route.fulfill({ json: { items: cards.map(({ symbol, interval }) => ({ symbol, interval })) } });
+      } else if (url.pathname === "/api/active-trade-shots" && request.method() === "POST") {
+        const item = {
+          id: "posted-" + (posts.length + 1), batch: url.searchParams.get("batch"), label: url.searchParams.get("label") || "",
+          timeframe: url.searchParams.get("timeframe") || undefined, createdAt: Date.now(), url: "/assets/images/market-command-mark.png",
+        };
+        posts.push(url);
+        await route.fulfill({ status: 201, json: { item } });
       } else if (url.pathname === "/api/active-trade-shots") {
         await route.fulfill({ json: { items: options.notes || [] } });
       } else {
@@ -71,7 +79,7 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     });
     await page.goto(base + "/pattern-scanner-trades.html");
     await page.locator(".tc-card").last().waitFor();
-    return { page, deletes };
+    return { page, deletes, posts };
   }
 
   await t.test("Cancel and Escape never send a deletion and restore focus", async t => {
@@ -165,7 +173,7 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     await folder.click();
     assert.equal(await panel.locator("#ts-count").textContent(), "5 entries · 6 images");
     const firstEntry = panel.locator(".ts-entry").first();
-    const screenshot = firstEntry.locator("img[data-zoomable]");
+    const screenshot = firstEntry.locator(".ts-shot img");
     await screenshot.scrollIntoViewIfNeeded();
     await screenshot.evaluate(image => image.decode());
     for (const viewport of [{ width: 1366, height: 620 }, { width: 1280, height: 600 }]) {
@@ -236,7 +244,7 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     await folder.click();
 
     const compact = notesPage.getByRole("button", { name: "Compact view" });
-    const charts = firstEntry.locator("img[data-zoomable]");
+    const charts = firstEntry.locator(".ts-shot img");
     const firstChart = charts.first();
     assert.equal(await charts.count(), 2);
     await firstChart.evaluate(image => image.decode());
@@ -254,9 +262,16 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     assert.equal(await firstEntry.count(), 0);
     assert.equal(await compact.getAttribute("aria-pressed"), "true");
     await folder.click();
+    // Tapping a photo opens its note; the chart zooms from the reader.
     await firstChart.click();
+    const noteReader = notesPage.getByRole("dialog", { name: "Trade note" });
+    await noteReader.getByText("End of write-up").waitFor();
+    await noteReader.locator("img[data-zoomable]").first().click();
     await notesPage.getByRole("dialog", { name: "Image viewer" }).waitFor();
     await notesPage.keyboard.press("Escape");
+    assert.equal(await noteReader.isVisible(), true);
+    await notesPage.keyboard.press("Escape");
+    assert.equal(await noteReader.isVisible(), false);
 
     for (const width of [1520, 390, 320]) {
       await notesPage.setViewportSize({ width, height: 900 });
@@ -273,5 +288,67 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     await notesPage.getByRole("link", { name: "Back to Active Trades", exact: true }).click();
     await notesPage.waitForURL("**/pattern-scanner-trades.html");
     assert.deepEqual(errors, []);
+  });
+
+  await t.test("trade notes carry a timeframe, stamp each photo, open from a photo, and open all", async t => {
+    const chart = "/assets/images/market-command-mark.png";
+    const notes = [
+      { id: "shot-1", batch: "b1", label: "$BTC\nWedge retest, stop under 60k", timeframe: "4H", createdAt: 1700000003000, url: chart },
+      { id: "shot-2", batch: "b2", label: "$BTC Daily view", timeframe: "1D", createdAt: 1700000002000, url: chart },
+      { id: "shot-3", batch: "b3", label: "$ETH", timeframe: "1W", createdAt: 1700000001000, url: chart },
+      { id: "shot-4", batch: "b4", label: "$ETH range", createdAt: 1700000000000, url: chart },
+    ];
+    const { page, posts } = await open(t, { notes, viewport: { width: 390, height: 844 } });
+    await page.goto(base + "/trade-notes.html");
+    const list = page.locator("#ts-list");
+    const btcFolder = list.locator('[data-folder="BTC"]');
+    await btcFolder.waitFor();
+    // The folder names its timeframes; its preview photos carry ticker, timeframe and time.
+    assert.deepEqual(await btcFolder.locator(".ts-folder-head .ts-tf").allTextContents(), ["4H", "1D"]);
+    assert.match(await btcFolder.locator(".ts-peek .ts-stamp").first().textContent(), /^\$BTC · 4H/);
+
+    // Tapping a preview photo opens that note, not just the picture.
+    await btcFolder.locator(".ts-peek").first().click();
+    const reader = page.getByRole("dialog", { name: "Trade note" });
+    await reader.getByText("Wedge retest, stop under 60k").waitFor();
+    assert.equal(await reader.locator(".ts-reader-meta .ts-tf").textContent(), "4H");
+    await reader.getByRole("button", { name: "Close note" }).click();
+
+    // Open all opens every folder and stays on after a reload; Close all undoes it.
+    const openAll = page.getByRole("button", { name: "Open all" });
+    await openAll.click();
+    assert.equal(await list.locator(".ts-folder.is-open").count(), 2);
+    assert.equal(await list.locator(".ts-entry .ts-shot .ts-stamp").count(), 4);
+    // An open folder counts its entries per timeframe, shortest first, in place of the head's chips.
+    assert.deepEqual(await btcFolder.locator(".ts-tf-tally .ts-tf").allTextContents(), ["4H×1", "1D×1"]);
+    assert.deepEqual(await list.locator('[data-folder="ETH"] .ts-tf-tally .ts-tf').allTextContents(), ["1W×1", "No timeframe×1"]);
+    assert.equal(await btcFolder.locator(".ts-folder-head .ts-tf").count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.reload();
+    await list.locator(".ts-folder.is-open").first().waitFor();
+    assert.equal(await list.locator(".ts-folder.is-open").count(), 2);
+    if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "trade-notes-open-all-390.png"), fullPage: true });
+    await page.getByRole("button", { name: "Close all" }).click();
+    assert.equal(await list.locator(".ts-folder.is-open").count(), 0);
+
+    // The composer's timeframe goes up with the screenshots, tidied.
+    await page.getByText("Add a trade note", { exact: true }).click();
+    await page.getByRole("combobox", { name: "Ticker for the next screenshots" }).fill("sol");
+    const tf = page.getByRole("combobox", { name: /Chart timeframe, like/ });
+    await tf.fill("soon");
+    await page.evaluate(async url => {
+      const blob = await (await fetch(url)).blob();
+      const data = new DataTransfer();
+      data.items.add(new File([blob], "chart.png", { type: "image/png" }));
+      document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, chart);
+    await page.getByRole("button", { name: "Post note", exact: true }).click();
+    assert.match(await page.locator("#ts-status").textContent(), /isn't a timeframe/);
+    assert.equal(posts.length, 0);
+    await tf.fill("4h");
+    await page.getByRole("button", { name: "Post note", exact: true }).click();
+    await page.locator("#ts-status").getByText("Saved 1 image to $SOL 4H.").waitFor();
+    assert.equal(posts[0].searchParams.get("timeframe"), "4H");
+    assert.match(await list.locator(".ts-entry .ts-stamp").first().textContent(), /^\$SOL · 4H/);
   });
 });

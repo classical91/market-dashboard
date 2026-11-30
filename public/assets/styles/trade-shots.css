@@ -54,7 +54,7 @@
 .ts-panel .ts-compose > summary { padding: 8px 10px; }
 .ts-panel .ts-composer { padding: 0 10px 10px; }
 
-.ts-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ts-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(88px, 120px); gap: 6px; }
 .ts-input {
   min-width: 0;
   padding: 7px 9px;
@@ -66,6 +66,7 @@
   font-size: 12px;
 }
 .ts-input--ticker { text-transform: uppercase; font-weight: 700; }
+.ts-input--tf { font-weight: 700; }
 /* The note: a multi-line box under the ticker, full panel width. */
 .ts-input--note {
   width: 100%;
@@ -166,6 +167,27 @@
   color: #79f2c0;
 }
 .ts-ticker--none { color: #8892a6; font-weight: 600; }
+/* Chart timeframe beside the ticker: 4H, 1D. */
+.ts-tf {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid rgba(77, 163, 255, 0.35);
+  border-radius: 5px;
+  background: rgba(77, 163, 255, 0.1);
+  color: #9fcbff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.ts-tf--more { border-style: dashed; color: #8892a6; }
+/* An open folder's count of entries per timeframe: 4H ×3 · 1D ×2. */
+.ts-tf-tally { display: flex; flex-wrap: wrap; gap: 5px; }
+.ts-tf--count { gap: 4px; font-size: 11px; }
+.ts-tf-n { color: #cfe6ff; font-weight: 700; opacity: 0.8; }
+.ts-tf--none { border-style: dashed; border-color: rgba(137, 158, 196, 0.35); background: transparent; color: #8892a6; }
+.ts-tf--none .ts-tf-n { color: #8892a6; }
 /* Outcome sticker beside the ticker: how the trade ended. Slightly tilted so it
    reads as a sticker slapped on the note, not another ticker chip. */
 .ts-sticker {
@@ -356,6 +378,51 @@ html.ts-reader-lock { overflow: hidden; }
 }
 .ts-thumbs:not(.ts-thumbs--many) .ts-thumb img { aspect-ratio: auto; max-height: 220px; object-fit: contain; }
 .ts-thumb img:hover { border-color: rgba(255, 93, 93, 0.85); }
+/* A photo is a button: tapping it opens the note in the reader. */
+.ts-shot {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ts-shot img { cursor: pointer; }
+.ts-shot:hover img { border-color: rgba(255, 93, 93, 0.85); }
+.ts-shot:focus-visible { outline: 2px solid var(--blue, #4da3ff); outline-offset: 2px; }
+/* Ticker · timeframe and the time it was posted, printed on the photo. */
+.ts-stamp {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: calc(100% - 10px);
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(5, 8, 15, 0.78);
+  color: #c4cad6;
+  font-size: 10.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.ts-stamp-tag { color: #fff; font-weight: 800; letter-spacing: 0.02em; }
+.ts-stamp-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The folder's small preview tiles: stack the stamp so both lines fit. */
+.ts-peek .ts-stamp { left: 3px; bottom: 3px; max-width: calc(100% - 6px); flex-direction: column; gap: 0; padding: 2px 4px; font-size: 8.5px; }
+.ts-peek .ts-stamp > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ts-reader-shot { position: relative; margin: 0; }
+.ts-reader-shot .ts-stamp { left: 8px; bottom: 8px; font-size: 12px; }
+.ts-reader-empty { color: #8892a6; font-style: italic; }
+
 .ts-thumb-x {
   position: absolute;
   top: 4px;
@@ -393,7 +460,7 @@ html.ts-reader-lock { overflow: hidden; }
 .ts-thumb-x:focus-visible { outline: 2px solid var(--blue, #4da3ff); outline-offset: 1px; }
 
 .ts-edit { display: grid; gap: 6px; margin-top: 6px; }
-.ts-edit .ts-input--ticker { max-width: 150px; }
+.ts-edit .ts-fields { max-width: 280px; }
 .ts-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .ts-edit-actions .ts-btn { white-space: nowrap; }
 .ts-edit-actions [data-role="edit-add"] { margin-right: auto; }
@@ -440,6 +507,7 @@ html.ts-reader-lock { overflow: hidden; }
 .ts-folder.is-open .ts-chevron { transform: rotate(180deg); }
 .ts-folder-peek { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0 10px 10px; }
 .ts-folder-peek img {
+  display: block;
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;

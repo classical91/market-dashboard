@@ -30,9 +30,11 @@ function firstText(...values) {
  *   POST   /       one screenshot: the raw image bytes as the body, with an
  *                  image Content-Type. Optional `?label=` (ticker or note)
  *                  and `?batch=` (screenshots sent together share one).
+ *                  Active Trades' notes also take `?timeframe=` (4H, 1D…).
  *   PATCH  /:id    { label } — rename it. Active Trades' notes also take
  *                  { outcome: "tp" | "sl" | "liquidated" | "" } — how the
- *                  trade ended; sent alone, it leaves the label as it is.
+ *                  trade ended — and { timeframe: "4H" | "" }, the chart's
+ *                  timeframe; sent alone, either leaves the label as it is.
  *   PUT    /:id/image  the cropped picture (raw image bytes) replaces the
  *                  stored one; id, label and folders stay the same.
  *   DELETE /:id    remove it for good.
@@ -154,7 +156,11 @@ function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateL
   router.post("/", imageBody, (req, res, next) => {
     try {
       const bytes = Buffer.isBuffer(req.body) ? req.body : null;
-      const item = potentialBuysStore.add(bytes, { label: req.query.label, batch: req.query.batch });
+      const item = potentialBuysStore.add(bytes, {
+        label: req.query.label,
+        batch: req.query.batch,
+        timeframe: req.query.timeframe,
+      });
       res.status(201).json({ item });
     } catch (err) {
       next(err);
@@ -164,7 +170,11 @@ function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateL
   router.patch("/:id", (req, res, next) => {
     try {
       const body = req.body && typeof req.body === "object" ? req.body : {};
-      const item = potentialBuysStore.update(req.params.id, { label: body.label, outcome: body.outcome });
+      const item = potentialBuysStore.update(req.params.id, {
+        label: body.label,
+        outcome: body.outcome,
+        timeframe: body.timeframe,
+      });
       res.json({ item });
     } catch (err) {
       next(err);
