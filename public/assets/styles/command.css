@@ -1024,3 +1024,12 @@ header, .back, .back-group { display: none !important; }
 }
 .cards > .cards--sub.collapsed { margin: 0; border-top-color: transparent; }
 .cards > .cards--sub .card { padding-left: 27px; }
+
+/* iOS Safari zooms the page into any focused text field under 16px (ticker
+   searches, trade-note editors, filters). On touch screens every typeable
+   field is at least 16px, overriding smaller per-page sizes. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  select,
+  textarea { font-size: 16px !important; }
+}
