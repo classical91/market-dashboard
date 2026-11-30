@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { withExclusiveLock, writeJsonAtomic, readJsonStore } = require("./json-file-lock");
-const { formatLabel, extractTags } = require("../../public/assets/js/ticker-label");
+const { formatLabel, extractTags, timeframe: tickerTimeframe } = require("../../public/assets/js/ticker-label");
 
 /**
  * Potential Buys — a holding area for screenshots of stocks and crypto tokens
@@ -168,6 +168,16 @@ function normalizeOutcome(value) {
   return clean;
 }
 
+/** A chart timeframe ("4h" → "4H", see ticker-label.js); "" clears it. */
+function normalizeTimeframe(value) {
+  const clean = tickerTimeframe(value);
+  if (clean === null) {
+    const shown = typeof value === "string" ? `"${value.trim().slice(0, 12)}"` : "That";
+    throw httpError(`${shown} isn't a timeframe. Use one like 15m, 1H, 4H, 1D or 1W.`, 400);
+  }
+  return clean;
+}
+
 function normalizeLabel(value, maxChars = MAX_LABEL_CHARS) {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw httpError("label must be text", 400);
@@ -180,7 +190,8 @@ class PotentialBuysStore {
    * name used in error messages, so another page (Active Trades' screenshot
    * notes) can keep its own separate collection with the same rules.
    * `maxLabelChars` lets that collection take longer notes, and
-   * `outcomes` lets each screenshot record how its trade ended (TP/SL/liquidated).
+   * `outcomes` lets each screenshot record how its trade ended (TP/SL/liquidated),
+   * and `timeframes` the chart timeframe it was taken on (4H, 1D…).
    */
   constructor({
     dataDir,
@@ -189,6 +200,7 @@ class PotentialBuysStore {
     urlPrefix = "/potential-buys-images",
     maxLabelChars = MAX_LABEL_CHARS,
     outcomes = false,
+    timeframes = false,
     now = () => Date.now(),
     logger = console,
   }) {
@@ -198,6 +210,7 @@ class PotentialBuysStore {
     this.urlPrefix = urlPrefix;
     this.maxLabelChars = maxLabelChars;
     this.outcomes = outcomes;
+    this.timeframes = timeframes;
     this.now = now;
     this.logger = logger;
     this._lock = { depth: 0 };
@@ -250,10 +263,11 @@ class PotentialBuysStore {
   }
 
   /** Store one screenshot from its raw bytes. */
-  add(bytes, { label, batch } = {}) {
+  add(bytes, { label, batch, timeframe } = {}) {
     const sniffed = this._checkImage(bytes);
     const cleanLabel = normalizeLabel(label, this.maxLabelChars);
     const cleanBatch = normalizeBatch(batch);
+    const cleanTimeframe = this._timeframe(timeframe);
     return this._withLock(() => {
       const items = this._read();
       if (items.length >= MAX_ITEMS) {
@@ -268,6 +282,7 @@ class PotentialBuysStore {
         id, file, label: cleanLabel, mimeType: sniffed.mimeType, size: bytes.length, createdAt, updatedAt: createdAt,
       };
       if (cleanBatch) item.batch = cleanBatch;
+      if (cleanTimeframe) item.timeframe = cleanTimeframe;
       try {
         this._write([item, ...items]);
       } catch (err) {
@@ -339,17 +354,27 @@ class PotentialBuysStore {
     return sniffed;
   }
 
+  /** A timeframe for this collection; refused where it doesn't track them. */
+  _timeframe(value) {
+    if (value === undefined || value === null || value === "") return "";
+    if (!this.timeframes) throw httpError(`${this.title} doesn't track chart timeframes.`, 400);
+    return normalizeTimeframe(value);
+  }
+
   /**
    * Change a screenshot's label (ticker, note) and, where the collection
-   * tracks trades, its outcome. An outcome-only change (`label` undefined)
-   * leaves the label as it is.
+   * tracks trades, its outcome and timeframe. An outcome- or timeframe-only
+   * change (`label` undefined) leaves the label as it is.
    */
-  update(id, { label, outcome } = {}) {
+  update(id, { label, outcome, timeframe } = {}) {
     if (!isPotentialBuyId(id)) throw httpError("Unknown screenshot id.", 400);
     const setOutcome = outcome !== undefined;
     if (setOutcome && !this.outcomes) throw httpError(`${this.title} doesn't track trade outcomes.`, 400);
     const cleanOutcome = setOutcome ? normalizeOutcome(outcome) : undefined;
-    const setLabel = label !== undefined || !setOutcome;
+    const setTimeframe = timeframe !== undefined;
+    if (setTimeframe && !this.timeframes) throw httpError(`${this.title} doesn't track chart timeframes.`, 400);
+    const cleanTimeframe = setTimeframe ? normalizeTimeframe(timeframe) : undefined;
+    const setLabel = label !== undefined || (!setOutcome && !setTimeframe);
     const cleanLabel = setLabel ? normalizeLabel(label, this.maxLabelChars) : undefined;
     return this._withLock(() => {
       const items = this._read();
@@ -363,6 +388,11 @@ class PotentialBuysStore {
       if (setOutcome && (item.outcome || "") !== cleanOutcome) {
         if (cleanOutcome) item.outcome = cleanOutcome;
         else delete item.outcome;
+        changed = true;
+      }
+      if (setTimeframe && (item.timeframe || "") !== cleanTimeframe) {
+        if (cleanTimeframe) item.timeframe = cleanTimeframe;
+        else delete item.timeframe;
         changed = true;
       }
       if (changed) {
@@ -394,6 +424,7 @@ module.exports = {
   isPotentialBuyId,
   sniffImage,
   extractTags,
+  normalizeTimeframe,
   buildFolders,
   summarize,
   MAX_BYTES,

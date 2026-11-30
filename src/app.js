@@ -471,6 +471,8 @@ function createApp() {
     maxLabelChars: 20000,
     // Each note can record how its trade ended (TP / SL / liquidated).
     outcomes: true,
+    // …and the chart timeframe it was read on (4H, 1D), shown by its ticker.
+    timeframes: true,
   });
   // Pure aggregation over the engines above — it owns no indicator maths and
   // asks both scanners per tracked symbol rather than for the full universe.

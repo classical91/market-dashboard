@@ -104,10 +104,43 @@
     return rest ? formatLabel("$" + symbol + (rest.indexOf("\n") !== -1 ? "\n" : " ") + rest) : "$" + symbol;
   }
 
+  /**
+   * A chart timeframe, tidied TradingView-style: "4h" → "4H", "15min" →
+   * "15m", "d" → "1D", "240" → "240m". Minutes are lower-case "m" and a
+   * month upper-case "M" ("1M"); "mo"/"month" also mean months. Returns ""
+   * for an empty value and null for anything that isn't a timeframe.
+   */
+  var TIMEFRAME_UNITS = {
+    s: "s", sec: "s",
+    m: "m", min: "m", mins: "m",
+    h: "H", hr: "H", hrs: "H", hour: "H",
+    d: "D", day: "D",
+    w: "W", wk: "W", week: "W",
+    mo: "M", mon: "M", month: "M",
+    y: "Y", yr: "Y", year: "Y",
+  };
+
+  function timeframe(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value !== "string") return null;
+    var raw = value.replace(/\s+/g, "");
+    if (!raw) return "";
+    var match = /^(\d{1,4})?([A-Za-z]{0,5})$/.exec(raw);
+    if (!match || (!match[1] && !match[2])) return null;
+    var count = match[1] ? Number(match[1]) : 1;
+    if (count < 1) return null;
+    // Digits alone are minutes, as TradingView's "240" is.
+    var unit = !match[2] ? "m" : match[2] === "M" ? "M" : TIMEFRAME_UNITS[match[2].toLowerCase()];
+    // A bare "m" is ambiguous (minute or month): it needs a number.
+    if (!unit || (unit === "m" && !match[1])) return null;
+    return count + unit;
+  }
+
   return {
     formatLabel: formatLabel,
     extractTags: extractTags,
     tickerSymbol: tickerSymbol,
     withTicker: withTicker,
+    timeframe: timeframe,
   };
 });

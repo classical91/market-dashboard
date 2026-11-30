@@ -19,6 +19,8 @@
   if (!panel || !Ticker) return;
 
   var composer = document.getElementById("ts-composer");
+  /** Suggested in the timeframe boxes; any other (3D, 90m…) can be typed. */
+  var TIMEFRAMES = ["1m", "5m", "15m", "30m", "1H", "2H", "4H", "12H", "1D", "3D", "1W", "1M"];
   var composerToggle = document.getElementById("ts-compose-toggle");
   var fullPage = panel.hasAttribute("data-full-page");
 
@@ -31,6 +33,9 @@
       <input class="ts-input ts-input--ticker" id="ts-ticker" list="ts-tickers" placeholder="Ticker" maxlength="24"
         autocomplete="off" aria-label="Ticker for the next screenshots" />
       <datalist id="ts-tickers"></datalist>
+      <input class="ts-input ts-input--tf" id="ts-tf" list="ts-tfs" placeholder="Timeframe" maxlength="8"
+        autocomplete="off" autocapitalize="off" aria-label="Chart timeframe, like 15m, 4H or 1D (optional)" />
+      <datalist id="ts-tfs">${TIMEFRAMES.map(function (tf) { return '<option value="' + tf + '"></option>'; }).join("")}</datalist>
     </div>
     <!-- Composer: screenshots collect in a grid, the note goes under
          them, and Post saves them together as one entry. -->
@@ -59,6 +64,8 @@
     dropTitle: document.getElementById("ts-drop-title"),
     file: document.getElementById("ts-file"),
     ticker: document.getElementById("ts-ticker"),
+    timeframe: document.getElementById("ts-tf"),
+    openAll: document.getElementById("ts-open-all"),
     note: document.getElementById("ts-note"),
     staged: document.getElementById("ts-staged"),
     post: document.getElementById("ts-post"),
@@ -77,7 +84,8 @@
     loading: true,
     error: "",
     uploading: 0,
-    open: {},        // folder tag → true when expanded
+    open: {},        // folder tag → true/false once opened or closed by hand
+    openAll: false,  // "Open all": every folder open and every note in full
     editing: null,   // entry key being relabelled
     picking: null,   // entry key whose TP / SL / liquidated picker is open
     draft: null,     // unsaved note text while editing, kept across re-renders
@@ -153,6 +161,7 @@
       entry.label = first.label || "";
       entry.tag = Ticker.extractTags(entry.label)[0] || "";
       entry.outcome = OUTCOMES[first.outcome] ? first.outcome : "";
+      entry.timeframe = first.timeframe || "";
       entry.createdAt = first.createdAt;
       entry.updatedAt = entry.items.reduce(function (max, item) {
         return Math.max(max, item.updatedAt || item.createdAt || 0);
@@ -211,13 +220,38 @@
       "$" + escapeHtml(tag) + (active ? '<span class="ts-sr"> (active trade)</span>' : "") + "</span>";
   }
 
+  /** The chart timeframe beside the ticker ("4H"); nothing when none is set. */
+  function tfChip(tf) {
+    return tf ? '<span class="ts-tf" title="' + escapeHtml(tf + " chart") + '">' + escapeHtml(tf) + "</span>" : "";
+  }
+
+  /** Ticker, timeframe and when it was posted, printed on the photo itself. */
+  function stamp(entry, item) {
+    var name = [entry.tag ? "$" + entry.tag : "", entry.timeframe].filter(Boolean).join(" \u00b7 ");
+    return '<span class="ts-stamp" aria-hidden="true">' +
+      (name ? '<b class="ts-stamp-tag">' + escapeHtml(name) + "</b>" : "") +
+      '<span class="ts-stamp-when">' + escapeHtml(formatWhen(item.createdAt || entry.createdAt)) + "</span>" +
+    "</span>";
+  }
+
+  function openNoteLabel(entry, i) {
+    return "Open the " + (entry.tag ? "$" + entry.tag + " " : "") + (entry.timeframe ? entry.timeframe + " " : "") +
+      "trade note" + (entry.items.length > 1 ? ", image " + (i + 1) + " of " + entry.items.length : "") +
+      ", posted " + formatWhen(entry.createdAt);
+  }
+
+  // Tapping a photo opens its note (charts and the whole write-up) in the
+  // reader; the charts zoom from there.
   function thumbs(entry) {
     var many = entry.items.length > 1;
     return '<div class="ts-thumbs' + (many ? " ts-thumbs--many" : "") + '">' +
       entry.items.map(function (item, i) {
         return '<figure class="ts-thumb">' +
-          '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml((entry.label || "Screenshot") + " — image " + (i + 1)) +
-            '" loading="lazy" decoding="async" data-zoomable />' +
+          '<button class="ts-shot" type="button" data-role="open-note" data-index="' + i + '" aria-label="' +
+            escapeHtml(openNoteLabel(entry, i)) + '">' +
+            '<img src="' + escapeHtml(item.url) + '" alt="" loading="lazy" decoding="async" />' +
+            stamp(entry, item) +
+          "</button>" +
           (many
             ? '<button class="ts-thumb-x" type="button" data-role="remove-image" data-id="' + escapeHtml(item.id) +
               '" aria-label="Delete image ' + (i + 1) + ' of this entry" title="Delete this image">&times;</button>'
@@ -243,7 +277,7 @@
 
   /** The note on its card: formatted, and cut short with "Read full note" when it's a long post. */
   function noteBlock(note) {
-    if (fullPage) return '<div class="ts-note ts-md ts-md--full">' + noteHtml(note) + "</div>";
+    if (fullPage || state.openAll) return '<div class="ts-note ts-md ts-md--full">' + noteHtml(note) + "</div>";
     var long = isLongNote(note);
     return '<div class="ts-note ts-md' + (long ? " ts-note--clamped" : "") + '">' + noteHtml(note) + "</div>" +
       (long ? '<button class="ts-more" type="button" data-role="read">Read full note &rarr;</button>' : "");
@@ -257,6 +291,7 @@
     return '<article class="ts-entry" data-entry="' + escapeHtml(entry.key) + '">' +
       '<div class="ts-entry-head">' +
         tickerChip(entry.tag) +
+        tfChip(entry.timeframe) +
         outcomeSticker(entry.outcome) +
         '<time class="ts-when" datetime="' + new Date(entry.createdAt).toISOString() + '">' + escapeHtml(formatWhen(entry.createdAt)) + "</time>" +
         (count > 1 ? '<span class="ts-n">' + count + " images</span>" : "") +
@@ -271,9 +306,14 @@
       thumbs(entry) +
       (editing
         ? '<form class="ts-edit" data-role="edit-form">' +
+            '<div class="ts-fields">' +
             '<input class="ts-input ts-input--ticker" name="ticker" list="ts-tickers" maxlength="24" autocomplete="off" ' +
               'placeholder="Ticker (none)" aria-label="Ticker for this entry" value="' +
               escapeHtml(state.draft ? state.draft.ticker : entry.tag) + '" />' +
+            '<input class="ts-input ts-input--tf" name="timeframe" list="ts-tfs" maxlength="8" autocomplete="off" autocapitalize="off" ' +
+              'placeholder="Timeframe" aria-label="Chart timeframe for this entry, like 4H (optional)" value="' +
+              escapeHtml(state.draft ? state.draft.timeframe : entry.timeframe) + '" />' +
+            "</div>" +
             '<textarea class="ts-input ts-input--note" name="note" rows="8" maxlength="20000" ' +
               'aria-label="Note for this entry" placeholder="Entry, stop under range low…">' +
               escapeHtml(state.draft ? state.draft.note : note) + "</textarea>" +
@@ -291,8 +331,14 @@
     "</article>";
   }
 
+  function isOpen(tag) {
+    return tag in state.open ? Boolean(state.open[tag]) : state.openAll;
+  }
+
   function renderFolder(tag, entries) {
-    var open = Boolean(state.open[tag]);
+    var open = isOpen(tag);
+    var tfs = [];
+    entries.forEach(function (e) { if (e.timeframe && tfs.indexOf(e.timeframe) === -1) tfs.push(e.timeframe); });
     var images = entries.reduce(function (n, e) { return n + e.items.length; }, 0);
     var latest = entries[0].createdAt;
     var outcomes = {};
@@ -301,6 +347,7 @@
       '<button class="ts-folder-head" type="button" data-role="toggle" aria-expanded="' + open + '">' +
         '<span class="ts-folder-icon" aria-hidden="true">' + (open ? "&#128194;" : "&#128193;") + "</span>" +
         tickerChip(tag) +
+        tfs.slice(0, 3).map(tfChip).join("") + (tfs.length > 3 ? '<span class="ts-tf ts-tf--more">+' + (tfs.length - 3) + "</span>" : "") +
         OUTCOME_ORDER.map(function (key) { return outcomes[key] ? outcomeSticker(key, outcomes[key]) : ""; }).join("") +
         '<span class="ts-folder-meta">' + entries.length + " entries · " + images + " image" + (images === 1 ? "" : "s") +
           " · " + escapeHtml(formatWhen(latest)) + "</span>" +
@@ -308,9 +355,13 @@
       "</button>" +
       (open
         ? '<div class="ts-folder-body">' + entries.map(renderEntry).join("") + "</div>"
-        : '<div class="ts-folder-peek" aria-hidden="true">' +
+        : '<div class="ts-folder-peek">' +
             entries.slice(0, 4).map(function (e) {
-              return '<img src="' + escapeHtml(e.items[0].url) + '" alt="" loading="lazy" decoding="async" />';
+              return '<button class="ts-shot ts-peek" type="button" data-role="open-note" data-entry="' + escapeHtml(e.key) +
+                '" data-index="0" aria-label="' + escapeHtml(openNoteLabel(e, 0)) + '">' +
+                '<img src="' + escapeHtml(e.items[0].url) + '" alt="" loading="lazy" decoding="async" />' +
+                stamp(e, e.items[0]) +
+              "</button>";
             }).join("") +
           "</div>") +
     "</section>";
@@ -318,6 +369,7 @@
 
   function render() {
     var entries = buildEntries();
+    renderOpenAll(entries);
     var images = state.items.length;
     el.count.textContent = state.loading ? "Loading…"
       : entries.length + " entr" + (entries.length === 1 ? "y" : "ies") + (images > entries.length ? " · " + images + " images" : "");
@@ -358,6 +410,25 @@
       }
     });
     el.list.innerHTML = blocks.join("");
+  }
+
+  /** Tags of the tickers shown as folders (two or more entries). */
+  function folderTags(entries) {
+    var counts = {};
+    entries.forEach(function (e) { if (e.tag) counts[e.tag] = (counts[e.tag] || 0) + 1; });
+    return Object.keys(counts).filter(function (tag) { return counts[tag] > 1; });
+  }
+
+  /** "Open all" until every folder (and note) is open, then "Close all". */
+  function renderOpenAll(entries) {
+    if (!el.openAll) return;
+    var tags = folderTags(entries);
+    var allOpen = state.openAll && tags.every(isOpen);
+    el.openAll.hidden = !entries.length;
+    el.openAll.textContent = allOpen ? "Close all" : "Open all";
+    el.openAll.setAttribute("aria-pressed", String(allOpen));
+    el.openAll.classList.toggle("ts-btn--primary", allOpen);
+    el.openAll.title = allOpen ? "Close every ticker folder" : "Open every ticker folder and show each note in full";
   }
 
   function renderTickerOptions() {
@@ -412,6 +483,12 @@
       el.ticker.focus();
       return result;
     }
+    var timeframe = target ? target.timeframe : Ticker.timeframe(el.timeframe.value);
+    if (timeframe === null) {
+      setStatus(badTimeframe(el.timeframe.value), true);
+      el.timeframe.focus();
+      return result;
+    }
     var batch = target ? (target.batch || "") : (batchId || newBatchId());
 
     state.uploading += files.length;
@@ -428,6 +505,7 @@
       var params = new URLSearchParams();
       if (uploadLabel) params.set("label", uploadLabel);
       if (batch) params.set("batch", batch);
+      if (timeframe) params.set("timeframe", timeframe);
       try {
         var data = await request(API + "?" + params.toString(), {
           method: "POST",
@@ -447,7 +525,7 @@
     }
     if (longLabel && savedIds.length) {
       try {
-        await patchLabels(savedIds, label);
+        await patchItems(savedIds, { label: label });
       } catch (err) {
         result.noteFailed = true;
         failed.push("Images saved, but the note wasn't: " + err.message + " Use \u270E to add it again.");
@@ -462,7 +540,8 @@
     if (failed.length) {
       setStatus((saved ? "Saved " + saved + ". " : "") + failed[0], true);
     } else {
-      setStatus("Saved " + saved + " image" + (saved === 1 ? "" : "s") + (tag ? " to $" + tag : " (no ticker — edit to add one)") + ".");
+      setStatus("Saved " + saved + " image" + (saved === 1 ? "" : "s") +
+        (tag ? " to $" + tag + (timeframe ? " " + timeframe : "") : " (no ticker — edit to add one)") + ".");
     }
     if (tag) state.open[tag] = true;
     render();
@@ -561,13 +640,17 @@
     return buildEntries().filter(function (e) { return e.key === key; })[0] || null;
   }
 
-  /** Set one label on several images (JSON body, so a long write-up fits). */
-  async function patchLabels(ids, label) {
+  function badTimeframe(value) {
+    return '"' + String(value).trim() + '" isn\'t a timeframe. Use one like 15m, 1H, 4H, 1D or 1W, or leave it empty.';
+  }
+
+  /** Set the same fields (label, timeframe…) on several images (JSON body, so a long write-up fits). */
+  async function patchItems(ids, fields) {
     for (var i = 0; i < ids.length; i += 1) {
       var data = await request(API + "/" + encodeURIComponent(ids[i]), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: label }),
+        body: JSON.stringify(fields),
       });
       replaceItem(data.item);
     }
@@ -579,9 +662,9 @@
     return tag ? "$" + tag : "";
   }
 
-  async function relabel(entry, label) {
+  async function relabel(entry, label, timeframe) {
     try {
-      await patchLabels(entry.items.map(function (item) { return item.id; }), label);
+      await patchItems(entry.items.map(function (item) { return item.id; }), { label: label, timeframe: timeframe });
       state.editing = null;
       state.draft = null;
       var tag = Ticker.extractTags(label)[0];
@@ -760,15 +843,17 @@
     if (role === "retry") { load(); return; }
     if (role === "toggle") {
       var tag = btn.closest("[data-folder]").getAttribute("data-folder");
-      state.open[tag] = !state.open[tag];
+      state.open[tag] = !isOpen(tag);
       render();
       if (fullPage) el.list.querySelector('[data-folder="' + tag + '"] .ts-folder-head').focus();
       return;
     }
     var entryEl = btn.closest(".ts-entry");
-    var entry = entryEl && entryByKey(entryEl.getAttribute("data-entry"));
+    var entry = entryByKey(btn.getAttribute("data-entry") || (entryEl && entryEl.getAttribute("data-entry")));
     if (!entry) return;
-    if (role === "outcome") {
+    if (role === "open-note") {
+      openReader(entry, Number(btn.getAttribute("data-index")) || 0);
+    } else if (role === "outcome") {
       state.picking = state.picking === entry.key ? null : entry.key;
       render();
       var first = el.list.querySelector('[data-entry="' + entry.key + '"] [data-role="set-outcome"]');
@@ -810,14 +895,22 @@
       form.elements.ticker.focus();
       return;
     }
+    var timeframe = Ticker.timeframe(form.elements.timeframe.value);
+    if (timeframe === null) {
+      setStatus(badTimeframe(form.elements.timeframe.value), true);
+      form.elements.timeframe.focus();
+      return;
+    }
     // The ticker field files the entry; any other $tags in the note stay as written.
-    relabel(entry, Ticker.withTicker(ticker, form.elements.note.value));
+    relabel(entry, Ticker.withTicker(ticker, form.elements.note.value), timeframe);
   });
 
   // Keep the half-typed note when an upload re-renders the list.
   el.list.addEventListener("input", function (e) {
     var form = e.target.closest('[data-role="edit-form"]');
-    if (form) state.draft = { ticker: form.elements.ticker.value, note: form.elements.note.value };
+    if (form) {
+      state.draft = { ticker: form.elements.ticker.value, timeframe: form.elements.timeframe.value, note: form.elements.note.value };
+    }
   });
 
   // "+ Add photos" in the edit form: the chosen images join this entry.
@@ -888,21 +981,31 @@
     return shade;
   }
 
-  function openReader(entry) {
+  /** Open an entry as a post; `index` scrolls to the photo that was tapped. */
+  function openReader(entry, index) {
     reader = reader || buildReader();
     readerReturn = document.activeElement;
     reader.dataset.entry = entry.key;
-    reader.querySelector(".ts-reader-meta").innerHTML = tickerChip(entry.tag) + outcomeSticker(entry.outcome) +
+    reader.querySelector(".ts-reader-meta").innerHTML = tickerChip(entry.tag) + tfChip(entry.timeframe) + outcomeSticker(entry.outcome) +
       '<time class="ts-when" datetime="' + new Date(entry.createdAt).toISOString() + '">' + escapeHtml(formatWhen(entry.createdAt)) + "</time>";
     reader.querySelector(".ts-reader-shots").innerHTML = entry.items.map(function (item, i) {
-      return '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml("Chart " + (i + 1) + " of this note") +
-        '" loading="lazy" decoding="async" data-zoomable />';
+      return '<figure class="ts-reader-shot">' +
+        '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml("Chart " + (i + 1) + " of this note") +
+          '" decoding="async" data-zoomable />' +
+        stamp(entry, item) +
+      "</figure>";
     }).join("");
-    reader.querySelector(".ts-reader-body").innerHTML = noteHtml(noteOf(entry));
+    var note = noteOf(entry);
+    reader.querySelector(".ts-reader-body").innerHTML = note
+      ? noteHtml(note)
+      : '<p class="ts-reader-empty">No write-up on this entry yet. Use &#9998; Edit to add one.</p>';
     reader.hidden = false;
     document.documentElement.classList.add("ts-reader-lock");
-    reader.querySelector(".ts-reader-scroll").scrollTop = 0;
-    reader.querySelector('[data-reader="close"]').focus();
+    var scroll = reader.querySelector(".ts-reader-scroll");
+    scroll.scrollTop = 0;
+    var shot = index ? reader.querySelectorAll(".ts-reader-shot")[index] : null;
+    if (shot) scroll.scrollTop = Math.max(0, shot.offsetTop - scroll.offsetTop - 8);
+    reader.querySelector('[data-reader="close"]').focus({ preventScroll: true });
   }
 
   function closeReader(keepFocus) {
@@ -1079,6 +1182,21 @@
     });
   }
 
+  function initOpenAll() {
+    if (!el.openAll) return;
+    var key = "trade-notes-open-all";
+    try { state.openAll = localStorage.getItem(key) === "true"; } catch (_) {}
+    el.openAll.addEventListener("click", function () {
+      var tags = folderTags(buildEntries());
+      state.openAll = !(state.openAll && tags.every(isOpen));
+      state.open = {}; // every folder follows the choice
+      try { localStorage.setItem(key, String(state.openAll)); } catch (_) {}
+      render();
+      setStatus(state.openAll ? "Opened every folder and note." : "Closed every folder.");
+    });
+  }
+
+  initOpenAll();
   if (fullPage) {
     initCompactView();
     request("/api/watchlist").then(function (data) {
