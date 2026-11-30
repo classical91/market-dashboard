@@ -27,13 +27,24 @@
         <p class="cmd-page-subtitle">Six screeners. One view of the market.</p>
       </div>
       <div class="market-header-actions">
-        <p class="ov2-session" id="ov2-session" role="status" aria-live="polite" hidden>
-          <span class="ov2-session-dot" aria-hidden="true"></span>
-          <span class="ov2-session-text">
-            <span class="ov2-session-name">Market session</span>
-            <span class="ov2-session-when"></span>
-          </span>
-        </p>
+        <div class="ov2-session-wrap" id="ov2-session-wrap">
+          <button class="ov2-session" id="ov2-session" type="button" aria-expanded="false" aria-controls="ov2-session-panel" hidden>
+            <span class="ov2-session-dot" aria-hidden="true"></span>
+            <span class="ov2-session-text" role="status" aria-live="polite">
+              <span class="ov2-session-name">Market session</span>
+              <span class="ov2-session-when"></span>
+            </span>
+            <span class="ov2-session-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="ov2-session-panel" id="ov2-session-panel" role="region" aria-label="Trading session hours" hidden>
+            <div class="ov2-session-panel-head">
+              <span>Session hours</span>
+              <span class="ov2-session-panel-tz">UTC · <span data-session-localtz>your time</span></span>
+            </div>
+            <ul class="ov2-session-list" data-session-list></ul>
+            <p class="ov2-session-week" data-session-week></p>
+          </div>
+        </div>
         <button class="market-motion-toggle" id="market-motion-toggle" type="button" aria-pressed="true">Motion on</button>
         <button class="ov2-button" id="ov2-refresh" type="button">↻ Refresh all</button>
       </div>
