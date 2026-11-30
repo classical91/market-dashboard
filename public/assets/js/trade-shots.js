@@ -331,14 +331,44 @@
     "</article>";
   }
 
+  /** Seconds in one of a timeframe's unit, so 15m sorts before 4H before 1D. */
+  var TF_SECONDS = { s: 1, m: 60, H: 3600, D: 86400, W: 604800, M: 2592000, Y: 31536000 };
+
+  function tfSeconds(tf) {
+    var match = /^(\d+)([smHDWMY])$/.exec(tf || "");
+    return match ? Number(match[1]) * TF_SECONDS[match[2]] : Infinity;
+  }
+
+  /** A folder's entries per timeframe, shortest first: [{ tf, count }]; tf "" = none set. */
+  function timeframeCounts(entries) {
+    var counts = {};
+    entries.forEach(function (e) { counts[e.timeframe] = (counts[e.timeframe] || 0) + 1; });
+    return Object.keys(counts).sort(function (a, b) {
+      return (tfSeconds(a) - tfSeconds(b)) || (a < b ? -1 : 1);
+    }).map(function (tf) { return { tf: tf, count: counts[tf] }; });
+  }
+
+  /** Inside an open folder: how many entries were posted on each timeframe. */
+  function timeframeTally(counts) {
+    if (!counts.some(function (c) { return c.tf; })) return "";
+    return '<div class="ts-tf-tally" role="list" aria-label="Entries per timeframe">' +
+      counts.map(function (c) {
+        var name = c.tf || "No timeframe";
+        return '<span class="ts-tf ts-tf--count' + (c.tf ? "" : " ts-tf--none") + '" role="listitem" title="' +
+          escapeHtml(c.count + " entr" + (c.count === 1 ? "y" : "ies") + " on " + (c.tf ? c.tf + " charts" : "no timeframe")) + '">' +
+          escapeHtml(name) + '<span class="ts-tf-n">\u00d7' + c.count + "</span></span>";
+      }).join("") +
+    "</div>";
+  }
+
   function isOpen(tag) {
     return tag in state.open ? Boolean(state.open[tag]) : state.openAll;
   }
 
   function renderFolder(tag, entries) {
     var open = isOpen(tag);
-    var tfs = [];
-    entries.forEach(function (e) { if (e.timeframe && tfs.indexOf(e.timeframe) === -1) tfs.push(e.timeframe); });
+    var tfCounts = timeframeCounts(entries);
+    var tfs = tfCounts.map(function (c) { return c.tf; }).filter(Boolean);
     var images = entries.reduce(function (n, e) { return n + e.items.length; }, 0);
     var latest = entries[0].createdAt;
     var outcomes = {};
@@ -347,14 +377,15 @@
       '<button class="ts-folder-head" type="button" data-role="toggle" aria-expanded="' + open + '">' +
         '<span class="ts-folder-icon" aria-hidden="true">' + (open ? "&#128194;" : "&#128193;") + "</span>" +
         tickerChip(tag) +
-        tfs.slice(0, 3).map(tfChip).join("") + (tfs.length > 3 ? '<span class="ts-tf ts-tf--more">+' + (tfs.length - 3) + "</span>" : "") +
+        // Closed: which timeframes are in it. Open: the tally under the head counts them.
+        (open ? "" : tfs.slice(0, 3).map(tfChip).join("") + (tfs.length > 3 ? '<span class="ts-tf ts-tf--more">+' + (tfs.length - 3) + "</span>" : "")) +
         OUTCOME_ORDER.map(function (key) { return outcomes[key] ? outcomeSticker(key, outcomes[key]) : ""; }).join("") +
         '<span class="ts-folder-meta">' + entries.length + " entries · " + images + " image" + (images === 1 ? "" : "s") +
           " · " + escapeHtml(formatWhen(latest)) + "</span>" +
         '<span class="ts-chevron" aria-hidden="true">&#9662;</span>' +
       "</button>" +
       (open
-        ? '<div class="ts-folder-body">' + entries.map(renderEntry).join("") + "</div>"
+        ? '<div class="ts-folder-body">' + timeframeTally(tfCounts) + entries.map(renderEntry).join("") + "</div>"
         : '<div class="ts-folder-peek">' +
             entries.slice(0, 4).map(function (e) {
               return '<button class="ts-shot ts-peek" type="button" data-role="open-note" data-entry="' + escapeHtml(e.key) +

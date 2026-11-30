@@ -319,6 +319,10 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     await openAll.click();
     assert.equal(await list.locator(".ts-folder.is-open").count(), 2);
     assert.equal(await list.locator(".ts-entry .ts-shot .ts-stamp").count(), 4);
+    // An open folder counts its entries per timeframe, shortest first, in place of the head's chips.
+    assert.deepEqual(await btcFolder.locator(".ts-tf-tally .ts-tf").allTextContents(), ["4H×1", "1D×1"]);
+    assert.deepEqual(await list.locator('[data-folder="ETH"] .ts-tf-tally .ts-tf').allTextContents(), ["1W×1", "No timeframe×1"]);
+    assert.equal(await btcFolder.locator(".ts-folder-head .ts-tf").count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.reload();
     await list.locator(".ts-folder.is-open").first().waitFor();
