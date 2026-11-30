@@ -46,6 +46,12 @@
   border-color: rgba(77,163,255,0.75);
   outline: none;
 }
+/* iOS Safari zooms the page into any focused field under 16px (e.g. the
+   ticker search on Pattern Scanner Trades). Touch and phone-width screens
+   get 16px fields so focusing one doesn't zoom. */
+@media (pointer: coarse), (max-width: 640px) {
+  .aia-select { font-size: 16px; }
+}
 
 /* "How it works" explainer. Collapsible rather than a permanent wall of
    text: it is open on a first visit, and the page remembers when it has been
