@@ -96,7 +96,7 @@ npm run backtest:patterns -- --symbols BTCUSDT,ETHUSDT,PEPEUSDT
 
 ## Access Control
 
-Website access is optional but recommended for deploys. Set `MARKET_DASHBOARD_LOGIN_PASSWORD` to put the dashboard behind `/login`. That owner password unlocks the full website. Set `ALPHA_TEAM_ACCESS_CODE` to give the Alpha Team a separate read-only password for shared `?view=alpha` pages; that role can open the shared Directional Bias, Local Extremes and Pattern Scanner review pages plus their read-only data APIs (`GET /api/directional-bias`, `GET /api/local-extremes`, `GET /api/signal-screener`, `GET /api/pattern-scanner`, `GET /api/watchlist`), but it cannot reach the rest of the dashboard, the Trading Lab, admin actions, broadcast endpoints or any journal/watchlist mutation. When both website passwords are blank, local/dev behavior stays open.
+Production requires at least one website credential and an independent session signing secret. Set `MARKET_DASHBOARD_LOGIN_PASSWORD` to put the dashboard behind `/login`. That owner password unlocks the full website. Set `ALPHA_TEAM_ACCESS_CODE` to give the Alpha Team a separate read-only password for shared `?view=alpha` pages; that role can open the shared Directional Bias, Local Extremes and Pattern Scanner review pages plus their read-only data APIs (`GET /api/directional-bias`, `GET /api/local-extremes`, `GET /api/signal-screener`, `GET /api/pattern-scanner`, `GET /api/watchlist`), but it cannot reach the rest of the dashboard, the Trading Lab, admin actions, broadcast endpoints or any journal/watchlist mutation. Set `MARKET_DASHBOARD_SESSION_SECRET` to the output of `openssl rand -hex 32` and share it across replicas. Adding or rotating this secret requires users to sign in again. With missing or invalid configuration, production returns `503` for protected routes. Local development stays open when both credentials are blank and uses a process-local signing key when credentials are set without a signing secret.
 
 Action/mutation endpoints are guarded by a shared secret so a public deploy cannot let anonymous visitors spend API credits or send Telegram messages. Set `ADMIN_API_KEY` on the server to enable them; while it is blank these endpoints return `503`:
 
@@ -109,7 +109,7 @@ Guarded requests must carry an `x-admin-key` header matching `ADMIN_API_KEY`. Th
 
 ### Endpoints reachable without the website login
 
-When `MARKET_DASHBOARD_LOGIN_PASSWORD` is set, site auth runs ahead of every route, so anything not listed here answers `401` (or a `/login` redirect for pages) before its own router is reached. The full list of exceptions:
+Site auth runs ahead of the application routes. With valid configuration, anonymous requests outside the listed exceptions receive `401` or a page redirect to `/login`. The full list of exceptions:
 
 - `GET`/`HEAD /api/youtube/channels` and `/api/x/accounts` — Main Hub's tracked-feed tabs may read the existing feeds with a valid `x-admin-key` header matching `ADMIN_API_KEY`. Main Hub uses its existing `MARKET_DASHBOARD_ADMIN_KEY` and `MARKET_DASHBOARD_BASE_URL`; provider keys remain here. These routes reuse the same tracked channels, default X template, ingestion and caches as the Intelligence pages. This is not a regional trends API. No neighbouring configuration/diagnostic routes or mutations are opened, and query-string keys are not accepted. Deploy this auth change before the Main Hub tabs. Without it, a locked Market Dashboard correctly returns `401` and Main Hub shows the feed as unavailable.
 
@@ -352,7 +352,8 @@ Most keys are optional. The app is designed to degrade to fallback data where po
 
 - `PORT` - local/server port, defaults to `3000`.
 - `DATA_DIR` - persistent file directory for reporter logs/caches and X feed cache. On Railway, set this to the mounted volume path, usually `/app/data`.
-- `MARKET_DASHBOARD_LOGIN_PASSWORD` - optional owner website password. When set, unauthenticated visitors are redirected to `/login`.
+- `MARKET_DASHBOARD_SESSION_SECRET` - production signing secret, a separate random 32-byte hexadecimal value.
+- `MARKET_DASHBOARD_LOGIN_PASSWORD` - owner website password. When set, unauthenticated visitors are redirected to `/login`.
 - `ADMIN_API_KEY` - shared secret enabling action/mutation endpoints (see [Access Control](#access-control)). Blank means those endpoints are disabled (`503`).
 - `BROADCAST_LEDGER_API_KEY` - shared secret for the broadcast receipt ledger (`/api/broadcast-ledger`). Falls back to `ADMIN_API_KEY`; blank for both disables those endpoints (`503`). See [docs/broadcast-ledger.md](docs/broadcast-ledger.md).
 - `BROADCAST_LEDGER_RATE_LIMIT_PER_MIN` - per-IP rate limit for the ledger endpoints, defaults to `60` (`0` disables).

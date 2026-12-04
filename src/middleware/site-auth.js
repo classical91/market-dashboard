@@ -7,6 +7,7 @@ const { isAdminRequest } = require("./admin-auth");
 
 const COOKIE_NAME = "market_dashboard_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const LOCAL_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
 // Alpha Team is a read-only review role: the shared screener pages and the
 // read APIs behind them, and nothing else. The Signal Screener's two halves
 // are now two pages, so both are listed; /signal-screener.html stays here so
@@ -52,38 +53,44 @@ function parseCookies(header) {
     }, {});
 }
 
-function signingSecret(config) {
-  return [
-    config.sitePassword,
-    config.alphaAccessCode,
-    config.adminKey,
-    "market-dashboard-site-auth-v1",
-  ].filter(Boolean).join(":");
+function isDeployment() {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.RAILWAY_ENVIRONMENT_ID);
 }
 
-function sign(payload, secret) {
-  return crypto.createHmac("sha256", secret).update(payload).digest("base64url");
+function signingSecret(config) {
+  const secret = config.sessionSecret;
+  if (!secret) return isDeployment() ? "" : LOCAL_SIGNING_SECRET;
+  if (!/^[a-f0-9]{64}$/i.test(secret)) return "";
+  if ([config.sitePassword, config.alphaAccessCode, config.adminKey, config.ledgerKey].includes(secret)) return "";
+  return secret;
+}
+
+function sign(payload, role, config) {
+  const secret = signingSecret(config);
+  const credential = role === "owner" ? config.sitePassword : config.alphaAccessCode;
+  if (!secret || !credential?.trim()) return "";
+  return crypto.createHmac("sha256", Buffer.from(secret, "hex"))
+    .update(JSON.stringify([payload, credential]))
+    .digest("base64url");
 }
 
 function encodeSession(role, config, now = Date.now()) {
-  const secret = signingSecret(config);
-  if (!secret) return "";
   const expires = now + SESSION_TTL_MS;
   const nonce = crypto.randomBytes(12).toString("base64url");
   const payload = `${role}.${expires}.${nonce}`;
-  return `${payload}.${sign(payload, secret)}`;
+  const signature = sign(payload, role, config);
+  return signature ? `${payload}.${signature}` : "";
 }
 
 function decodeSession(value, config, now = Date.now()) {
-  const secret = signingSecret(config);
-  if (!value || !secret) return null;
+  if (!value) return null;
   const parts = String(value).split(".");
   if (parts.length !== 4) return null;
   const [role, expires, nonce, provided] = parts;
   if (!["owner", "alpha"].includes(role)) return null;
   if (!nonce || Number(expires) <= now) return null;
   const payload = `${role}.${expires}.${nonce}`;
-  if (!safeEqual(provided, sign(payload, secret))) return null;
+  if (!safeEqual(provided, sign(payload, role, config))) return null;
   return { role, expires: Number(expires) };
 }
 
@@ -419,16 +426,19 @@ function renderLogin(error = "", returnTo = "/") {
 }
 
 function createSiteAuth(config) {
-  const enabled = Boolean(config.sitePassword || config.alphaAccessCode);
+  const hasLoginCredential = Boolean(config.sitePassword?.trim() || config.alphaAccessCode?.trim());
+  const enabled = isDeployment() || hasLoginCredential;
+  const loginAvailable = hasLoginCredential && Boolean(signingSecret(config));
 
   function classifyPassword(password) {
-    if (config.sitePassword && safeEqual(password, config.sitePassword)) return "owner";
-    if (config.alphaAccessCode && safeEqual(password, config.alphaAccessCode)) return "alpha";
+    if (config.sitePassword?.trim() && safeEqual(password, config.sitePassword)) return "owner";
+    if (config.alphaAccessCode?.trim() && safeEqual(password, config.alphaAccessCode)) return "alpha";
     return null;
   }
 
   return {
     enabled,
+    loginAvailable,
     sessionFromRequest: (req) => sessionFromRequest(req, config),
     setSessionCookie: (res, req, role) => setSessionCookie(res, req, role, config),
     clearSessionCookie,
@@ -480,6 +490,13 @@ function createSiteAuth(config) {
         next();
         return;
       }
+      if (!loginAvailable) {
+        res.setHeader("Cache-Control", "no-store");
+        const error = "Website authentication is unavailable.";
+        if (wantsJson(req)) res.status(503).json({ error });
+        else res.status(503).send(error);
+        return;
+      }
       const session = sessionFromRequest(req, config);
       if (canAccess(req, session)) {
         req.siteSession = session;
@@ -495,9 +512,18 @@ function createSiteAuth(config) {
     },
     loginPage(req, res) {
       res.setHeader("Cache-Control", "no-store");
+      if (enabled && !loginAvailable) {
+        res.status(503).send("Website authentication is unavailable.");
+        return;
+      }
       res.send(renderLogin("", req.query.returnTo || "/"));
     },
     login(req, res) {
+      res.setHeader("Cache-Control", "no-store");
+      if (enabled && !loginAvailable) {
+        res.status(503).send("Website authentication is unavailable.");
+        return;
+      }
       const password = req.body && req.body.password;
       const returnTo = req.body && req.body.returnTo && String(req.body.returnTo).startsWith("/")
         ? req.body.returnTo
@@ -505,7 +531,6 @@ function createSiteAuth(config) {
       const role = classifyPassword(password);
       if (!role) {
         res.status(401);
-        res.setHeader("Cache-Control", "no-store");
         res.send(renderLogin("Password was not accepted.", returnTo));
         return;
       }

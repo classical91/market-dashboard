@@ -608,6 +608,7 @@ function createApp() {
     approverKeys,
     sitePassword: config.access.sitePassword,
     alphaAccessCode: config.access.alphaAccessCode,
+    sessionSecret: config.access.sessionSecret,
   });
 
   app.disable("x-powered-by");
@@ -630,7 +631,12 @@ function createApp() {
     });
   });
   app.post("/api/alpha-team/access", (req, res) => {
-    const accessCode = config.access.alphaAccessCode;
+    if (siteAuth.enabled && !siteAuth.loginAvailable) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(503).json({ error: "Website authentication is unavailable." });
+      return;
+    }
+    const accessCode = config.access.alphaAccessCode?.trim() ? config.access.alphaAccessCode : "";
     const session = siteAuth.sessionFromRequest(req);
     if (session && (session.role === "owner" || session.role === "alpha")) {
       res.json({ ok: true, configured: Boolean(accessCode), session: session.role });

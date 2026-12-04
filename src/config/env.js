@@ -116,10 +116,12 @@ const config = {
     apiKey: process.env.ADMIN_API_KEY || "",
   },
   access: {
-    // Optional website-level login. Owner access can browse the whole dashboard;
+    // Production requires a website credential and a session signing secret.
+    // Owner access can browse the whole dashboard;
     // Alpha access is read-only and limited to shared ?view=alpha pages.
     sitePassword: process.env.MARKET_DASHBOARD_LOGIN_PASSWORD || "",
     alphaAccessCode: process.env.ALPHA_TEAM_ACCESS_CODE || "",
+    sessionSecret: process.env.MARKET_DASHBOARD_SESSION_SECRET || "",
   },
   reporterNews: {
     // Human approval of reporter news. Held only by the approval path, never

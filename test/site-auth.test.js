@@ -6,6 +6,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
+const { randomBytes } = require("node:crypto");
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "md-site-auth-"));
 process.env.MARKET_DASHBOARD_LOGIN_PASSWORD = "owner-password";
@@ -15,6 +16,7 @@ delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_CHAT_IDS;
 
 const { createApp } = require("../src/app");
+const { createSiteAuth, encodeSession, decodeSession } = require("../src/middleware/site-auth");
 
 let server;
 let base;
@@ -45,6 +47,43 @@ test("site login redirects anonymous page requests", async () => {
   const res = await fetch(`${base}/`, { redirect: "manual" });
   assert.equal(res.status, 302);
   assert.match(res.headers.get("location"), /^\/login\?returnTo=/);
+});
+
+test("deployment site auth fails closed without credentials or a dedicated signing secret", (t) => {
+  const previous = process.env.RAILWAY_ENVIRONMENT_ID;
+  process.env.RAILWAY_ENVIRONMENT_ID = "test";
+  t.after(() => {
+    if (previous === undefined) delete process.env.RAILWAY_ENVIRONMENT_ID;
+    else process.env.RAILWAY_ENVIRONMENT_ID = previous;
+  });
+
+  const sessionSecret = randomBytes(32).toString("hex");
+  for (const config of [
+    {},
+    { sessionSecret },
+    { sitePassword: "test-owner" },
+    { sitePassword: "test-owner", sessionSecret: "short-secret" },
+    { sitePassword: sessionSecret, sessionSecret },
+  ]) {
+    const auth = createSiteAuth(config);
+    const req = { method: "GET", path: "/api/watchlist", headers: {}, get: () => undefined };
+    const res = {
+      setHeader() {},
+      status(code) { this.statusCode = code; return this; },
+      json() {},
+    };
+    auth.requireAccess(req, res, () => assert.fail("private route was allowed"));
+    assert.equal(res.statusCode, 503);
+    assert.equal(encodeSession("owner", config), "");
+    auth.requireAccess({ ...req, path: "/api/health" }, res, () => { res.statusCode = 200; });
+    assert.equal(res.statusCode, 200);
+  }
+
+  const config = { sitePassword: "test-owner", sessionSecret };
+  const cookie = encodeSession("owner", config);
+  assert.equal(decodeSession(cookie, config).role, "owner");
+  assert.equal(decodeSession(cookie, { ...config, sitePassword: "rotated-login" }), null);
+  assert.equal(decodeSession(cookie, { ...config, sessionSecret: randomBytes(32).toString("hex") }), null);
 });
 
 test("sidebar session status is public and reports the active role", async () => {
