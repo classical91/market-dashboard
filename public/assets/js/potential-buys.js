@@ -66,6 +66,16 @@
     cropCancel: document.getElementById("pbCropCancel"),
     cropClose: document.getElementById("pbCropClose"),
     cropApply: document.getElementById("pbCropApply"),
+    review: document.getElementById("pbReview"),
+    reviewForm: document.getElementById("pbReviewForm"),
+    reviewTitle: document.getElementById("pbReviewTitle"),
+    reviewSub: document.getElementById("pbReviewSub"),
+    reviewThumbs: document.getElementById("pbReviewThumbs"),
+    reviewLabel: document.getElementById("pbReviewLabel"),
+    reviewHint: document.getElementById("pbReviewHint"),
+    reviewClose: document.getElementById("pbReviewClose"),
+    reviewCancel: document.getElementById("pbReviewCancel"),
+    reviewSave: document.getElementById("pbReviewSave"),
   };
 
   // Layout: "grid" shows folders as stacked cards, "list" as compact rows.
@@ -447,12 +457,87 @@
     render();
   }
 
-  async function uploadFiles(files) {
+  /** The ticker of the folder that's open, as a label ("$SPX500"), or "". */
+  function folderLabel() {
+    return state.folder !== ALL && state.folder !== OLD ? "$" + state.folder : "";
+  }
+
+  // Pasted, dropped or chosen screenshots wait in a review dialog first, so
+  // the ticker can be checked or typed before anything is saved. Inside a
+  // ticker folder the label starts as that folder's ticker.
+  var review = { files: [], urls: [] };
+
+  function clearReview() {
+    review.urls.forEach(function (url) { URL.revokeObjectURL(url); });
+    review.files = [];
+    review.urls = [];
+    el.reviewThumbs.innerHTML = "";
+  }
+
+  function renderReviewHint() {
+    var tags = Ticker.extractTags(el.reviewLabel.value);
+    el.reviewHint.textContent = tags.length
+      ? "Saves as “" + Ticker.formatLabel(el.reviewLabel.value) + "” · files under " + tags.map(function (t) { return "$" + t; }).join(", ")
+      : el.reviewLabel.value.trim()
+        ? "Saves as “" + Ticker.formatLabel(el.reviewLabel.value) + "” · no ticker, so it stays untagged"
+        : "No ticker — it'll be saved untagged. Type one like btc or $NVDA.";
+  }
+
+  function reviewFiles(files) {
     var images = files.filter(function (f) { return f && f.type && f.type.indexOf("image/") === 0; });
     if (!images.length) {
       toast("That isn't an image — add a screenshot.", true);
       return;
     }
+    if (typeof el.review.showModal !== "function") {
+      uploadFiles(images, folderLabel());
+      return;
+    }
+    // A second paste while the dialog is open adds to what's waiting.
+    var adding = el.review.open;
+    if (!adding) clearReview();
+    images.forEach(function (file) {
+      var url = URL.createObjectURL(file);
+      review.files.push(file);
+      review.urls.push(url);
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = "Screenshot to add";
+      el.reviewThumbs.appendChild(img);
+    });
+    var n = review.files.length;
+    el.reviewThumbs.classList.toggle("is-many", n > 1);
+    el.reviewTitle.textContent = n === 1 ? "Add screenshot" : "Add " + n + " screenshots";
+    el.reviewSub.textContent = folderLabel() ? "Adding to the " + folderLabel() + " folder" : "Check the ticker before saving";
+    el.reviewSave.textContent = n === 1 ? "Save" : "Save " + n;
+    if (!adding) {
+      el.reviewLabel.value = folderLabel();
+      el.review.showModal();
+    }
+    renderReviewHint();
+    el.reviewLabel.focus();
+    el.reviewLabel.select();
+  }
+
+  function closeReview() {
+    if (el.review.open) el.review.close();
+    clearReview();
+  }
+
+  function submitReview() {
+    var files = review.files.slice();
+    var label = Ticker.formatLabel(el.reviewLabel.value);
+    closeReview();
+    if (files.length) uploadFiles(files, label);
+  }
+
+  async function uploadFiles(files, label) {
+    var images = files.filter(function (f) { return f && f.type && f.type.indexOf("image/") === 0; });
+    if (!images.length) {
+      toast("That isn't an image — add a screenshot.", true);
+      return;
+    }
+    var url = label ? API + "?label=" + encodeURIComponent(label) : API;
     state.uploading += images.length;
     render();
     var stored = 0;
@@ -463,7 +548,7 @@
         if (ACCEPTED.indexOf(file.type) === -1) {
           throw new Error(file.name + " is " + (file.type || "an unknown type") + "; use PNG, JPEG, WebP or GIF.");
         }
-        var data = await request(API, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+        var data = await request(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
         state.items = [data.item].concat(state.items.filter(function (it) { return it.id !== data.item.id; }));
         stored += 1;
       } catch (err) {
@@ -472,7 +557,8 @@
       state.uploading -= 1;
       render();
     }
-    if (stored) toast(stored === 1 ? "Screenshot saved to Potential Buys." : stored + " screenshots saved to Potential Buys.");
+    var where = Ticker.extractTags(label).map(function (t) { return "$" + t; }).join(", ") || "Potential Buys";
+    if (stored) toast(stored === 1 ? "Screenshot saved to " + where + "." : stored + " screenshots saved to " + where + ".");
     if (lastError) toast(lastError, true);
   }
 
@@ -806,14 +892,14 @@
   el.file.addEventListener("change", function () {
     var files = Array.from(el.file.files || []);
     el.file.value = "";
-    if (files.length) uploadFiles(files);
+    if (files.length) reviewFiles(files);
   });
   el.dropzone.addEventListener("dragover", function (e) { e.preventDefault(); el.dropzone.classList.add("is-dragging"); });
   el.dropzone.addEventListener("dragleave", function () { el.dropzone.classList.remove("is-dragging"); });
   el.dropzone.addEventListener("drop", function (e) {
     e.preventDefault();
     el.dropzone.classList.remove("is-dragging");
-    uploadFiles(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
+    reviewFiles(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
   });
   // Paste anywhere on the page stores the screenshot — unless the paste is
   // text going into a field.
@@ -824,8 +910,16 @@
       .filter(Boolean);
     if (!files.length) return;
     e.preventDefault();
-    uploadFiles(files);
+    reviewFiles(files);
   });
+
+  el.reviewLabel.addEventListener("input", renderReviewHint);
+  el.reviewForm.addEventListener("submit", function (e) { e.preventDefault(); submitReview(); });
+  el.reviewCancel.addEventListener("click", closeReview);
+  el.reviewClose.addEventListener("click", closeReview);
+  // Esc closes the dialog; drop what was waiting so nothing is saved.
+  el.review.addEventListener("close", clearReview);
+  el.review.addEventListener("click", function (e) { if (e.target === el.review) closeReview(); });
 
   el.search.addEventListener("input", function () { state.filter = el.search.value; render(); });
 
