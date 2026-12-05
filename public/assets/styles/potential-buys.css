@@ -177,9 +177,15 @@
 .pb-label[readonly] { cursor: default; pointer-events: none; }
 .pb-label:not([readonly]):hover { border-color: var(--border); }
 .pb-label:focus { outline: none; border-color: rgba(77,163,255,0.45); background: rgba(255,255,255,0.04); }
-.pb-card-foot { display: flex; align-items: center; gap: 8px; }
-.pb-when { color: var(--muted); font-size: 11px; }
-.pb-card-foot .pb-btn { padding: 5px 10px; font-size: 11px; }
+.pb-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+/* The date stays on one line; when it and the buttons don't fit side by side,
+   the buttons wrap to their own right-aligned row instead of spilling out. */
+.pb-when {
+  color: var(--muted); font-size: 11px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 0 1 auto; min-width: 0;
+}
+.pb-card-foot .pb-btn { padding: 5px 10px; font-size: 11px; white-space: nowrap; flex: none; }
 .pb-card-foot .pb-btn:first-of-type { margin-left: auto; }
 /* Edit reveals Crop / Delete / Done in place of itself. */
 .pb-edit { margin-left: auto; }
