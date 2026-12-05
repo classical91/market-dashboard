@@ -311,6 +311,39 @@
   object-fit: contain;
 }
 
+/* Review step before saving */
+.pb-review {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.pb-review::backdrop { background: rgba(3,5,10,0.82); }
+.pb-review-body { display: grid; gap: 12px; padding: 14px; }
+.pb-review-thumbs {
+  display: flex; gap: 8px; overflow-x: auto;
+  max-height: 46vh;
+}
+.pb-review-thumbs img {
+  display: block;
+  max-height: 46vh;
+  max-width: 100%;
+  min-width: 0;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0,0,0,0.25);
+}
+.pb-review-thumbs.is-many img { max-height: 180px; max-width: 240px; }
+.pb-review-field { display: grid; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.pb-review-input { margin-left: 0; width: 100%; max-width: none; font-size: 14px; text-transform: none; letter-spacing: normal; }
+.pb-review-hint { font-size: 12px; color: var(--soft); min-height: 1em; }
+
 /* Crop editor (ported from farm-bot's ImageCropper) */
 .pb-crop {
   width: min(900px, calc(100vw - 32px));

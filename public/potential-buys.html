@@ -171,6 +171,35 @@
   </div>
 </dialog>
 
+<!-- Review step: pasted, dropped or chosen screenshots wait here so the
+     ticker can be checked (or typed) before anything is saved. Opened inside
+     a ticker folder, it starts with that folder's ticker. -->
+<dialog class="pb-review" id="pbReview" aria-labelledby="pbReviewTitle">
+  <form method="dialog" id="pbReviewForm">
+    <div class="pb-viewer-bar">
+      <div class="pb-viewer-meta">
+        <div class="pb-viewer-label" id="pbReviewTitle">Add screenshot</div>
+        <div class="pb-viewer-when" id="pbReviewSub"></div>
+      </div>
+      <button class="pb-btn" type="button" id="pbReviewClose" aria-label="Close">Close</button>
+    </div>
+    <div class="pb-review-body">
+      <div class="pb-review-thumbs" id="pbReviewThumbs"></div>
+      <label class="pb-review-field" for="pbReviewLabel">
+        <span>Ticker or label</span>
+        <input class="pb-search pb-review-input" id="pbReviewLabel" type="text" maxlength="140"
+          placeholder="e.g. btc, $NVDA breakout" autocomplete="off" spellcheck="false" />
+      </label>
+      <div class="pb-review-hint" id="pbReviewHint" role="status"></div>
+    </div>
+    <div class="pb-crop-foot">
+      <span class="pb-crop-spacer"></span>
+      <button class="pb-btn" type="button" id="pbReviewCancel">Cancel</button>
+      <button class="pb-btn pb-btn-primary" type="submit" id="pbReviewSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/ui.js"></script>
 <script src="/assets/js/crop-rect.js"></script>
