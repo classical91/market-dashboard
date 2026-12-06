@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { withExclusiveLock, writeJsonAtomic, readJsonStore } = require("./json-file-lock");
-const { formatLabel, extractTags } = require("../../public/assets/js/ticker-label");
+const { formatLabel, extractTags, timeframe: tickerTimeframe } = require("../../public/assets/js/ticker-label");
 
 /**
  * Potential Buys — a holding area for screenshots of stocks and crypto tokens
@@ -36,6 +36,18 @@ const ID_RE = /^\d{10,16}-[a-f0-9]{8}$/;
 
 function isPotentialBuyId(value) {
   return typeof value === "string" && ID_RE.test(value);
+}
+
+/**
+ * Screenshots dropped together share a batch id chosen by the page, so they
+ * read as one entry (several images side by side). Only this shape is kept;
+ * anything else is dropped rather than refused, so a bad id never loses a
+ * screenshot.
+ */
+const BATCH_RE = /^[a-z0-9][a-z0-9-]{5,39}$/;
+
+function normalizeBatch(value) {
+  return typeof value === "string" && BATCH_RE.test(value) ? value : "";
 }
 
 function httpError(message, statusCode) {
@@ -143,17 +155,62 @@ function summarize(items, now = Date.now()) {
   };
 }
 
-function normalizeLabel(value) {
+/**
+ * How a trade ended, for collections that track trades (Active Trades'
+ * notes): take profit, stop loss, or liquidated. "" clears it.
+ */
+const OUTCOMES = ["tp", "sl", "liquidated"];
+
+function normalizeOutcome(value) {
+  if (value === null || value === "") return "";
+  const clean = typeof value === "string" ? value.trim().toLowerCase() : value;
+  if (!OUTCOMES.includes(clean)) throw httpError(`outcome must be one of ${OUTCOMES.join(", ")}, or empty to clear it`, 400);
+  return clean;
+}
+
+/** A chart timeframe ("4h" → "4H", see ticker-label.js); "" clears it. */
+function normalizeTimeframe(value) {
+  const clean = tickerTimeframe(value);
+  if (clean === null) {
+    const shown = typeof value === "string" ? `"${value.trim().slice(0, 12)}"` : "That";
+    throw httpError(`${shown} isn't a timeframe. Use one like 15m, 1H, 4H, 1D or 1W.`, 400);
+  }
+  return clean;
+}
+
+function normalizeLabel(value, maxChars = MAX_LABEL_CHARS) {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw httpError("label must be text", 400);
-  return formatLabel(value).slice(0, MAX_LABEL_CHARS);
+  return formatLabel(value).slice(0, maxChars).trim();
 }
 
 class PotentialBuysStore {
-  constructor({ dataDir, urlPrefix = "/potential-buys-images", now = () => Date.now(), logger = console }) {
-    this.dir = path.join(dataDir, "potential-buys");
-    this.file = path.join(dataDir, "potential-buys.json");
+  /**
+   * `name` picks the folder and JSON file under DATA_DIR and `title` the
+   * name used in error messages, so another page (Active Trades' screenshot
+   * notes) can keep its own separate collection with the same rules.
+   * `maxLabelChars` lets that collection take longer notes, and
+   * `outcomes` lets each screenshot record how its trade ended (TP/SL/liquidated),
+   * and `timeframes` the chart timeframe it was taken on (4H, 1D…).
+   */
+  constructor({
+    dataDir,
+    name = "potential-buys",
+    title = "Potential Buys",
+    urlPrefix = "/potential-buys-images",
+    maxLabelChars = MAX_LABEL_CHARS,
+    outcomes = false,
+    timeframes = false,
+    now = () => Date.now(),
+    logger = console,
+  }) {
+    this.dir = path.join(dataDir, name);
+    this.file = path.join(dataDir, `${name}.json`);
+    this.title = title;
     this.urlPrefix = urlPrefix;
+    this.maxLabelChars = maxLabelChars;
+    this.outcomes = outcomes;
+    this.timeframes = timeframes;
     this.now = now;
     this.logger = logger;
     this._lock = { depth: 0 };
@@ -166,13 +223,13 @@ class PotentialBuysStore {
 
   _write(items) {
     if (!writeJsonAtomic(this.file, { version: 1, items }, this.logger, "[PotentialBuys]")) {
-      throw httpError("Couldn't save the Potential Buys list; try again.", 500);
+      throw httpError(`Couldn't save the ${this.title} list; try again.`, 500);
     }
   }
 
   _withLock(operation) {
     return withExclusiveLock(this.file, this._lock, operation, {
-      busyMessage: "Potential Buys is busy; retry in a moment.",
+      busyMessage: `${this.title} is busy; retry in a moment.`,
     });
   }
 
@@ -206,13 +263,15 @@ class PotentialBuysStore {
   }
 
   /** Store one screenshot from its raw bytes. */
-  add(bytes, { label } = {}) {
+  add(bytes, { label, batch, timeframe } = {}) {
     const sniffed = this._checkImage(bytes);
-    const cleanLabel = normalizeLabel(label);
+    const cleanLabel = normalizeLabel(label, this.maxLabelChars);
+    const cleanBatch = normalizeBatch(batch);
+    const cleanTimeframe = this._timeframe(timeframe);
     return this._withLock(() => {
       const items = this._read();
       if (items.length >= MAX_ITEMS) {
-        throw httpError(`Potential Buys holds at most ${MAX_ITEMS} screenshots; delete some first.`, 409);
+        throw httpError(`${this.title} holds at most ${MAX_ITEMS} screenshots; delete some first.`, 409);
       }
       const createdAt = this.now();
       const id = `${createdAt}-${crypto.randomBytes(4).toString("hex")}`;
@@ -222,6 +281,8 @@ class PotentialBuysStore {
       const item = {
         id, file, label: cleanLabel, mimeType: sniffed.mimeType, size: bytes.length, createdAt, updatedAt: createdAt,
       };
+      if (cleanBatch) item.batch = cleanBatch;
+      if (cleanTimeframe) item.timeframe = cleanTimeframe;
       try {
         this._write([item, ...items]);
       } catch (err) {
@@ -243,7 +304,7 @@ class PotentialBuysStore {
     return this._withLock(() => {
       const items = this._read();
       const item = items.find((entry) => entry.id === id);
-      if (!item) throw httpError("That screenshot is no longer in Potential Buys.", 404);
+      if (!item) throw httpError(`That screenshot is no longer in ${this.title}.`, 404);
       const updatedAt = Math.max(this.now(), (item.updatedAt || item.createdAt || 0) + 1);
       const file = `${id}-c${updatedAt}-${crypto.randomBytes(2).toString("hex")}.${EXTENSIONS[sniffed.mimeType]}`;
       fs.mkdirSync(this.dir, { recursive: true });
@@ -293,16 +354,48 @@ class PotentialBuysStore {
     return sniffed;
   }
 
-  /** Change a screenshot's label (ticker, note). */
-  update(id, { label }) {
+  /** A timeframe for this collection; refused where it doesn't track them. */
+  _timeframe(value) {
+    if (value === undefined || value === null || value === "") return "";
+    if (!this.timeframes) throw httpError(`${this.title} doesn't track chart timeframes.`, 400);
+    return normalizeTimeframe(value);
+  }
+
+  /**
+   * Change a screenshot's label (ticker, note) and, where the collection
+   * tracks trades, its outcome and timeframe. An outcome- or timeframe-only
+   * change (`label` undefined) leaves the label as it is.
+   */
+  update(id, { label, outcome, timeframe } = {}) {
     if (!isPotentialBuyId(id)) throw httpError("Unknown screenshot id.", 400);
-    const cleanLabel = normalizeLabel(label);
+    const setOutcome = outcome !== undefined;
+    if (setOutcome && !this.outcomes) throw httpError(`${this.title} doesn't track trade outcomes.`, 400);
+    const cleanOutcome = setOutcome ? normalizeOutcome(outcome) : undefined;
+    const setTimeframe = timeframe !== undefined;
+    if (setTimeframe && !this.timeframes) throw httpError(`${this.title} doesn't track chart timeframes.`, 400);
+    const cleanTimeframe = setTimeframe ? normalizeTimeframe(timeframe) : undefined;
+    const setLabel = label !== undefined || (!setOutcome && !setTimeframe);
+    const cleanLabel = setLabel ? normalizeLabel(label, this.maxLabelChars) : undefined;
     return this._withLock(() => {
       const items = this._read();
       const item = items.find((entry) => entry.id === id);
-      if (!item) throw httpError("That screenshot is no longer in Potential Buys.", 404);
-      if (item.label !== cleanLabel) {
+      if (!item) throw httpError(`That screenshot is no longer in ${this.title}.`, 404);
+      let changed = false;
+      if (setLabel && item.label !== cleanLabel) {
         item.label = cleanLabel;
+        changed = true;
+      }
+      if (setOutcome && (item.outcome || "") !== cleanOutcome) {
+        if (cleanOutcome) item.outcome = cleanOutcome;
+        else delete item.outcome;
+        changed = true;
+      }
+      if (setTimeframe && (item.timeframe || "") !== cleanTimeframe) {
+        if (cleanTimeframe) item.timeframe = cleanTimeframe;
+        else delete item.timeframe;
+        changed = true;
+      }
+      if (changed) {
         item.updatedAt = Math.max(this.now(), (item.updatedAt || item.createdAt || 0) + 1);
         this._write(items);
       }
@@ -316,7 +409,7 @@ class PotentialBuysStore {
     return this._withLock(() => {
       const items = this._read();
       const item = items.find((entry) => entry.id === id);
-      if (!item) throw httpError("That screenshot is no longer in Potential Buys.", 404);
+      if (!item) throw httpError(`That screenshot is no longer in ${this.title}.`, 404);
       this._write(items.filter((entry) => entry.id !== id));
       // The list is the source of truth: once the entry is gone the page no
       // longer shows it, so a leftover file is only wasted space, not a ghost.
@@ -331,6 +424,7 @@ module.exports = {
   isPotentialBuyId,
   sniffImage,
   extractTags,
+  normalizeTimeframe,
   buildFolders,
   summarize,
   MAX_BYTES,

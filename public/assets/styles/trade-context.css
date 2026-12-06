@@ -444,3 +444,8 @@
 /* Manual add bar — search the top-30 catalog or type any pair. */
 .tc-add { flex-wrap: wrap; }
 .tc-add-search { flex: 1 1 240px; min-width: 0; max-width: 360px; }
+/* iOS zooms into focused fields under 16px; keep the sort dropdown at 16px
+   on touch screens too (the shared .aia-select rule covers the rest). */
+@media (pointer: coarse), (max-width: 640px) {
+  .tc-sort { font-size: 16px; }
+}

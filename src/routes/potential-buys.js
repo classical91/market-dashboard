@@ -28,15 +28,20 @@ function firstText(...values) {
  *   GET    /       every stored screenshot, newest first, plus `folders`:
  *                  one per #hashtag in the labels ({ tag, count, updatedAt }).
  *   POST   /       one screenshot: the raw image bytes as the body, with an
- *                  image Content-Type. Optional `?label=` (ticker or note).
- *   PATCH  /:id    { label } — rename it.
+ *                  image Content-Type. Optional `?label=` (ticker or note)
+ *                  and `?batch=` (screenshots sent together share one).
+ *                  Active Trades' notes also take `?timeframe=` (4H, 1D…).
+ *   PATCH  /:id    { label } — rename it. Active Trades' notes also take
+ *                  { outcome: "tp" | "sl" | "liquidated" | "" } — how the
+ *                  trade ended — and { timeframe: "4H" | "" }, the chart's
+ *                  timeframe; sent alone, either leaves the label as it is.
  *   PUT    /:id/image  the cropped picture (raw image bytes) replaces the
  *                  stored one; id, label and folders stay the same.
  *   DELETE /:id    remove it for good.
  *   POST   /upload the iPhone Shortcut's route (Share Sheet → Potential
  *                  Buys). Ledger key in `x-broadcast-key` (or Authorization:
  *                  Bearer). Body: the image itself (Request Body = File), or
- *                  JSON { imageBase64, ticker, label } for small images.
+ *                  JSON { imageBase64, ticker, label } (up to 15 MB of image).
  *                  The ticker files it in that ticker's stack: an `x-ticker`
  *                  header (what the page's Shortcut steps use, since a "#"
  *                  in a URL would cut it short), `?ticker=` or JSON
@@ -50,6 +55,32 @@ function firstText(...values) {
  * takes the same machine key the phone-briefings Shortcut already carries,
  * which can only add screenshots here, never list or delete them.
  */
+/**
+ * The phone upload's JSON body ({ imageBase64 }) is parsed here, after the
+ * ledger key is checked, not by the app-wide 2 MB JSON parser: base64 makes
+ * an image a third bigger, so a 1.5 MB JPEG screenshot already came to over
+ * 2 MB and was refused before it got here. And Shortcuts' Get Contents of URL
+ * doesn't stop on an HTTP error, so the Shortcut looked like it had worked.
+ * This fits a MAX_BYTES image as base64 with Shortcuts' line breaks (CRLF
+ * every 76 characters, written \r\n in JSON).
+ */
+const UPLOAD_JSON_LIMIT = Math.ceil((MAX_BYTES * 4) / 3 * (80 / 76)) + 64 * 1024;
+const UPLOAD_PATH_RE = /^\/api\/potential-buys\/upload\/?$/;
+
+/** The app-wide JSON parser skips this one request; see UPLOAD_JSON_LIMIT. */
+function isPotentialBuysUpload(req) {
+  return req.method === "POST" && UPLOAD_PATH_RE.test(req.path);
+}
+
+/** A JSON body that's too big gets an answer the Shortcut can show. */
+function uploadTooLarge(err, req, res, next) {
+  if (err && err.type === "entity.too.large") {
+    next(Object.assign(new Error("Screenshot is larger than 15 MB."), { statusCode: 413, expose: true }));
+    return;
+  }
+  next(err);
+}
+
 function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateLimitPerMinute = 60 }) {
   const router = express.Router();
   // Raw bytes rather than base64-in-JSON: the app-wide JSON parser is capped
@@ -60,10 +91,11 @@ function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateL
   // to application/octet-stream, so take any non-JSON body as raw bytes and
   // let the store decide from the bytes what it is.
   const anyRawBody = express.raw({ type: (req) => !req.is("application/json"), limit: MAX_BYTES });
+  const uploadJson = express.json({ limit: UPLOAD_JSON_LIMIT });
   const uploadLimiter = createRateLimit({ limit: rateLimitPerMinute, windowMs: 60 * 1000 });
 
   if (requireLedgerKey) {
-    router.post("/upload", requireLedgerKey, uploadLimiter, anyRawBody, (req, res, next) => {
+    router.post("/upload", requireLedgerKey, uploadLimiter, uploadJson, anyRawBody, uploadTooLarge, (req, res, next) => {
       try {
         const body = req.body;
         let bytes = Buffer.isBuffer(body) ? body : null;
@@ -124,7 +156,11 @@ function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateL
   router.post("/", imageBody, (req, res, next) => {
     try {
       const bytes = Buffer.isBuffer(req.body) ? req.body : null;
-      const item = potentialBuysStore.add(bytes, { label: req.query.label });
+      const item = potentialBuysStore.add(bytes, {
+        label: req.query.label,
+        batch: req.query.batch,
+        timeframe: req.query.timeframe,
+      });
       res.status(201).json({ item });
     } catch (err) {
       next(err);
@@ -133,7 +169,12 @@ function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateL
 
   router.patch("/:id", (req, res, next) => {
     try {
-      const item = potentialBuysStore.update(req.params.id, { label: req.body ? req.body.label : undefined });
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const item = potentialBuysStore.update(req.params.id, {
+        label: body.label,
+        outcome: body.outcome,
+        timeframe: body.timeframe,
+      });
       res.json({ item });
     } catch (err) {
       next(err);
@@ -160,4 +201,4 @@ function createPotentialBuysRouter({ potentialBuysStore, requireLedgerKey, rateL
   return router;
 }
 
-module.exports = { createPotentialBuysRouter };
+module.exports = { createPotentialBuysRouter, isPotentialBuysUpload, UPLOAD_JSON_LIMIT };

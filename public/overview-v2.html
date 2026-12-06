@@ -27,17 +27,45 @@
         <p class="cmd-page-subtitle">Six screeners. One view of the market.</p>
       </div>
       <div class="market-header-actions">
+        <div class="ov2-session-wrap" id="ov2-session-wrap">
+          <button class="ov2-session" id="ov2-session" type="button" aria-expanded="false" aria-controls="ov2-session-panel" hidden>
+            <span class="ov2-session-dot" aria-hidden="true"></span>
+            <span class="ov2-session-text" role="status" aria-live="polite">
+              <span class="ov2-session-name">Market session</span>
+              <span class="ov2-session-when"></span>
+            </span>
+            <span class="ov2-session-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="ov2-session-panel" id="ov2-session-panel" role="region" aria-label="Trading session hours" hidden>
+            <div class="ov2-session-panel-head">
+              <span>Session hours</span>
+              <span class="ov2-session-panel-tz">UTC · <span data-session-localtz>your time</span></span>
+            </div>
+            <ul class="ov2-session-list" data-session-list></ul>
+            <p class="ov2-session-week" data-session-week></p>
+          </div>
+        </div>
         <button class="market-motion-toggle" id="market-motion-toggle" type="button" aria-pressed="true">Motion on</button>
         <button class="ov2-button" id="ov2-refresh" type="button">↻ Refresh all</button>
       </div>
     </header>
 
+    <!-- System status: Active Trades, Potential Trades, My Layouts, My Presets. -->
+    <div class="ov2-system" id="ov2-system" aria-label="System status"></div>
+
     <nav class="market-jump-nav" aria-label="Overview sections">
       <a href="#mini-x-portal">Intelligent Portal</a>
+      <a href="#ov2-news">News desks</a>
+      <a href="#btc-research">BTC research</a>
+      <a href="#ov2-notes">My notes</a>
+      <a href="#market-matrix">Market matrix</a>
+      <a href="#ov2-watchlist">Watchlist</a>
+      <a href="#generation-log">Generation log</a>
       <a href="#ov2-grid">Screeners</a>
       <a href="#cross-market-oi">Open interest</a>
       <a href="#rsi-matrix">RSI matrix</a>
       <a href="#technical-analysis">Technical ratings</a>
+      <a href="#overview-guide">Guide</a>
     </nav>
 
     <!-- Restored mini portal: original Markets and Crypto shortcuts. -->
@@ -66,13 +94,54 @@
       </div>
     </section>
 
+    <!-- Report widgets: the four news desks, plus the BTC Analytics and
+         Market Dominance reports from their own phone Shortcuts. Tabs switch
+         between them (overview-v2-reports.js); the collapsed line shows the
+         active tab's last report. -->
     <details class="ov2-news" id="ov2-news" open>
       <summary>
-        <span class="ov2-news-title">📰 News desks</span>
-        <span class="ov2-news-last" id="ov2-news-last" role="status">Loading…</span>
-        <a class="ov2-news-link" href="/briefings/top-10">Today’s Top 10 ↗</a>
+        <span class="ov2-news-title" data-news-part="news">📰 News desks</span>
+        <span class="ov2-news-title" data-news-part="btc-analytics" hidden>📊 BTC Analytics</span>
+        <span class="ov2-news-title" data-news-part="dominance" hidden>🥧 Market Dominance</span>
+        <span class="ov2-news-last" id="ov2-news-last" data-news-part="news" role="status">Loading…</span>
+        <span class="ov2-news-last" id="ov2-news-last-btc-analytics" data-news-part="btc-analytics" role="status" hidden>Loading…</span>
+        <span class="ov2-news-last" id="ov2-news-last-dominance" data-news-part="dominance" role="status" hidden>Loading…</span>
+        <a class="ov2-news-link" href="/briefings/top-10" data-news-part="news">Today’s Top 10 ↗</a>
       </summary>
-      <div class="ov2-desks" id="ov2-desks" aria-label="Desk briefings"><span class="ov2-flat" role="status">Loading reports…</span></div>
+      <div class="ov2-gen-tabs ov2-news-tabs" role="tablist" aria-label="Report widgets">
+        <button type="button" role="tab" id="ov2-news-tab-news" data-news-tab="news" aria-selected="true" aria-controls="ov2-news-panel-news">📰 News desks</button>
+        <button type="button" role="tab" id="ov2-news-tab-btc-analytics" data-news-tab="btc-analytics" aria-selected="false" aria-controls="ov2-news-panel-btc-analytics" tabindex="-1">📊 BTC Analytics</button>
+        <button type="button" role="tab" id="ov2-news-tab-dominance" data-news-tab="dominance" aria-selected="false" aria-controls="ov2-news-panel-dominance" tabindex="-1">🥧 Market Dominance</button>
+      </div>
+      <div class="ov2-news-panel" role="tabpanel" id="ov2-news-panel-news" aria-labelledby="ov2-news-tab-news">
+        <div class="ov2-desks" id="ov2-desks" aria-label="Desk briefings"><span class="ov2-flat" role="status">Loading reports…</span></div>
+      </div>
+      <div class="ov2-news-panel" role="tabpanel" id="ov2-news-panel-btc-analytics" aria-labelledby="ov2-news-tab-btc-analytics" hidden>
+        <div class="ov2-desks" id="ov2-reports-btc-analytics" aria-label="BTC Analytics reports"><span class="ov2-flat" role="status">Loading reports…</span></div>
+        <details class="ov2-report-help">
+          <summary>Send BTC Analytics from the iPhone Shortcut</summary>
+          <ol>
+            <li>After the <strong>Ask ChatGPT</strong> step, add <strong>Get Contents of URL</strong>.</li>
+            <li>URL: <code data-report-endpoint="btc-analytics">/api/phone-briefings/btc-analytics</code></li>
+            <li>Method <strong>POST</strong>. Header <code>x-broadcast-key</code> = your <code>BROADCAST_LEDGER_API_KEY</code>.</li>
+            <li>Request Body <strong>JSON</strong>, one field: <code>text</code> = the ChatGPT result (optional <code>title</code>).</li>
+          </ol>
+          <p>Sending the same text twice is stored once. The newest 30 reports are kept.</p>
+        </details>
+      </div>
+      <div class="ov2-news-panel" role="tabpanel" id="ov2-news-panel-dominance" aria-labelledby="ov2-news-tab-dominance" hidden>
+        <div class="ov2-desks" id="ov2-reports-dominance" aria-label="Market Dominance reports"><span class="ov2-flat" role="status">Loading reports…</span></div>
+        <details class="ov2-report-help">
+          <summary>Send Market Dominance from the iPhone Shortcut</summary>
+          <ol>
+            <li>After the <strong>Ask ChatGPT</strong> step, add <strong>Get Contents of URL</strong>.</li>
+            <li>URL: <code data-report-endpoint="dominance">/api/phone-briefings/dominance</code></li>
+            <li>Method <strong>POST</strong>. Header <code>x-broadcast-key</code> = your <code>BROADCAST_LEDGER_API_KEY</code>.</li>
+            <li>Request Body <strong>JSON</strong>, one field: <code>text</code> = the ChatGPT result (optional <code>title</code>).</li>
+          </ol>
+          <p>Sending the same text twice is stored once. The newest 30 reports are kept.</p>
+        </details>
+      </div>
     </details>
 
     <dialog class="ov2-review" id="ov2-news-review" aria-labelledby="ov2-review-title" aria-describedby="ov2-review-meta">
@@ -108,9 +177,8 @@
     <div class="ov-btc-groups" id="ov-btc-groups" aria-label="BTC Research categories" hidden></div>
     </div>
 
-    <section class="ov2-top" aria-label="System status and Market Matrix">
+    <section class="ov2-top" aria-label="Notes and Market Matrix">
       <div class="ov2-status-column">
-        <div class="ov2-system" id="ov2-system" aria-label="System status"></div>
         <section class="ov2-notes" id="ov2-notes" aria-labelledby="ov2-notes-title">
           <div class="ov2-notes-head">
             <h2 id="ov2-notes-title">My notes</h2>
@@ -122,7 +190,7 @@
         </section>
       </div>
       <div class="ov2-right-column">
-        <article class="ov2-matrix-card" aria-labelledby="ov2-matrix-title">
+        <article class="ov2-matrix-card" id="market-matrix" aria-labelledby="ov2-matrix-title">
           <header class="ov2-matrix-head">
             <h2 id="ov2-matrix-title">Market Matrix</h2>
             <span class="ov2-stamp" id="ov2-matrix-meta">Loading…</span>
@@ -152,7 +220,7 @@
         </section>
       </div>
       <!-- Generation Log spans both columns so the chart and read get the full width. -->
-      <section class="ov2-generation-card" aria-labelledby="ov2-generation-title">
+      <section class="ov2-generation-card" id="generation-log" aria-labelledby="ov2-generation-title">
         <div class="ov2-generation-head">
           <div><h2 id="ov2-generation-title">Generation Log</h2><p id="ov2-generation-subtitle">Saved layouts: latest read per timeframe</p></div>
           <a id="ov2-generation-open" href="/layout-analysis.html#aia-log">Full log ↗</a>
@@ -333,14 +401,25 @@
         <div><h2 id="ov2-module-ta">Technical Ratings &middot; TradingView</h2><p>Oscillator &amp; moving-average ratings &mdash; TradingView's own, not this dashboard's analysis. For crypto direction, see <a class="ov-ta-link" href="/directional-bias.html">Directional Bias</a>.</p></div>
         <span class="ov-ta-tag" title="Third-party ratings from TradingView, not computed by this dashboard">Third-party</span>
       </div>
-      <div class="ov-ta-grid">
+      <div class="ov-ta-picker" id="ov-ta-picker" role="group" aria-label="Choose a ticker">
+        <button type="button" data-ta-ticker="all" aria-pressed="true" class="is-active">All &middot; 1H</button>
+        <button type="button" data-ta-ticker="BTC" aria-pressed="false">BTC</button>
+        <button type="button" data-ta-ticker="ETH" aria-pressed="false">ETH</button>
+        <button type="button" data-ta-ticker="SOL" aria-pressed="false">SOL</button>
+        <button type="button" data-ta-ticker="SPY" aria-pressed="false">SPY</button>
+        <button type="button" data-ta-ticker="QQQ" aria-pressed="false">QQQ</button>
+        <button type="button" data-ta-ticker="NDX" aria-pressed="false">Nasdaq 100</button>
+        <button type="button" data-ta-ticker="DXY" aria-pressed="false">DXY</button>
+        <span class="ov-ta-picker-note" id="ov-ta-picker-note" aria-live="polite">Tap a ticker to see it on every timeframe.</span>
+      </div>
+      <div class="ov-ta-grid" id="ov-ta-grid">
         <div class="ov-ta-item">
           <div class="ov-ta-symbol">BTCUSDT</div>
           <div class="ov-ta-body">
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
-              { "interval": "1h", "width": "100%", "isTransparent": true, "height": "100%", "symbol": "BINANCE:BTCUSDT", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "BINANCE:BTCUSDT", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
               </script>
             </div>
           </div>
@@ -351,7 +430,7 @@
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
-              { "interval": "1h", "width": "100%", "isTransparent": true, "height": "100%", "symbol": "BINANCE:ETHUSDT", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "BINANCE:ETHUSDT", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
               </script>
             </div>
           </div>
@@ -362,7 +441,7 @@
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
-              { "interval": "1h", "width": "100%", "isTransparent": true, "height": "100%", "symbol": "BINANCE:SOLUSDT", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "BINANCE:SOLUSDT", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
               </script>
             </div>
           </div>
@@ -373,7 +452,7 @@
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
-              { "interval": "1h", "width": "100%", "isTransparent": true, "height": "100%", "symbol": "AMEX:SPY", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "AMEX:SPY", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
               </script>
             </div>
           </div>
@@ -384,7 +463,18 @@
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
-              { "interval": "1h", "width": "100%", "isTransparent": true, "height": "100%", "symbol": "NASDAQ:QQQ", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "NASDAQ:QQQ", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              </script>
+            </div>
+          </div>
+        </div>
+        <div class="ov-ta-item">
+          <div class="ov-ta-symbol">NASDAQ 100</div>
+          <div class="ov-ta-body">
+            <div class="tradingview-widget-container">
+              <div class="tradingview-widget-container__widget"></div>
+              <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "NASDAQ:NDX", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
               </script>
             </div>
           </div>
@@ -395,7 +485,7 @@
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
-              { "interval": "1h", "width": "100%", "isTransparent": true, "height": "100%", "symbol": "TVC:DXY", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
+              { "interval": "1h", "width": "100%", "isTransparent": false, "height": "100%", "symbol": "TVC:DXY", "showIntervalTabs": true, "displayMode": "single", "locale": "en", "colorTheme": "dark" }
               </script>
             </div>
           </div>
@@ -403,7 +493,7 @@
       </div>
     </section>
 
-    <details class="ov2-guide">
+    <details class="ov2-guide" id="overview-guide">
       <summary>How to read this overview</summary>
       <p>These cards summarize the same data as their full screeners. Counts use each screener’s configured universe and can differ between cards. Risk on / risk off describes bullish versus bearish breadth, not a combined market score or a trade entry.</p>
       <p>Bias and extremes use the selected timeframe with four minimum agreeing checks. Patterns sweep 1h / 4h / 1D. Crypto OI shows 24h changes; cross-market positioning uses weekly CFTC reports with a one-week comparison. RSI uses all enabled timeframes and requires every reading for an average.</p>
@@ -420,8 +510,13 @@
 <script src="/assets/js/briefing-markdown.js"></script>
 <script src="/assets/js/overview-news-review.js"></script>
 <script src="/assets/js/overview-v2-status.js"></script>
+<!-- Session hours, shared with /api/market-session and Main Hub. Must load before overview-v2-session.js. -->
+<script src="/assets/js/trading-sessions.js"></script>
+<script src="/assets/js/overview-v2-session.js"></script>
+<script src="/assets/js/overview-v2-reports.js"></script>
 <script src="/assets/js/overview-v2-notes.js"></script>
 <script src="/assets/js/overview-btc-research.js"></script>
+<script src="/assets/js/overview-v2-ta.js"></script>
 <script src="/assets/js/ui.js"></script>
 <script src="/assets/js/oi-wedges.js"></script>
 <script src="/assets/js/cross-market-oi.js"></script>

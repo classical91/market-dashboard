@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="/assets/styles/ai-analysis.css" />
   <link rel="stylesheet" href="/assets/styles/pattern-scanner.css" />
   <link rel="stylesheet" href="/assets/styles/trade-context.css" />
+  <link rel="stylesheet" href="/assets/styles/components.css" />
+  <link rel="stylesheet" href="/assets/styles/trade-shots.css" />
 </head>
 <body>
 <div class="app">
@@ -55,7 +57,30 @@
       <span class="ps-updated" id="tc-add-status" role="status"></span>
     </form>
 
-    <div class="tc-grid" id="tc-grid"></div>
+    <div class="tc-layout">
+      <div class="tc-grid" id="tc-grid"></div>
+
+      <!-- Trade notes: your own marked-up screenshots. Images dropped together
+           are one entry; a ticker with two or more entries becomes a folder.
+           See public/assets/js/trade-shots.js. -->
+      <aside class="ts-panel" id="ts-panel" aria-labelledby="ts-title">
+        <div class="ts-head">
+          <h2 class="ts-title" id="ts-title">Trade notes</h2>
+          <span class="ts-count" id="ts-count">Loading…</span>
+          <button class="ts-btn ts-expand" type="button" id="ts-open-all" aria-pressed="false" hidden>Open all</button>
+          <a class="ts-btn ts-expand" href="/trade-notes.html" target="_blank" rel="noopener"
+            aria-label="Open full page for Trade Notes (new tab)">Open full page <span aria-hidden="true">&#8599;</span></a>
+          <a class="ts-btn ts-expand" href="/potential-buys.html" target="_blank" rel="noopener"
+            aria-label="Open Potential Trades (new tab)">Potential trades <span aria-hidden="true">&#8599;</span></a>
+        </div>
+        <details class="ts-compose" id="ts-compose-toggle">
+          <summary>Add a trade note</summary>
+          <div class="ts-composer" id="ts-composer"></div>
+        </details>
+        <div class="ts-status" id="ts-status" role="status" aria-live="polite"></div>
+        <div class="ts-list" id="ts-list" aria-live="polite"></div>
+      </aside>
+    </div>
 
     <details class="aia-how aia-how--footer" open>
       <summary>&#8505;&#65039; How this page works</summary>
@@ -68,6 +93,7 @@
           <li><strong>Let the order do the triage.</strong> Attention sorting puts a pair that just moved above one that merely disagrees, and disagreement above agreement &mdash; CONFLICT is the reading worth stopping for, ALIGNED the least urgent thing a card can say. The filters narrow a long watchlist to the cards worth opening; neither decides anything about a trade, they only decide what you look at first.</li>
           <li><strong>Scan the CHANGED blocks first.</strong> They report what moved since the previous closed candle &mdash; a context state flipping, a bias check turning over, a divergence appearing. On a long watchlist this is what narrows fifteen pairs down to the few worth opening; the states below tell you where things stand, not what is new.</li>
           <li><strong>Check the DATA line before you trust the card.</strong> It reports how long ago the newest closed candle closed and how long ago each engine last recalculated. A card flagged STALE is showing evidence the feed or the cache has stopped advancing &mdash; the numbers are real, but they are not now.</li>
+          <li><strong>Keep your own marked-up charts in Trade notes.</strong> Open <strong>Add a trade note</strong>, type a ticker, then drop screenshots on the grey box (or paste them anywhere on the page) &mdash; they collect in a grid, the note goes underneath, and <strong>Post note</strong> saves them as one timestamped entry; dropping onto a trade card adds it with that card's ticker, and dropping onto a saved entry adds to it straight away. The note box is your trade journal: write a full post in it, or paste a ChatGPT analysis &mdash; headings, bold, lists and tables render as formatted text, and <strong>Read full note</strong> opens the whole post with its charts. The &#9998; button reopens an entry to rewrite its note or add more photos (<strong>+ Add photos</strong>, or paste while it's open). Once a ticker has two entries they fold into a <strong>$TICKER</strong> folder. Tickers you're tracking here show a green dot.</li>
           <li><strong>Remove a pair when you're done following it.</strong> Press Remove on its card, then confirm the pair and timeframe. Cancel keeps it tracked. This is a research watchlist; removing a card does not place, manage, or close trades.</li>
         </ol>
         <ul class="aia-how-notes">
@@ -99,6 +125,10 @@
 <script src="/assets/js/admin-key.js"></script>
 <script src="/assets/js/pattern-render.js"></script>
 <script src="/assets/js/trade-gpt.js"></script>
+<script src="/assets/js/ticker-label.js"></script>
+<script src="/assets/js/briefing-markdown.js"></script>
+<script src="/assets/js/image-zoom.js"></script>
+<script src="/assets/js/trade-shots.js"></script>
 <script>
   (function () {
     var grid = document.getElementById('tc-grid');
@@ -339,7 +369,7 @@
     function renderCard(card, index) {
       var context = card.context || { state: 'QUIET', summary: '' };
       return (
-        '<div class="tc-card">' +
+        '<div class="tc-card" data-symbol="' + escapeHtml(card.symbol) + '">' +
           '<div class="tc-head">' +
             '<div class="tc-identity"><span class="tc-symbol">' + escapeHtml(card.symbol) + '</span>' +
             '<span class="tc-interval">' + escapeHtml(card.interval) + '</span>' +
@@ -499,6 +529,10 @@
 
     function render(cards, counts) {
       currentCards = cards;
+      // Trade notes (trade-shots.js) suggests these tickers and marks them active.
+      document.dispatchEvent(new CustomEvent('activetrades:cards', {
+        detail: { symbols: cards.map(function (card) { return card.symbol; }) }
+      }));
       if (counts) currentCounts = counts;
       renderFilters();
       renderGrid();

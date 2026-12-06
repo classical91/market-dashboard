@@ -24,8 +24,19 @@
   /** The whole label is one ticker: BTC, brk.b, SOL-USD, Total3, #eth, $nvda. */
   var BARE_TICKER_RE = /^[#$]?([A-Za-z][A-Za-z0-9.-]{0,11})$/;
 
+  /**
+   * Runs of spaces and tabs become one space. Line breaks are kept (at most
+   * one blank line in a row) so a longer note keeps its paragraphs; a
+   * single-line label is unchanged.
+   */
   function collapse(value) {
-    return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+    if (typeof value !== "string") return "";
+    return value
+      .replace(/\r\n?/g, "\n")
+      .replace(/[^\S\n]+/g, " ")
+      .replace(/ ?\n ?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
   }
 
   function cleanSymbol(symbol) {
@@ -88,7 +99,41 @@
     if (!symbol) return label;
     if (extractTags(label).indexOf(symbol) !== -1) return label;
     var rest = collapse(note);
-    return rest ? formatLabel("$" + symbol + " " + rest) : "$" + symbol;
+    // A multi-line note (a written-up post) keeps its first line, often a
+    // heading, intact: the ticker goes on a line of its own above it.
+    return rest ? formatLabel("$" + symbol + (rest.indexOf("\n") !== -1 ? "\n" : " ") + rest) : "$" + symbol;
+  }
+
+  /**
+   * A chart timeframe, tidied TradingView-style: "4h" → "4H", "15min" →
+   * "15m", "d" → "1D", "240" → "240m". Minutes are lower-case "m" and a
+   * month upper-case "M" ("1M"); "mo"/"month" also mean months. Returns ""
+   * for an empty value and null for anything that isn't a timeframe.
+   */
+  var TIMEFRAME_UNITS = {
+    s: "s", sec: "s",
+    m: "m", min: "m", mins: "m",
+    h: "H", hr: "H", hrs: "H", hour: "H",
+    d: "D", day: "D",
+    w: "W", wk: "W", week: "W",
+    mo: "M", mon: "M", month: "M",
+    y: "Y", yr: "Y", year: "Y",
+  };
+
+  function timeframe(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value !== "string") return null;
+    var raw = value.replace(/\s+/g, "");
+    if (!raw) return "";
+    var match = /^(\d{1,4})?([A-Za-z]{0,5})$/.exec(raw);
+    if (!match || (!match[1] && !match[2])) return null;
+    var count = match[1] ? Number(match[1]) : 1;
+    if (count < 1) return null;
+    // Digits alone are minutes, as TradingView's "240" is.
+    var unit = !match[2] ? "m" : match[2] === "M" ? "M" : TIMEFRAME_UNITS[match[2].toLowerCase()];
+    // A bare "m" is ambiguous (minute or month): it needs a number.
+    if (!unit || (unit === "m" && !match[1])) return null;
+    return count + unit;
   }
 
   return {
@@ -96,5 +141,6 @@
     extractTags: extractTags,
     tickerSymbol: tickerSymbol,
     withTicker: withTicker,
+    timeframe: timeframe,
   };
 });

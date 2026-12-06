@@ -580,3 +580,7 @@
       .col-hide-mobile { display: none; }
     }
 
+/* iOS Safari zooms into focused text fields under 16px; keep them at 16px on touch screens. */
+@media (pointer: coarse) {
+  .search-bar input { font-size: 16px; }
+}

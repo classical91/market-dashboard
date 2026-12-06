@@ -86,10 +86,10 @@
 .ov2-module-heading a:hover { text-decoration: underline; }
 /* Top status: news desks tab, system counts, Market Matrix card. */
 .ov2-news { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; margin-bottom: 14px; }
-.ov2-news summary { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 9px 14px; cursor: pointer; list-style: none; font-size: 12px; }
-.ov2-news summary::-webkit-details-marker { display: none; }
-.ov2-news summary::before { content: "▸"; color: var(--soft); font-size: 10px; transition: transform .15s; }
-.ov2-news[open] summary::before { transform: rotate(90deg); }
+.ov2-news > summary { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 9px 14px; cursor: pointer; list-style: none; font-size: 12px; }
+.ov2-news > summary::-webkit-details-marker { display: none; }
+.ov2-news > summary::before { content: "▸"; color: var(--soft); font-size: 10px; transition: transform .15s; }
+.ov2-news[open] > summary::before { transform: rotate(90deg); }
 .ov2-news-title { font-weight: 700; }
 .ov2-news-last { color: var(--muted); font-size: 11px; }
 .ov2-news[open] .ov2-news-last { display: none; }
@@ -105,8 +105,17 @@
 .ov2-desk.stale .ov2-desk-meta { color: var(--red); }
 .ov2-desk.empty .ov2-desk-meta { color: var(--soft); }
 .ov2-desk-time { font-size: 10px; color: var(--muted); }
+.ov2-desk.past .ov2-desk-meta { color: var(--muted); }
+.ov2-news-tabs { margin: 0 12px 10px; flex-wrap: wrap; }
+.ov2-news-tabs button { padding: 5px 12px; }
+.ov2-report-help { margin: 0 12px 12px; font-size: 12px; color: var(--muted); }
+.ov2-report-help summary { cursor: pointer; color: var(--soft); }
+.ov2-report-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ov2-report-help ol { margin: 8px 0 6px; padding-left: 20px; line-height: 1.6; }
+.ov2-report-help code { overflow-wrap: anywhere; }
+.ov2-report-help p { margin: 0; }
 .ov2-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: start; gap: 14px; margin-bottom: 18px; }
-.ov2-system { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ov2-system { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
 .ov2-status-column { display: grid; gap: 10px; min-width: 0; }
 /* My notes: free-form scratch box under the status tiles. */
 .ov2-notes { min-width: 0; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface); padding: 10px 13px 12px; }
@@ -207,6 +216,7 @@
 .ov2-sys-count strong { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; margin-right: 2px; }
 .ov2-sys-count em { font-style: normal; color: var(--soft); }
 .ov2-sys-when { font-size: 10px; color: var(--soft); overflow-wrap: anywhere; }
+.ov2-sys-when em { font-style: normal; color: var(--sys-tone, var(--soft)); }
 .ov2-sys-stamp, .ov2-news-stamp { color: var(--muted); }
 .ov2-matrix-card { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 11px 13px; min-width: 0; }
 .ov2-matrix-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
@@ -217,13 +227,16 @@
 .ov2-mm-panel { min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); padding: 7px 9px 4px; }
 .ov2-mm-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--soft); }
 .ov2-mm-head strong { color: var(--text); }
+.ov2-mm-tv { display: inline-flex; align-items: baseline; gap: 4px; color: inherit; text-decoration: none; }
+.ov2-mm-tv span { color: var(--soft); font-size: 10px; }
+.ov2-mm-tv:hover strong, .ov2-mm-tv:hover span { color: var(--accent); }
 .ov2-mm-value { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .ov2-mm-value strong { font-size: 14px; }
 .ov2-mm-empty { font-size: 11px; padding: 14px 0; }
 .ov2-spark { display: block; width: 100%; height: 40px; margin-top: 3px; }
 .ov2-spark-up { color: var(--green); }
 .ov2-spark-down { color: var(--red); }
-@media (max-width: 1050px) { .ov2-top { grid-template-columns: 1fr; } .ov2-desks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1050px) { .ov2-top { grid-template-columns: 1fr; } .ov2-system { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov2-desks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .ov2-desks, .ov2-system { grid-template-columns: 1fr; } .ov2-news-link { margin-left: 0; } }
 /* command.css hides every legacy <header> with !important; Overview v2's
    page header (title + Refresh all) and card heads are real content. */
@@ -232,23 +245,23 @@
 /* ── Technical Ratings (TradingView, third-party) ── */
 .ov2-module-heading .ov-ta-link { color: var(--accent); font-size: inherit; font-weight: 400; text-decoration: underline; white-space: normal; }
 .ov-ta-tag { flex-shrink: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.ov-ta-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ov-ta-picker button { min-height: 32px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .04em; cursor: pointer; }
+.ov-ta-picker button:hover { color: var(--text); }
+.ov-ta-picker button.is-active { color: #fff; background: var(--blue-bg, rgba(77,163,255,0.12)); border-color: rgba(77,163,255,0.6); }
+.ov-ta-picker button:focus-visible, .ov-ta-symbol-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ov-ta-picker-note { color: var(--muted); font-size: 12px; margin-left: 4px; }
+/* Each cell draws a 1px ring; the clipped grid hides the outer edge, so the
+   dividers stay right for any item count without empty filler cells. */
 .ov-ta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
-.ov-ta-item { min-width: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.ov-ta-item:nth-child(3n) { border-right: 0; }
-.ov-ta-item:nth-last-child(-n+3) { border-bottom: 0; }
+.ov-ta-item { min-width: 0; box-shadow: 0 0 0 1px var(--border); }
 .ov-ta-symbol { padding: 10px 14px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .12em; border-bottom: 1px dotted var(--border); }
+.ov-ta-symbol-btn { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px dotted var(--border); font-family: inherit; cursor: pointer; }
+.ov-ta-symbol-btn:hover { color: var(--text); }
+.ov-ta-symbol-btn::after { content: " \203A  all timeframes"; font-weight: 600; letter-spacing: .04em; opacity: .7; }
 .ov-ta-body { height: 420px; }
-@media (max-width: 1320px) {
-  .ov-ta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ov-ta-item:nth-child(3n) { border-right: 1px solid var(--border); }
-  .ov-ta-item:nth-child(2n) { border-right: 0; }
-  .ov-ta-item:nth-last-child(3) { border-bottom: 1px solid var(--border); }
-}
-@media (max-width: 640px) {
-  .ov-ta-grid { grid-template-columns: 1fr; }
-  .ov-ta-item { border-right: 0 !important; border-bottom: 1px solid var(--border) !important; }
-  .ov-ta-item:last-child { border-bottom: 0 !important; }
-}
+@media (max-width: 1320px) { .ov-ta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .ov-ta-grid { grid-template-columns: 1fr; } }
 
 /* Overview hierarchy: compact workspace header, shortcuts, readable evidence. */
 .ov2-main .market-overview-header { position: relative; align-items: center; gap: 20px; padding: 8px 0 24px; margin-bottom: 0; }
@@ -274,7 +287,7 @@
 .ov2-main :is(.ov2-card h3,.ov2-board-heading h2,.ov2-matrix-head h2) { font-size: 16px; letter-spacing: -.02em; }
 .ov2-main :is(.ov2-card-head p,.ov2-note,.ov2-reading,.ov2-summary,.ov2-context p,.ov2-sys-count,.ov2-mm-head,.ov2-mm-value) { font-size: 14px; line-height: 1.5; }
 .ov2-main :is(.ov2-health,.ov2-stamp,.ov2-period,.ov2-metric span,.ov2-sys-when,.ov2-desk-time,.ov2-news-last) { font-size: 12px; }
-.ov2-main :is(.ov2-card-foot a,.ov2-module-heading a,.ov2-matrix-head a,.ov2-news-link,.ov2-context label,.ov2-context strong,.ov2-sys-label,.ov2-desk-name,.ov2-desk-meta,.ov2-news summary,#ov2-status) { font-size: 14px; }
+.ov2-main :is(.ov2-card-foot a,.ov2-module-heading a,.ov2-matrix-head a,.ov2-news-link,.ov2-context label,.ov2-context strong,.ov2-sys-label,.ov2-desk-name,.ov2-desk-meta,.ov2-news > summary,#ov2-status) { font-size: 14px; }
 .ov2-main .ov2-metric strong { font-size: 25px; font-weight: 650; }
 .ov2-main .ov2-sys { padding: 15px; }
 .ov2-main .ov2-sys-count strong { font-size: 24px; }
@@ -289,6 +302,44 @@
   .ov2-main .ov2-card-head { flex-wrap: wrap; }
   .ov2-main .ov2-mm-value { flex-wrap: wrap; }
 }
+/* Market session pill: the same open/closed status Main Hub shows on its hero. */
+.ov2-session { display: inline-flex; align-items: center; gap: 9px; margin: 0; padding: 6px 13px 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface2); min-width: 0; }
+.ov2-session[hidden] { display: none; }
+.ov2-session-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--muted); }
+.ov2-session-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ov2-session-name { color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov2-session-when { color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov2-session.is-open { border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+.ov2-session.is-open .ov2-session-dot { background: var(--green); box-shadow: 0 0 0 3px var(--green-bg); animation: ov2-session-pulse 2.4s ease-in-out infinite; }
+.ov2-session.is-open .ov2-session-when { color: var(--green); }
+@keyframes ov2-session-pulse { 0%, 100% { box-shadow: 0 0 0 3px var(--green-bg); } 50% { box-shadow: 0 0 0 6px transparent; } }
+@media (prefers-reduced-motion: reduce) { .ov2-session.is-open .ov2-session-dot { animation: none; } }
+/* Pill is a button: clicking it opens the session-hours panel. */
+.ov2-session-wrap { position: relative; display: inline-flex; min-width: 0; }
+.ov2-session { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ov2-session:hover { border-color: var(--border-hover); }
+.ov2-session:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ov2-session-caret { color: var(--muted); font-size: 11px; margin-left: 2px; transition: transform .15s ease; }
+.ov2-session[aria-expanded="true"] .ov2-session-caret { transform: rotate(180deg); }
+.ov2-session-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: min(380px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--border-hover); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+.ov2-session-panel[hidden] { display: none; }
+.ov2-session-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; color: var(--text); font-size: 12px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+.ov2-session-panel-tz { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov2-session-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ov2-session-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); }
+.ov2-session-row-main, .ov2-session-row-status { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ov2-session-row-status { align-items: flex-end; text-align: right; }
+.ov2-session-row-name { color: var(--text); font-size: 13px; font-weight: 600; }
+.ov2-session-row-hours, .ov2-session-row-when { color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov2-session-row-local::before { content: " · "; }
+.ov2-session-row-state { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ov2-session-row.is-open .ov2-session-dot { background: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
+.ov2-session-row.is-open .ov2-session-row-state { color: var(--green); }
+.ov2-session-row.is-closing { border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.ov2-session-row.is-closing .ov2-session-dot { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-bg); }
+.ov2-session-row.is-closing .ov2-session-row-state, .ov2-session-row.is-closing .ov2-session-row-when { color: var(--amber); }
+.ov2-session-week { margin: 10px 0 0; color: var(--muted); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .market-header-actions { flex-wrap: wrap; } .ov2-session-wrap, .ov2-session { flex: 1 1 100%; } .ov2-session-panel { left: 0; right: auto; width: 100%; } .ov2-session-row-local { display: block; } .ov2-session-row-local::before { content: none; } .ov2-session-caret { margin-left: auto; } }
 /* Active / potential trades under the Generation Log. */
 .ov2-trades-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
 .ov2-trades { min-width: 0; }

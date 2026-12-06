@@ -20,7 +20,7 @@
   var OLD = "__old";
   var OLD_PARAM = "old";
 
-  var state = { items: [], loading: true, error: "", uploading: 0, filter: "", viewing: null, folder: ALL, editing: null };
+  var state = { items: [], loading: true, error: "", uploading: 0, filter: "", viewing: null, folder: ALL, editing: null, view: "grid" };
 
   var el = {
     grid: document.getElementById("pbGrid"),
@@ -41,7 +41,11 @@
     viewerClose: document.getElementById("pbViewerClose"),
     viewerCrop: document.getElementById("pbViewerCrop"),
     heading: document.getElementById("pbHeading"),
+    headingChart: document.getElementById("pbHeadingChart"),
+    viewerChart: document.getElementById("pbViewerChart"),
     back: document.getElementById("pbBack"),
+    view: document.getElementById("pbView"),
+    folderDelete: document.getElementById("pbFolderDelete"),
     stats: document.getElementById("pbStats"),
     statTotal: document.getElementById("pbStatTotal"),
     statTotalSub: document.getElementById("pbStatTotalSub"),
@@ -62,7 +66,32 @@
     cropCancel: document.getElementById("pbCropCancel"),
     cropClose: document.getElementById("pbCropClose"),
     cropApply: document.getElementById("pbCropApply"),
+    review: document.getElementById("pbReview"),
+    reviewForm: document.getElementById("pbReviewForm"),
+    reviewTitle: document.getElementById("pbReviewTitle"),
+    reviewSub: document.getElementById("pbReviewSub"),
+    reviewThumbs: document.getElementById("pbReviewThumbs"),
+    reviewLabel: document.getElementById("pbReviewLabel"),
+    reviewHint: document.getElementById("pbReviewHint"),
+    reviewClose: document.getElementById("pbReviewClose"),
+    reviewCancel: document.getElementById("pbReviewCancel"),
+    reviewSave: document.getElementById("pbReviewSave"),
   };
+
+  // Layout: "grid" shows folders as stacked cards, "list" as compact rows.
+  // Remembered per browser; storage can be blocked, so it's best-effort.
+  var VIEW_KEY = "pb-view";
+  function readView() {
+    try { return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid"; } catch (_) { return "grid"; }
+  }
+  function setView(view) {
+    state.view = view === "list" ? "list" : "grid";
+    try { localStorage.setItem(VIEW_KEY, state.view); } catch (_) { /* not saved */ }
+    el.grid.classList.toggle("is-list", state.view === "list");
+    Array.from(el.view.querySelectorAll("[data-view]")).forEach(function (btn) {
+      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-view") === state.view));
+    });
+  }
 
   var toastTimer = null;
   function toast(message, isError) {
@@ -99,6 +128,41 @@
 
   function tagsOf(item) {
     return Ticker.extractTags(item && item.label);
+  }
+
+  // Each ticker links to its free TradingView chart (see chart-links.js);
+  // on phones settings.js opens it in the TradingView app.
+  var Charts = window.ChartLinks;
+
+  /** #crypto / #stock from the labels of every screenshot in a ticker's folder. */
+  function folderHint(tag) {
+    var tags = [];
+    state.items.forEach(function (item) {
+      var own = tagsOf(item);
+      if (own.indexOf(tag) !== -1) tags = tags.concat(own);
+    });
+    return Charts.marketHint(tags);
+  }
+
+  function chartUrlFor(tag, hint) {
+    return Charts && tag ? Charts.chartUrl(tag, hint === undefined ? folderHint(tag) : hint) : "";
+  }
+
+  /** The first of a screenshot's tickers that has a chart, or "". */
+  function chartTagOf(item) {
+    var tags = tagsOf(item);
+    var hint = Charts ? Charts.marketHint(tags) : "";
+    for (var i = 0; i < tags.length; i += 1) if (chartUrlFor(tags[i], hint)) return tags[i];
+    return "";
+  }
+
+  function chartLink(tag, hint) {
+    var url = chartUrlFor(tag, hint);
+    if (!url) return "";
+    var name = "$" + tag;
+    return '<a class="pb-btn pb-chart" href="' + escapeHtml(url) + '" target="_blank" rel="noopener" ' +
+      'title="Open the ' + escapeHtml(name) + ' chart on TradingView" aria-label="' + escapeHtml(name) + ' chart on TradingView">' +
+      'Chart <span aria-hidden="true">&#8599;</span></a>';
   }
 
   // Screenshots older than this get a red timestamp; a ticker folder whose
@@ -147,6 +211,19 @@
     });
   }
 
+  /** Point a fixed Chart link (folder heading, viewer) at a ticker, or hide it. */
+  function setChartLink(link, url, tag) {
+    if (!link) return;
+    link.hidden = !url;
+    if (url) {
+      link.href = url;
+      link.title = "Open the $" + tag + " chart on TradingView";
+      link.setAttribute("aria-label", "$" + tag + " chart on TradingView");
+    } else {
+      link.removeAttribute("href");
+    }
+  }
+
   /** Which ticker folder is open (from tapping a stack) and the heading for it. */
   function syncFolder() {
     // A folder whose last screenshot was relabelled or deleted is gone; fall
@@ -158,6 +235,10 @@
     el.heading.textContent = state.folder === ALL ? "Watching"
       : state.folder === OLD ? "Older than 3 days" : "$" + state.folder;
     el.back.hidden = state.folder === ALL;
+    var folderChart = state.folder === ALL || state.folder === OLD ? "" : chartUrlFor(state.folder);
+    setChartLink(el.headingChart, folderChart, state.folder);
+    // Inside a ticker folder, the heading offers Delete folder too.
+    el.folderDelete.hidden = state.folder === ALL || state.folder === OLD;
     // The count cards summarise everything, so they belong on the main (All)
     // view only; inside a ticker folder they'd read as that folder's numbers.
     el.stats.hidden = state.folder !== ALL;
@@ -289,12 +370,12 @@
   }
 
   function stackCard(tag, items) {
-    // The folder's cover is its oldest screenshot,
-    // with the next-oldest ones peeking out behind it.
-    var byAge = items.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    // The folder's cover is its latest screenshot, with the next-newest ones
+    // peeking out behind it. "Since" and the red marker still follow the oldest.
+    var byAge = items.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
     var top = byAge[0];
     var name = "$" + tag;
-    var since = top.createdAt;
+    var since = byAge[byAge.length - 1].createdAt;
     var stale = isStale(since);
     var peeks = byAge.slice(1, 3).map(function (item, i) {
       return '<img class="pb-stack-peek pb-stack-peek-' + (i + 1) + '" src="' + escapeHtml(item.url) + '" alt="" loading="lazy" />';
@@ -312,7 +393,10 @@
           '<div class="pb-stack-name"><span class="pb-folder-icon" aria-hidden="true"></span>' + escapeHtml(name) + "</div>" +
           '<div class="pb-card-foot">' +
             '<span class="pb-when' + (stale ? ' is-stale" title="Oldest screenshot is over 3 days old' : "") + '">' + items.length + " screenshots · since " + escapeHtml(formatWhen(since)) + "</span>" +
+            chartLink(tag) +
             '<button type="button" class="pb-btn" data-action="open-folder">Open</button>' +
+            '<button type="button" class="pb-btn pb-btn-danger" data-action="delete-folder" ' +
+              'aria-label="Delete ' + escapeHtml(name) + ' folder and its ' + items.length + ' screenshots">Delete</button>' +
           "</div>" +
         "</div>" +
       "</article>"
@@ -337,6 +421,7 @@
             '<span class="pb-when' + (isStale(item.createdAt) ? " is-stale" : "") + '" title="' +
               escapeHtml((isStale(item.createdAt) ? "Older than 3 days · " : "") + formatSize(item.size)) + '">' +
               escapeHtml(formatWhen(item.createdAt)) + "</span>" +
+            chartLink(chartTagOf(item), Charts ? Charts.marketHint(tagsOf(item)) : "") +
             // Rename, Crop and Delete sit behind Edit so the card stays uncluttered.
             '<button type="button" class="pb-btn pb-edit" data-action="edit" aria-expanded="' + (state.editing === item.id) + '">Edit</button>' +
             '<span class="pb-edit-actions">' +
@@ -372,12 +457,87 @@
     render();
   }
 
-  async function uploadFiles(files) {
+  /** The ticker of the folder that's open, as a label ("$SPX500"), or "". */
+  function folderLabel() {
+    return state.folder !== ALL && state.folder !== OLD ? "$" + state.folder : "";
+  }
+
+  // Pasted, dropped or chosen screenshots wait in a review dialog first, so
+  // the ticker can be checked or typed before anything is saved. Inside a
+  // ticker folder the label starts as that folder's ticker.
+  var review = { files: [], urls: [] };
+
+  function clearReview() {
+    review.urls.forEach(function (url) { URL.revokeObjectURL(url); });
+    review.files = [];
+    review.urls = [];
+    el.reviewThumbs.innerHTML = "";
+  }
+
+  function renderReviewHint() {
+    var tags = Ticker.extractTags(el.reviewLabel.value);
+    el.reviewHint.textContent = tags.length
+      ? "Saves as “" + Ticker.formatLabel(el.reviewLabel.value) + "” · files under " + tags.map(function (t) { return "$" + t; }).join(", ")
+      : el.reviewLabel.value.trim()
+        ? "Saves as “" + Ticker.formatLabel(el.reviewLabel.value) + "” · no ticker, so it stays untagged"
+        : "No ticker — it'll be saved untagged. Type one like btc or $NVDA.";
+  }
+
+  function reviewFiles(files) {
     var images = files.filter(function (f) { return f && f.type && f.type.indexOf("image/") === 0; });
     if (!images.length) {
       toast("That isn't an image — add a screenshot.", true);
       return;
     }
+    if (typeof el.review.showModal !== "function") {
+      uploadFiles(images, folderLabel());
+      return;
+    }
+    // A second paste while the dialog is open adds to what's waiting.
+    var adding = el.review.open;
+    if (!adding) clearReview();
+    images.forEach(function (file) {
+      var url = URL.createObjectURL(file);
+      review.files.push(file);
+      review.urls.push(url);
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = "Screenshot to add";
+      el.reviewThumbs.appendChild(img);
+    });
+    var n = review.files.length;
+    el.reviewThumbs.classList.toggle("is-many", n > 1);
+    el.reviewTitle.textContent = n === 1 ? "Add screenshot" : "Add " + n + " screenshots";
+    el.reviewSub.textContent = folderLabel() ? "Adding to the " + folderLabel() + " folder" : "Check the ticker before saving";
+    el.reviewSave.textContent = n === 1 ? "Save" : "Save " + n;
+    if (!adding) {
+      el.reviewLabel.value = folderLabel();
+      el.review.showModal();
+    }
+    renderReviewHint();
+    el.reviewLabel.focus();
+    el.reviewLabel.select();
+  }
+
+  function closeReview() {
+    if (el.review.open) el.review.close();
+    clearReview();
+  }
+
+  function submitReview() {
+    var files = review.files.slice();
+    var label = Ticker.formatLabel(el.reviewLabel.value);
+    closeReview();
+    if (files.length) uploadFiles(files, label);
+  }
+
+  async function uploadFiles(files, label) {
+    var images = files.filter(function (f) { return f && f.type && f.type.indexOf("image/") === 0; });
+    if (!images.length) {
+      toast("That isn't an image — add a screenshot.", true);
+      return;
+    }
+    var url = label ? API + "?label=" + encodeURIComponent(label) : API;
     state.uploading += images.length;
     render();
     var stored = 0;
@@ -388,7 +548,7 @@
         if (ACCEPTED.indexOf(file.type) === -1) {
           throw new Error(file.name + " is " + (file.type || "an unknown type") + "; use PNG, JPEG, WebP or GIF.");
         }
-        var data = await request(API, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+        var data = await request(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
         state.items = [data.item].concat(state.items.filter(function (it) { return it.id !== data.item.id; }));
         stored += 1;
       } catch (err) {
@@ -397,7 +557,8 @@
       state.uploading -= 1;
       render();
     }
-    if (stored) toast(stored === 1 ? "Screenshot saved to Potential Buys." : stored + " screenshots saved to Potential Buys.");
+    var where = Ticker.extractTags(label).map(function (t) { return "$" + t; }).join(", ") || "Potential Buys";
+    if (stored) toast(stored === 1 ? "Screenshot saved to " + where + "." : stored + " screenshots saved to " + where + ".");
     if (lastError) toast(lastError, true);
   }
 
@@ -446,6 +607,42 @@
     }
   }
 
+  /**
+   * Delete a ticker folder: every screenshot tagged with it, after a warning
+   * that says how many go and which of them also sit in other folders.
+   */
+  async function removeFolder(tag) {
+    var items = state.items.filter(function (item) { return tagsOf(item).indexOf(tag) !== -1; });
+    if (!items.length) return;
+    var shared = items.filter(function (item) { return tagsOf(item).length > 1; }).length;
+    var n = items.length;
+    var message = "Delete the $" + tag + " folder?\n\n" +
+      "This permanently deletes " + (n === 1 ? "the 1 screenshot" : "all " + n + " screenshots") + " in it." +
+      (shared ? "\n" + shared + (shared === 1 ? " of them is" : " of them are") +
+        " also tagged with another ticker and will disappear from that folder too." : "") +
+      "\n\nThis can't be undone.";
+    if (!window.confirm(message)) return;
+
+    var results = await Promise.all(items.map(function (item) {
+      return request(API + "/" + encodeURIComponent(item.id), { method: "DELETE" })
+        .then(function () { return { id: item.id, ok: true }; })
+        .catch(function (err) { return { id: item.id, ok: false, error: err.message }; });
+    }));
+    var gone = {};
+    results.forEach(function (r) { if (r.ok) gone[r.id] = true; });
+    state.items = state.items.filter(function (item) { return !gone[item.id]; });
+    if (state.editing && gone[state.editing]) state.editing = null;
+    if (state.viewing && gone[state.viewing]) closeViewer();
+    var failed = results.filter(function (r) { return !r.ok; });
+    // syncFolder() drops back to All once the folder is empty.
+    render();
+    if (failed.length) {
+      toast("Deleted " + (n - failed.length) + " of " + n + " screenshots. " + failed[0].error, true);
+    } else {
+      toast("$" + tag + " folder deleted (" + n + (n === 1 ? " screenshot" : " screenshots") + ").");
+    }
+  }
+
   function openViewer(id) {
     var item = findItem(id);
     if (!item) return;
@@ -455,6 +652,8 @@
     el.viewerLabel.textContent = item.label || "Untitled screenshot";
     el.viewerWhen.textContent = "Added " + formatWhen(item.createdAt) + (item.size ? " · " + formatSize(item.size) : "");
     el.viewerOpen.href = item.url;
+    var viewerTag = chartTagOf(item);
+    setChartLink(el.viewerChart, chartUrlFor(viewerTag, Charts ? Charts.marketHint(tagsOf(item)) : ""), viewerTag);
     if (typeof el.viewer.showModal === "function") el.viewer.showModal();
     else window.open(item.url, "_blank", "noopener");
   }
@@ -679,6 +878,11 @@
   el.crop.addEventListener("close", function () { crop.id = null; crop.drag = null; });
 
   // Events
+  setView(readView());
+  el.view.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-view]");
+    if (btn) setView(btn.getAttribute("data-view"));
+  });
   el.add.addEventListener("click", function () { el.file.click(); });
   el.refresh.addEventListener("click", function () { load(); });
   el.dropzone.addEventListener("click", function () { el.file.click(); });
@@ -688,14 +892,14 @@
   el.file.addEventListener("change", function () {
     var files = Array.from(el.file.files || []);
     el.file.value = "";
-    if (files.length) uploadFiles(files);
+    if (files.length) reviewFiles(files);
   });
   el.dropzone.addEventListener("dragover", function (e) { e.preventDefault(); el.dropzone.classList.add("is-dragging"); });
   el.dropzone.addEventListener("dragleave", function () { el.dropzone.classList.remove("is-dragging"); });
   el.dropzone.addEventListener("drop", function (e) {
     e.preventDefault();
     el.dropzone.classList.remove("is-dragging");
-    uploadFiles(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
+    reviewFiles(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
   });
   // Paste anywhere on the page stores the screenshot — unless the paste is
   // text going into a field.
@@ -706,8 +910,16 @@
       .filter(Boolean);
     if (!files.length) return;
     e.preventDefault();
-    uploadFiles(files);
+    reviewFiles(files);
   });
+
+  el.reviewLabel.addEventListener("input", renderReviewHint);
+  el.reviewForm.addEventListener("submit", function (e) { e.preventDefault(); submitReview(); });
+  el.reviewCancel.addEventListener("click", closeReview);
+  el.reviewClose.addEventListener("click", closeReview);
+  // Esc closes the dialog; drop what was waiting so nothing is saved.
+  el.review.addEventListener("close", clearReview);
+  el.review.addEventListener("click", function (e) { if (e.target === el.review) closeReview(); });
 
   el.search.addEventListener("input", function () { state.filter = el.search.value; render(); });
 
@@ -771,6 +983,7 @@
     var id = card.getAttribute("data-id");
     var action = target.getAttribute("data-action");
     if (action === "open-folder") { openFolder(card.getAttribute("data-folder")); return; }
+    if (action === "delete-folder") { removeFolder(card.getAttribute("data-folder")); return; }
     if (action === "view") openViewer(id);
     else if (action === "edit") setEditing(id);
     else if (action === "done") setEditing(null, id);
@@ -801,6 +1014,9 @@
   });
 
   el.back.addEventListener("click", function () { openFolder(ALL); });
+  el.folderDelete.addEventListener("click", function () {
+    if (state.folder !== ALL && state.folder !== OLD) removeFolder(state.folder);
+  });
   function openOld() {
     if (el.statStaleCard.getAttribute("role") === "button") openFolder(OLD);
   }

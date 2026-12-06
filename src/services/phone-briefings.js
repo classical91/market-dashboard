@@ -24,12 +24,18 @@ const DEFAULT_HISTORY_PER_CATEGORY = 30;
 const MAX_TEXT_LEN = 50000;
 const MAX_TITLE_LEN = 200;
 
+// `news` are the four desks (their pages live at /briefings/<key>);
+// `analytics` are reports from their own Shortcuts, read on Overview v2's
+// BTC Analytics and Market Dominance tabs.
 const CATEGORIES = [
-  { key: "geopolitics", label: "Geopolitics", icon: "🌍" },
-  { key: "economics", label: "Economics", icon: "🏦" },
-  { key: "stocks", label: "Stocks", icon: "📈" },
-  { key: "crypto", label: "Crypto", icon: "₿" },
+  { key: "geopolitics", label: "Geopolitics", icon: "🌍", group: "news" },
+  { key: "economics", label: "Economics", icon: "🏦", group: "news" },
+  { key: "stocks", label: "Stocks", icon: "📈", group: "news" },
+  { key: "crypto", label: "Crypto", icon: "₿", group: "news" },
+  { key: "btc-analytics", label: "BTC Analytics", icon: "📊", group: "analytics" },
+  { key: "dominance", label: "Market Dominance", icon: "🥧", group: "analytics" },
 ];
+const NEWS_DESK_KEYS = CATEGORIES.filter((category) => category.group === "news").map((category) => category.key);
 // The Shortcut may name a desk the way the Reporter Room or Telegram does.
 const CATEGORY_ALIASES = {
   geopolitical: "geopolitics",
@@ -40,12 +46,37 @@ const CATEGORY_ALIASES = {
   market: "stocks",
   btc: "crypto",
   cryptocurrency: "crypto",
+  // `btc` alone stays the Crypto desk; the analytics report says so in full.
+  "btc-analytic": "btc-analytics",
+  btc_analytics: "btc-analytics",
+  btcanalytics: "btc-analytics",
+  "bitcoin-analytics": "btc-analytics",
+  bitcoin_analytics: "btc-analytics",
+  "market-dominance": "dominance",
+  market_dominance: "dominance",
+  marketdominance: "dominance",
+  dominances: "dominance",
+  "btc-dominance": "dominance",
+  "btc.d": "dominance",
 };
 
 function normalizeCategory(value) {
   const key = String(value || "").trim().toLowerCase();
   const resolved = CATEGORY_ALIASES[key] || key;
   return CATEGORIES.some((category) => category.key === resolved) ? resolved : null;
+}
+
+// ChatGPT's in-app citation markers ("citeturn12search3turn12search4", in
+// private-use characters a copy may or may not keep) mean nothing off ChatGPT.
+const CITATION_RE = /[\uE200-\uE2FF]*cite(?:[\uE200-\uE2FF]*turn\d+[a-z]+\d+)+[\uE200-\uE2FF]*/g;
+
+function cleanText(text) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(CITATION_RE, "")
+    .replace(/[\uE200-\uE2FF]/g, "")
+    .replace(/[ \t]+$/gm, "")
+    .trim();
 }
 
 function textHash(text) {
@@ -83,7 +114,7 @@ class PhoneBriefingStore {
   receive(category, { text, title } = {}, now = new Date()) {
     const key = normalizeCategory(category);
     if (!key) throw badRequest(`Unknown category "${category}". Use one of: ${CATEGORIES.map((c) => c.key).join(", ")}.`);
-    const body = typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim() : "";
+    const body = typeof text === "string" ? cleanText(text) : "";
     if (!body) throw badRequest("Briefing text is empty.");
     if (body.length > MAX_TEXT_LEN) throw badRequest(`Briefing text is longer than ${MAX_TEXT_LEN} characters.`);
 
@@ -143,4 +174,4 @@ class PhoneBriefingStore {
   }
 }
 
-module.exports = { PhoneBriefingStore, CATEGORIES, normalizeCategory, MAX_TEXT_LEN };
+module.exports = { PhoneBriefingStore, CATEGORIES, NEWS_DESK_KEYS, normalizeCategory, MAX_TEXT_LEN };

@@ -7,10 +7,24 @@ const crypto = require("crypto");
 // current price — cheaper than pulling klines when all the tracker needs is
 // "what's it worth now" to resolve a pending pattern/divergence entry.
 async function fetchBinancePrice(symbol) {
-  const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(symbol)}`);
+  const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(symbol)}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) throw new Error(`Binance ticker HTTP ${res.status} for ${symbol}`);
   const data = await res.json();
   return Number(data.price);
+}
+
+// Timestamped klines for the tracker: it resolves each call at its exact
+// horizon (and measures excursion inside the window) instead of trusting
+// whatever the price is when the resolver happens to run.
+async function fetchBinanceCandles({ symbol, interval, startTime, endTime, limit }) {
+  const params = new URLSearchParams({ symbol, interval, startTime: String(startTime), endTime: String(endTime), limit: String(limit || 500) });
+  const res = await fetch(`https://data-api.binance.vision/api/v3/klines?${params}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Binance klines HTTP ${res.status} for ${symbol}`);
+  return res.json();
 }
 
 function matchesSecret(provided, expected) {
@@ -28,6 +42,7 @@ const { createPatternScannerRouter } = require("./routes/pattern-scanner");
 const { createSignalScreenerRouter } = require("./routes/signal-screener");
 const { createDirectionalBiasRouter } = require("./routes/directional-bias");
 const { createLocalExtremesRouter } = require("./routes/local-extremes");
+const { createGannRouter } = require("./routes/gann");
 const { createOpenInterestRouter } = require("./routes/open-interest");
 const { createCrossMarketOiRouter } = require("./routes/cross-market-oi");
 const { createKucoinLiveTradesRouter } = require("./routes/kucoin-live-trades");
@@ -38,7 +53,7 @@ const { createStrategyEngineRouter } = require("./routes/strategy-engine");
 const { createTradingLabRouter } = require("./routes/trading-lab");
 const { createWatchlistRouter } = require("./routes/watchlist");
 const { createOverviewNotesRouter } = require("./routes/overview-notes");
-const { createPotentialBuysRouter } = require("./routes/potential-buys");
+const { createPotentialBuysRouter, isPotentialBuysUpload } = require("./routes/potential-buys");
 const { createTradeContextRouter } = require("./routes/trade-context");
 const { createBotCommandsRouter } = require("./routes/bot-commands");
 const { createPatternTrackerRouter } = require("./routes/pattern-tracker");
@@ -85,6 +100,7 @@ const { LayoutAnalysisService } = require("./services/layout-analysis");
 const { LayoutCaptureService } = require("./services/layout-capture");
 const { PatternScannerService } = require("./services/pattern-scanner");
 const { SignalScreenerService } = require("./services/signal-screener");
+const { GannService } = require("./services/gann/service");
 const { OpenInterestService } = require("./services/open-interest/service");
 const { createProviders: createOpenInterestProviders } = require("./services/open-interest/providers");
 const { CrossMarketOiService } = require("./services/cross-market-oi/service");
@@ -128,7 +144,7 @@ const { BroadcastLedgerStore } = require("./services/broadcast-ledger");
 const { BroadcastLedgerNotificationService } = require("./services/broadcast-ledger-notifications");
 const { ReporterService } = require("./services/reporter");
 const { ReporterNewsLogStore } = require("./services/reporter-news-log");
-const { PhoneBriefingStore, CATEGORIES: PHONE_BRIEFING_CATEGORIES } = require("./services/phone-briefings");
+const { PhoneBriefingStore, NEWS_DESK_KEYS: PHONE_BRIEFING_DESKS } = require("./services/phone-briefings");
 const { FarmclawHandoffStore } = require("./services/farmclaw-handoffs");
 const { FarmclawPusher } = require("./services/farmclaw-pusher");
 const { createOpenclawHookDeliverer } = require("./services/farmclaw-openclaw");
@@ -146,7 +162,9 @@ const { createRequireLedgerKey } = require("./middleware/ledger-auth");
 const { createRequireApproverKey } = require("./middleware/approver-auth");
 const { createSiteAuth } = require("./middleware/site-auth");
 
-const PHONE_BRIEFING_PAGES = new Set(PHONE_BRIEFING_CATEGORIES.map((category) => category.key));
+// Only the four news desks have a /briefings/<desk> page; the analytics
+// reports are read on Overview v2.
+const PHONE_BRIEFING_PAGES = new Set(PHONE_BRIEFING_DESKS);
 
 /**
  * The FarmClaw button's direct push to the FarmClaw OpenClaw agent. Disabled
@@ -441,6 +459,21 @@ function createApp() {
   const overviewNotesService = new OverviewNotesService({ dataDir });
   // Screenshots of stocks/tokens worth a closer look, kept until deleted.
   const potentialBuysStore = new PotentialBuysStore({ dataDir, urlPrefix: "/potential-buys-images" });
+  // Active Trades' screenshot notes: the same store and ticker folders, kept
+  // in their own folder so they never mix with Potential Buys.
+  const activeTradeShotsStore = new PotentialBuysStore({
+    dataDir,
+    name: "active-trade-shots",
+    title: "Active Trades notes",
+    urlPrefix: "/active-trade-shots-images",
+    // Trade notes are a personal trading journal: full write-ups (often a
+    // pasted ChatGPT analysis), not a Potential Buys caption.
+    maxLabelChars: 20000,
+    // Each note can record how its trade ended (TP / SL / liquidated).
+    outcomes: true,
+    // …and the chart timeframe it was read on (4H, 1D), shown by its ticker.
+    timeframes: true,
+  });
   // Pure aggregation over the engines above — it owns no indicator maths and
   // asks both scanners per tracked symbol rather than for the full universe.
   const tradeContextService = new TradeContextService({
@@ -452,7 +485,7 @@ function createApp() {
     observationStore: new TradeObservationStore({ dataDir }),
   });
   const botCommandsService = new BotCommandsService({ dataDir });
-  const patternTrackerService = new PatternTrackerService({ dataDir, fetchPrice: fetchBinancePrice });
+  const patternTrackerService = new PatternTrackerService({ dataDir, fetchCandles: fetchBinanceCandles, fetchPrice: fetchBinancePrice });
   const signalActionStore = new SignalActionStore({ dataDir });
   // Research history. Deliberately its own store under <dataDir>/research, so
   // resetting a paper book can never disturb the record of what was tested.
@@ -505,7 +538,7 @@ function createApp() {
     screenerSettingsService,
     telegramService,
     tradeBridge: signalTradeBridge,
-    stateCache: new PersistentReporterCache(path.join(dataDir, "signal-bot-state.json")),
+    stateCache: new PersistentReporterCache(path.join(dataDir, "signal-bot-state.json"), { strictWrites: true }),
     intervalMs: config.signalBot.intervalMs,
     timeframes: config.signalBot.timeframes,
     minChecks: config.signalBot.minChecks,
@@ -578,7 +611,10 @@ function createApp() {
   });
 
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "2mb" }));
+  const jsonBody = express.json({ limit: "2mb" });
+  // The phone's Potential Buys upload parses its own (bigger) JSON body once
+  // its key is checked; see UPLOAD_JSON_LIMIT in routes/potential-buys.js.
+  app.use((req, res, next) => (isPotentialBuysUpload(req) ? next() : jsonBody(req, res, next)));
   app.use(express.urlencoded({ extended: false }));
   app.get("/login", siteAuth.loginPage);
   app.post("/auth/login", siteAuth.login);
@@ -645,8 +681,14 @@ function createApp() {
   });
   // TradeHunter → Market Matrix lives at a TradeHunter path; the .html file
   // stays reachable too, like every other page.
+  app.get(["/tradehunter/gann", "/gann"], (req, res) => {
+    res.sendFile(path.join(__dirname, "..", "public", "gann.html"));
+  });
   app.get(["/tradehunter/market-matrix", "/market-matrix"], (req, res) => {
     res.sendFile(path.join(__dirname, "..", "public", "market-matrix.html"));
+  });
+  app.get("/tradehunter/tradingchart", (req, res) => {
+    res.sendFile(path.join(__dirname, "..", "public", "tradingchart.html"));
   });
   // Market Q&A knowledge base: short URLs alongside /qa.html.
   app.get(["/qa", "/knowledge-base"], (req, res) => {
@@ -673,6 +715,12 @@ function createApp() {
   app.use("/ai-analysis-screenshots", express.static(aiAnalysisScreenshotsDir));
   // Behind site auth (registered after requireAccess), like the page itself.
   app.use("/potential-buys-images", express.static(potentialBuysStore.dir, {
+    setHeaders(res) {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    },
+  }));
+  app.use("/active-trade-shots-images", express.static(activeTradeShotsStore.dir, {
     setHeaders(res) {
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
@@ -742,6 +790,10 @@ function createApp() {
     createDirectionalBiasRouter({ signalScreenerService, usdtDominanceService, screenerSettingsService }),
   );
   app.use("/api/local-extremes", createLocalExtremesRouter({ signalScreenerService, screenerSettingsService }));
+  // Gann Intelligence: read-only geometry over the same cached candles the
+  // screeners use. No candle fetcher, no trading side effects.
+  const gannService = new GannService({ signalScreenerService, cache });
+  app.use("/api/gann", createGannRouter({ gannService }));
   app.use("/api/open-interest", createOpenInterestRouter({ openInterestService }));
   app.use("/api/cross-market-oi", createCrossMarketOiRouter({ crossMarketOiService }));
   // Constructed here, started by server.js: no socket or timer exists until
@@ -788,6 +840,8 @@ function createApp() {
       rateLimitPerMinute: config.broadcastLedger.rateLimitPerMinute,
     }),
   );
+  // No phone upload route here (no ledger key): owner session only.
+  app.use("/api/active-trade-shots", createPotentialBuysRouter({ potentialBuysStore: activeTradeShotsStore }));
   app.use("/api/trade-context", createTradeContextRouter({ tradeContextService }));
   app.use("/api/bot-commands", createBotCommandsRouter({ botCommandsService }));
   app.use("/api/pattern-tracker", createPatternTrackerRouter({ patternTrackerService }));

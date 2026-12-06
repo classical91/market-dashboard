@@ -63,9 +63,15 @@
       <div class="pb-section-head">
         <button class="pb-btn pb-back" type="button" id="pbBack" hidden>&larr; All</button>
         <h2 class="pb-section-title" id="pbHeading">Watching</h2>
+        <a class="pb-btn pb-chart" id="pbHeadingChart" target="_blank" rel="noopener" hidden>Chart <span aria-hidden="true">&#8599;</span></a>
         <span class="pb-count" id="pbCount">Loading…</span>
+        <button class="pb-btn pb-btn-danger pb-folder-delete" type="button" id="pbFolderDelete" hidden>Delete folder</button>
+        <div class="pb-view" id="pbView" role="group" aria-label="Layout">
+          <button class="pb-view-btn" type="button" data-view="grid" aria-pressed="true">Folders</button>
+          <button class="pb-view-btn" type="button" data-view="list" aria-pressed="false">List</button>
+        </div>
         <input class="pb-search" id="pbSearch" type="search" placeholder="Filter by label or $ticker" aria-label="Filter screenshots by label" />
-        <span class="pb-hint">Type a ticker like <code>btc</code> as a label — it saves as <code>$BTC</code> and stacks with the rest of that ticker. Tap a stack to open it.</span>
+        <span class="pb-hint">Type a ticker like <code>btc</code> as a label — it saves as <code>$BTC</code> and stacks with the rest of that ticker. Tap a stack to open it, or <strong>Chart ↗</strong> for its free TradingView chart (add <code>#crypto</code> or <code>#stock</code> to a label if it picks the wrong market).</span>
       </div>
       <div class="pb-grid" id="pbGrid" aria-live="polite"></div>
     </section>
@@ -92,8 +98,12 @@
           <strong>Show in Share Sheet</strong> and set it to receive <strong>Images</strong>.</li>
         <li>First add <strong>Ask for Input</strong> (Text) with the prompt <strong>Ticker?</strong>. It goes before the
           repeat, so one answer covers every screenshot you share at once.</li>
-        <li>Add <strong>Repeat with Each</strong> item in <strong>Shortcut Input</strong> (so several screenshots go at once).</li>
-        <li>Inside the repeat, add <strong>Convert Image</strong> &rarr; <strong>JPEG</strong> (camera photos are HEIC, which browsers can't show).</li>
+        <li>Add <strong>Repeat with Each</strong> item in <strong>Shortcut Input</strong> (so several screenshots go at once).
+          Shortcuts fills this in with <strong>Provided Input</strong> (your ticker) on its own: tap it and pick
+          <strong>Shortcut Input</strong>. Left as it is, the ticker text gets sent as the picture, and every upload
+          shows up as a blank white page with just the ticker in the corner.</li>
+        <li>Inside the repeat, add <strong>Convert Image</strong> &rarr; <strong>JPEG</strong> (camera photos are HEIC, which browsers can't show).
+          Its image must be <strong>Repeat Item</strong>, not <strong>Provided Input</strong>.</li>
         <li>Then <strong>Get Contents of URL</strong>:
           <ul>
             <li>URL: <code id="pbUploadUrl">/api/potential-buys/upload</code></li>
@@ -104,7 +114,8 @@
           </ul>
         </li>
         <li>Optional: <strong>Get Dictionary Value</strong> <code>message</code> from <strong>Contents of URL</strong>, then
-          <strong>Show Notification</strong> with it. It reads <em>Saved to $NVDA</em>, or tells you what was wrong.</li>
+          <strong>Show Notification</strong> with it. It reads <em>Saved to $NVDA</em>, or tells you what was wrong.
+          Worth adding: the Shortcut doesn't stop when the upload is refused, so without it a failed send looks like it worked.</li>
       </ol>
       <p>Type the ticker as <code>nvda</code>, <code>$NVDA</code> or <code>NASDAQ:NVDA</code>; each lands in the
         <strong>$NVDA</strong> stack here, with any earlier NVDA screenshots. Leave it blank to save without one and
@@ -123,6 +134,7 @@
       <div class="pb-viewer-label" id="pbViewerLabel"></div>
       <div class="pb-viewer-when" id="pbViewerWhen"></div>
     </div>
+    <a class="pb-btn pb-chart" id="pbViewerChart" target="_blank" rel="noopener" hidden>Chart <span aria-hidden="true">&#8599;</span></a>
     <button class="pb-btn" type="button" id="pbViewerCrop">Crop</button>
     <a class="pb-btn" id="pbViewerOpen" href="#" target="_blank" rel="noopener">Open original</a>
     <button class="pb-btn pb-btn-danger" type="button" id="pbViewerDelete">Delete</button>
@@ -159,10 +171,40 @@
   </div>
 </dialog>
 
+<!-- Review step: pasted, dropped or chosen screenshots wait here so the
+     ticker can be checked (or typed) before anything is saved. Opened inside
+     a ticker folder, it starts with that folder's ticker. -->
+<dialog class="pb-review" id="pbReview" aria-labelledby="pbReviewTitle">
+  <form method="dialog" id="pbReviewForm">
+    <div class="pb-viewer-bar">
+      <div class="pb-viewer-meta">
+        <div class="pb-viewer-label" id="pbReviewTitle">Add screenshot</div>
+        <div class="pb-viewer-when" id="pbReviewSub"></div>
+      </div>
+      <button class="pb-btn" type="button" id="pbReviewClose" aria-label="Close">Close</button>
+    </div>
+    <div class="pb-review-body">
+      <div class="pb-review-thumbs" id="pbReviewThumbs"></div>
+      <label class="pb-review-field" for="pbReviewLabel">
+        <span>Ticker or label</span>
+        <input class="pb-search pb-review-input" id="pbReviewLabel" type="text" maxlength="140"
+          placeholder="e.g. btc, $NVDA breakout" autocomplete="off" spellcheck="false" />
+      </label>
+      <div class="pb-review-hint" id="pbReviewHint" role="status"></div>
+    </div>
+    <div class="pb-crop-foot">
+      <span class="pb-crop-spacer"></span>
+      <button class="pb-btn" type="button" id="pbReviewCancel">Cancel</button>
+      <button class="pb-btn pb-btn-primary" type="submit" id="pbReviewSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/ui.js"></script>
 <script src="/assets/js/crop-rect.js"></script>
 <script src="/assets/js/ticker-label.js"></script>
+<script src="/assets/js/chart-links.js"></script>
 <script src="/assets/js/potential-buys.js"></script>
 <script src="/assets/js/sections.js"></script>
 <script>initSections('pb_collapsed');</script>

@@ -261,6 +261,18 @@
   font-size: 14px;
 }
 
+/* The open list of a native select is drawn by the browser, which ignores the
+   translucent field background and paints its own white sheet under our light
+   text. Give the list a dark surface so its options stay readable. */
+select.manage-input {
+  color-scheme: dark;
+}
+
+select.manage-input option {
+  background: var(--surface2, #222);
+  color: var(--text, #f0ede8);
+}
+
 .manage-add {
   padding: 10px 14px;
   border: none;
@@ -500,4 +512,13 @@ img[data-zoomable]:focus-visible {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+/* iOS Safari zooms the page into any focused text field under 16px (ticker
+   searches, trade-note editors, filters). On touch screens every typeable
+   field is at least 16px, overriding smaller per-page sizes. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  select,
+  textarea { font-size: 16px !important; }
 }

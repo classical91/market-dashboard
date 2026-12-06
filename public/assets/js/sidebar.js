@@ -146,9 +146,13 @@
             },
           ],
         },
-        // Not a screener: four live charts side by side (TOTAL / DXY / BTC /
+        // Not a screener: four live charts side by side (NQ / DXY / BTC /
         // USDT.D by default) for cross-market confirmation.
         { href: "/tradehunter/market-matrix", label: "Market Matrix" },
+        { href: "/tradehunter/tradingchart", label: "TradingChart" },
+        // Not a screener: Gann geometry, cycles and confluence for one asset,
+        // with its own multi-asset scan and backtest. Experimental.
+        { href: "/gann.html", label: "Gann Intelligence" },
         // Not a screener either: a real-time KuCoin execution tape (Time &
         // Sales, large prints, order flow) for spot and USDT perpetuals.
         { href: "/kucoin-live-trades.html", label: "Live Trades" },
@@ -306,7 +310,7 @@
         { href: "https://docs.openclaw.ai/cli", label: "OpenClaw CLI" },
       ],
     },
-    { href: "/indicators.html", label: "Indicators Glossary" },
+    { href: "/indicators.html", label: "Market Glossary" },
     // Question-led companion to the glossary: each answer links to live pages.
     { href: "/qa.html", label: "Market Q&A" },
     {
@@ -323,7 +327,8 @@
     // Cross-Market OI and the RSI Matrix are sections of Overview v2 now.
     if (path === "/cross-market-oi.html" || path === "/rsi-matrix.html") return "/";
     if (path === "/index.html" || path === "/overview-v1.html") return "/overview-v1";
-    // Single-concept and topic explainer pages belong to the Indicators Glossary.
+    if (path === "/trade-notes.html") return "/pattern-scanner-trades.html";
+    // Single-concept and topic explainer pages belong to the Market Glossary.
     if (path === "/concept.html" || path === "/topic.html") return "/indicators.html";
     if (path === "/qa" || path === "/knowledge-base") return "/qa.html";
     return path;
