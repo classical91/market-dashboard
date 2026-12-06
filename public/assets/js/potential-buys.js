@@ -338,13 +338,14 @@
   }
 
   /**
-   * On the All view, screenshots of the same ticker stack into one folder
-   * card, ranked by how many screenshots each holds (single screenshots
-   * last); ties put the one with the newest screenshot first. Inside a folder, or
-   * while filtering, every screenshot shows on its own, newest first.
+   * On the All and "Older than 3 days" views, screenshots of the same ticker
+   * stack into one folder card, ranked by how many screenshots each holds
+   * (single screenshots last); ties put the one with the newest screenshot
+   * first. Inside a ticker folder, or while filtering, every screenshot shows
+   * on its own, newest first.
    */
   function gridEntries(items) {
-    if (state.folder !== ALL || state.filter.trim()) {
+    if ((state.folder !== ALL && state.folder !== OLD) || state.filter.trim()) {
       return items.map(function (item) { return { item: item }; });
     }
     var groups = {};
