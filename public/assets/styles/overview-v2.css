@@ -340,3 +340,23 @@
 .ov2-session-row.is-closing .ov2-session-row-state, .ov2-session-row.is-closing .ov2-session-row-when { color: var(--amber); }
 .ov2-session-week { margin: 10px 0 0; color: var(--muted); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { .market-header-actions { flex-wrap: wrap; } .ov2-session-wrap, .ov2-session { flex: 1 1 100%; } .ov2-session-panel { left: 0; right: auto; width: 100%; } .ov2-session-row-local { display: block; } .ov2-session-row-local::before { content: none; } .ov2-session-caret { margin-left: auto; } }
+/* Active / potential trades under the Generation Log. */
+.ov2-trades-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+.ov2-trades { min-width: 0; }
+.ov2-trades-sub::after { order: 1; }
+.ov2-trades-sub > span:first-child { order: 0; }
+.ov2-trades-count { order: 0; padding: 0 6px; border-radius: 9px; background: var(--surface2); color: var(--soft); letter-spacing: 0; }
+.ov2-trades-count:empty { display: none; }
+.ov2-trades-sub a { order: 2; color: var(--accent); text-decoration: none; letter-spacing: 0; text-transform: none; font-weight: 600; font-size: 11px; }
+.ov2-trades-sub a:hover { text-decoration: underline; }
+.ov2-trades-sub a:focus-visible, .ov2-trade:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ov2-trades-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
+.ov2-trades-list > .ov2-note { margin: 4px 0 0; }
+.ov2-trade { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface2); color: var(--soft); text-decoration: none; }
+a.ov2-trade:hover { border-color: var(--border-hover); }
+.ov2-trade .aia-verdict { flex-shrink: 0; }
+.ov2-trade-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 700; }
+.ov2-trade-when { color: var(--muted); font-size: 10px; white-space: nowrap; }
+.ov2-trade-levels { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ov2-trade-levels b { color: var(--soft); font-weight: 600; }
+.ov2-trade-src { color: var(--muted); }

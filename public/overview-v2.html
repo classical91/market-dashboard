@@ -247,6 +247,25 @@
           <p class="ov2-note" role="status">Loading captures…</p>
         </div>
         </div>
+        <!-- Trades: open Trade Journal entries, then setups that could become one. -->
+        <div class="ov2-trades-grid">
+          <section class="ov2-trades" aria-labelledby="ov2-trades-active-title">
+            <div class="ov2-generation-sub ov2-trades-sub">
+              <span id="ov2-trades-active-title">Active trades</span>
+              <span class="ov2-trades-count" id="ov2-trades-active-count"></span>
+              <a href="/decision.html">Journal ↗</a>
+            </div>
+            <ul class="ov2-trades-list" id="ov2-trades-active" aria-live="polite"><li class="ov2-note" role="status">Loading trades…</li></ul>
+          </section>
+          <section class="ov2-trades" aria-labelledby="ov2-trades-potential-title">
+            <div class="ov2-generation-sub ov2-trades-sub">
+              <span id="ov2-trades-potential-title">Potential trades</span>
+              <span class="ov2-trades-count" id="ov2-trades-potential-count"></span>
+              <a href="/layout-analysis.html">Layouts ↗</a>
+            </div>
+            <ul class="ov2-trades-list" id="ov2-trades-potential" aria-live="polite"><li class="ov2-note" role="status">Loading setups…</li></ul>
+          </section>
+        </div>
       </section>
     </section>
 
