@@ -517,8 +517,9 @@
     return getJson(logUrl).then(function (data) {
       state.entries = data.entries || [];
       state.error = null;
-      list.then(function () { if (gen.tab === tab) renderGeneration(); });
+      list.then(function () { if (gen.tab === tab) renderGeneration(); if (tab === "layouts") renderTrades(); });
       if (gen.tab === tab) renderGeneration();
+      if (tab === "layouts") renderTrades();
       return data.entries;
     }, function (err) {
       state.entries = null;
@@ -562,6 +563,103 @@
           : '<span class="aia-log-time">Unknown time</span>') + '</div>';
     });
     layoutLogEl.innerHTML = html + "</div>";
+  }
+
+  // ── Trades ─────────────────────────────────────────────────
+  // Active: Trade Journal entries marked taken and not yet graded.
+  // Potential: journal signals not yet taken or skipped, plus saved layouts
+  // whose latest read (within a week) is BUY or SELL.
+  var activeEl = document.getElementById("ov2-trades-active");
+  var potentialEl = document.getElementById("ov2-trades-potential");
+  var activeCountEl = document.getElementById("ov2-trades-active-count");
+  var potentialCountEl = document.getElementById("ov2-trades-potential-count");
+  var POTENTIAL_READ_MAX_AGE = 7 * DAY_MS;
+  var trades = { journal: null, error: null };
+
+  function price(value) {
+    if (typeof value !== "number" || !isFinite(value)) return null;
+    var abs = Math.abs(value);
+    var digits = abs >= 1000 ? 0 : abs >= 1 ? 2 : 6;
+    return value.toLocaleString(undefined, { maximumFractionDigits: digits });
+  }
+
+  function sideChip(signal) {
+    var tone = signal === "LONG" ? "buy" : "sell";
+    return '<span class="aia-verdict aia-log-verdict aia-verdict--' + tone + '">' + esc(signal) + "</span>";
+  }
+
+  function journalRow(item) {
+    var plan = item.plan || {};
+    var levels = [
+      ["Entry", price(plan.trigger) || price(item.price)],
+      ["Stop", price(plan.invalidation)],
+      ["Target", price(plan.target)],
+    ].filter(function (pair) { return pair[1]; }).map(function (pair) {
+      return "<span>" + pair[0] + " <b>" + esc(pair[1]) + "</b></span>";
+    });
+    if (typeof plan.riskReward === "number" && isFinite(plan.riskReward)) levels.push("<span><b>" + esc(plan.riskReward.toFixed(1)) + "R</b></span>");
+    if (typeof item.setupScore === "number") levels.push("<span>Score <b>" + esc(String(Math.round(item.setupScore))) + "</b></span>");
+    var at = time(item.loggedAt);
+    var name = item.symbol + " " + (item.interval || "");
+    return '<li><a class="ov2-trade" href="/decision.html" title="' + esc(name + (item.notes ? " · " + item.notes : "")) + '">' +
+      sideChip(item.signal) +
+      '<span class="ov2-trade-name">' + esc(name) + "</span>" +
+      (at === null ? '<span class="ov2-trade-when"></span>' : '<time class="ov2-trade-when" datetime="' + new Date(at).toISOString() + '" title="' + esc(stamp(at)) + '">' + esc(ago(at)) + "</time>") +
+      (levels.length ? '<span class="ov2-trade-levels">' + levels.join("") + "</span>" : "") +
+      "</a></li>";
+  }
+
+  function layoutSetupRow(tile) {
+    var at = tile.latest.at;
+    return '<li><a class="ov2-trade" href="' + esc(tile.href) + '" title="' + esc(tile.label + " · " + stamp(at)) + '">' +
+      verdictChip(tile.latest.verdict, "aia-log-verdict") +
+      '<span class="ov2-trade-name">' + esc(tile.label) + "</span>" +
+      '<time class="ov2-trade-when" datetime="' + new Date(at).toISOString() + '">' + esc(ago(at)) + "</time>" +
+      '<span class="ov2-trade-levels"><span class="ov2-trade-src">Layout read</span></span>' +
+      "</a></li>";
+  }
+
+  function renderTrades() {
+    if (!activeEl || !potentialEl) return;
+    var journal = trades.journal;
+    var open = (journal || []).filter(function (item) { return item && !item.result; });
+    var active = open.filter(function (item) { return item.taken === true; });
+    var pending = open.filter(function (item) { return item.taken !== true && item.taken !== false; });
+    var now = Date.now();
+    var setups = gen.layouts.entries ? layoutTiles().filter(function (tile) {
+      return tile.latest && (tile.latest.verdict === "BUY" || tile.latest.verdict === "SELL") && now - tile.latest.at <= POTENTIAL_READ_MAX_AGE;
+    }).sort(function (a, b) { return b.latest.at - a.latest.at; }) : [];
+
+    if (journal === null) {
+      var msg = trades.error
+        ? '<li class="ov2-note ov2-warn" role="status">Trade Journal unavailable (' + esc(trades.error) + "). Use Refresh all to retry.</li>"
+        : '<li class="ov2-note" role="status">Loading trades…</li>';
+      activeEl.innerHTML = msg;
+      activeCountEl.textContent = "";
+    } else {
+      activeEl.innerHTML = active.length ? active.map(journalRow).join("")
+        : '<li class="ov2-note" role="status">No active trades. Tick "taken" on a Journal entry to track it here.</li>';
+      activeCountEl.textContent = active.length ? String(active.length) : "";
+    }
+
+    var rows = pending.map(journalRow).concat(setups.map(layoutSetupRow));
+    var count = pending.length + setups.length;
+    if (count) potentialEl.innerHTML = rows.join("");
+    else if (journal === null && !trades.error) potentialEl.innerHTML = '<li class="ov2-note" role="status">Loading setups…</li>';
+    else potentialEl.innerHTML = '<li class="ov2-note" role="status">No potential trades. Log a signal on Decision, or a layout read of BUY/SELL from the last 7 days shows here.</li>';
+    potentialCountEl.textContent = count ? String(count) : "";
+  }
+
+  function loadTrades() {
+    return getJson("/api/decision/journal").then(function (data) {
+      trades.journal = data.items || [];
+      trades.error = null;
+      renderTrades();
+    }, function (err) {
+      trades.journal = null;
+      trades.error = err.message;
+      renderTrades();
+    });
   }
 
   // ── Market Matrix ──────────────────────────────────────────
@@ -648,6 +746,7 @@
     loadDesks();
     SYSTEMS.forEach(loadSystem);
     loadMatrix();
+    loadTrades();
   }
 
   document.getElementById("ov2-refresh").addEventListener("click", loadAll);
