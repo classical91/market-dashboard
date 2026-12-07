@@ -178,6 +178,45 @@ body[data-x-accent] .x-account-card--all.active { border-color: var(--x-accent);
 .x-shortcut-group--news .x-shortcut-group-title { color: var(--green); }
 .x-shortcut-group--ta .x-shortcut-group-title { color: var(--purple); }
 
+/* Each grabber group folds its links into a dropdown under the group title. */
+.x-shortcut-dropdown { display: flex; flex-direction: column; gap: 8px; }
+.x-shortcut-dropdown-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--x-accent) 65%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.035) 48%, transparent 52%),
+              color-mix(in srgb, var(--x-accent) 10%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 3px 12px rgba(0,0,0,.24);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color .18s ease, background-color .18s ease;
+}
+.x-shortcut-dropdown-toggle:hover { border-color: var(--x-accent); }
+.x-shortcut-dropdown-toggle:focus-visible { outline: 2px solid var(--x-accent); outline-offset: 3px; }
+.x-shortcut-dropdown-label { flex: 1; text-align: left; }
+.x-shortcut-dropdown-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--x-accent) 22%, transparent);
+  color: var(--x-accent);
+  font-size: 11px;
+  text-align: center;
+}
+.x-shortcut-dropdown-chevron { flex-shrink: 0; color: var(--x-accent); transition: transform .18s ease; }
+.x-shortcut-dropdown-toggle[aria-expanded="true"] .x-shortcut-dropdown-chevron { transform: rotate(180deg); }
+.x-shortcut-dropdown-menu { display: flex; flex-direction: column; gap: 8px; }
+.x-shortcut-dropdown-menu[hidden] { display: none; }
+.x-shortcut-group--news { --x-accent: var(--green); }
+.x-shortcut-group--ta { --x-accent: var(--purple); }
+
 /* Green "Search on X" card in the News Grabber group, styled like the links. */
 .x-shortcut-search {
   display: flex;
@@ -402,7 +441,7 @@ body[data-x-motion="off"] .x-search-popover,
 body[data-x-motion="off"] .x-search-popover::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .x-search-popover, .x-search-popover::before { animation: none; }
-  .x-account-actions a, .x-search-trigger-chevron { transition: none; }
+  .x-account-actions a, .x-search-trigger-chevron, .x-shortcut-dropdown-chevron { transition: none; }
 }
 .x-search-form {
   display: flex;
@@ -1174,6 +1213,9 @@ body[data-x-motion="off"] .x-search-popover::before { animation: none; }
   .x-split.is-rail-collapsed .x-account-action-label { display: none; }
   .x-split.is-rail-collapsed .x-shortcut-group-title { display: none; }
   .x-split.is-rail-collapsed .x-shortcut-search { display: none; }
+  /* The icon rail has no room for dropdowns: show every link as an icon. */
+  .x-split.is-rail-collapsed .x-shortcut-dropdown-toggle { display: none; }
+  .x-split.is-rail-collapsed .x-shortcut-dropdown-menu[hidden] { display: flex; }
   .x-split.is-rail-collapsed .x-account-actions a.x-shortcut-search-compact { display: flex; }
   .x-split.is-rail-collapsed .x-account-manage-label,
   .x-split.is-rail-collapsed .x-account-list { display: none; }
