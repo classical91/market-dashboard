@@ -303,6 +303,26 @@
       });
     }
 
+    // News / TA Grabber link dropdowns; each remembers whether it was open.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-x-shortcut-dropdown]"), function (dropdown) {
+      var toggle = dropdown.querySelector(".x-shortcut-dropdown-toggle");
+      var menu = dropdown.querySelector(".x-shortcut-dropdown-menu");
+      if (!toggle || !menu) return;
+      var storageKey = "xIntel.shortcutDropdown." + dropdown.getAttribute("data-x-shortcut-dropdown");
+      function setOpen(open) {
+        menu.hidden = !open;
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      var remembered = null;
+      try { remembered = window.localStorage.getItem(storageKey); } catch (err) {}
+      setOpen(remembered === "open");
+      toggle.addEventListener("click", function () {
+        var open = menu.hidden;
+        setOpen(open);
+        try { window.localStorage.setItem(storageKey, open ? "open" : "closed"); } catch (err) {}
+      });
+    });
+
     // Static markup rather than part of the list render: the list is hidden
     // whenever the panel is collapsed, which on mobile is its default state.
     var manageButton = document.getElementById("xManageAccounts");
