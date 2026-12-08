@@ -127,7 +127,11 @@ test("system tiles lead with how many there are, in trade-first order, with the 
     "/api/ai-analysis/log": { entries: [{ generatedAt: iso(HOUR) }, { generatedAt: iso(3 * HOUR) }, { generatedAt: iso(30 * HOUR) }] },
     "/api/ai-analysis": { presets: [{ symbol: "A" }, { symbol: "B" }, { symbol: "C" }], availableIntervals: ["4h"] },
     "/api/layout-analysis/log": { entries: [] },
-    "/api/watchlist": { items: [{ addedAt: iso(5 * HOUR) }, { addedAt: iso(26 * HOUR) }] },
+    "/api/decision/journal": { items: [
+      { symbol: "BTC", signal: "LONG", taken: true, result: null, loggedAt: iso(5 * HOUR), plan: {} },
+      { symbol: "SOL", signal: "SHORT", taken: true, result: null, loggedAt: iso(26 * HOUR), plan: {} },
+      { symbol: "ETH", signal: "LONG", taken: true, result: "win", loggedAt: iso(2 * HOUR), plan: {} },
+    ] },
     "/api/potential-buys/summary": new Error("down"),
     "/api/phone-briefings": { categories: [] },
     "/api/daily-report/generations": { generations: [] },
@@ -145,10 +149,13 @@ test("system tiles lead with how many there are, in trade-first order, with the 
   assert.match(tile("layouts").querySelector(".ov2-sys-count").innerHTML, /<strong>—<\/strong>/);
   assert.equal(tile("layouts").querySelector(".ov2-sys-when").innerHTML, "<em>0 runs in 24h</em> · No run recorded");
   assert.match(nodes["ov2-generation-log"].innerHTML, /No captures yet/);
-  assert.match(tile("trades").querySelector(".ov2-sys-count").innerHTML, /<strong>2<\/strong> pairs tracked/);
-  assert.match(tile("trades").querySelector(".ov2-sys-when").innerHTML, /^<em>\+1 added in 24h<\/em> · Last updated 5h ago/);
-  assert.match(tile("buys").querySelector(".ov2-sys-when").textContent, /^Unavailable/);
-  assert.match(tile("buys").querySelector(".ov2-sys-count").innerHTML, /—/);
+  // Active Trades: taken, ungraded journal entries (the graded ETH win is out).
+  assert.match(tile("trades").querySelector(".ov2-sys-count").innerHTML, /<strong>2<\/strong> open trades/);
+  assert.match(tile("trades").querySelector(".ov2-sys-when").innerHTML, /^<em>\+1 logged in 24h<\/em> · Last logged 5h ago/);
+  // Potential Trades: nothing pending and no BUY/SELL reads; the screenshot
+  // summary failing only drops its small print.
+  assert.match(tile("buys").querySelector(".ov2-sys-count").innerHTML, /<strong>0<\/strong> setups/);
+  assert.doesNotMatch(tile("buys").querySelector(".ov2-sys-when").innerHTML, /screenshot/);
 });
 
 test("a generation tile is unavailable only when both its list and its log fail", async () => {
@@ -281,4 +288,34 @@ test("Overview v2 carries the news tab, status row and Market Matrix card", () =
   assert.match(html, /href="\/tradehunter\/market-matrix"/);
   assert.match(html, /href="\/layout-analysis.html#aia-log"/);
   assert.ok(html.indexOf("briefing-freshness.js") < html.indexOf("overview-v2-status.js"));
+});
+
+test("Potential Trades tile counts journal signals not yet taken plus recent BUY/SELL layout reads", async () => {
+  const nodes = await run({
+    "/api/layout-analysis/log": { entries: [
+      { layoutId: "d1", label: "BTC 1D", verdict: "SELL", generatedAt: iso(3 * HOUR) },
+      { layoutId: "h4", label: "BTC 4h", verdict: "HOLD", generatedAt: iso(HOUR) },
+      { layoutId: "old", label: "BTC Setup", verdict: "BUY", generatedAt: iso(200 * HOUR) },
+    ] },
+    "/api/layout-analysis": { layouts: [] },
+    "/api/decision/journal": { items: [
+      { symbol: "ETH", signal: "LONG", taken: null, result: null, loggedAt: iso(2 * HOUR), plan: {} },
+      { symbol: "SOL", signal: "SHORT", taken: false, result: null, loggedAt: iso(HOUR), plan: {} },
+    ] },
+    "/api/potential-buys/summary": { total: 4 },
+  });
+  const buys = nodes["ov2-sys-buys"];
+  assert.match(buys.querySelector(".ov2-sys-count").innerHTML, /<strong>2<\/strong> setups/);
+  assert.match(buys.querySelector(".ov2-sys-when").innerHTML, /^<em>4 screenshots saved<\/em> · Last updated 2h ago/);
+  assert.match(nodes["ov2-sys-trades"].querySelector(".ov2-sys-count").innerHTML, /<strong>0<\/strong> open trades/);
+});
+
+test("trade tiles say unavailable when the journal (and, for setups, the layout log) fail", async () => {
+  const nodes = await run({
+    "/api/decision/journal": new Error("down"),
+    "/api/layout-analysis/log": new Error("down"),
+    "/api/layout-analysis": new Error("down"),
+  });
+  assert.match(nodes["ov2-sys-trades"].querySelector(".ov2-sys-when").textContent, /^Unavailable/);
+  assert.match(nodes["ov2-sys-buys"].querySelector(".ov2-sys-when").textContent, /^Unavailable/);
 });
