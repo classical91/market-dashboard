@@ -133,37 +133,49 @@
   // number is how many there are; the small print is the last 24 hours.
   var SYSTEMS = [
     {
-      id: "trades", label: "Active Trades", href: "/pattern-scanner-trades.html", verb: "Last updated",
-      load: function () {
-        return getJson("/api/watchlist").then(function (data) {
-          var items = data.items || [];
-          var added = countSince(items, "addedAt");
+      // Same trades as the Generation Log's Active trades list.
+      id: "trades", label: "Active Trades", href: "#ov2-trades", verb: "Last logged",
+      load: function (cycle) {
+        return cycle.journal.then(function () {
+          if (trades.journal === null) throw new Error(trades.error || "Trade Journal unavailable");
+          var active = tradeBuckets().active;
+          var logged = countSince(active, "loggedAt");
           return {
-            count: items.length, unit: items.length === 1 ? "pair tracked" : "pairs tracked",
-            note: "+" + added + " added in 24h", at: newestOf(items, "addedAt"),
+            count: active.length, unit: active.length === 1 ? "open trade" : "open trades",
+            note: "+" + logged + " logged in 24h", at: newestOf(active, "loggedAt"),
           };
         });
       },
     },
     {
-      id: "buys", label: "Potential Trades", href: "/potential-buys.html", verb: "Last updated",
-      load: function () {
-        return getJson("/api/potential-buys/summary").then(function (data) {
-          return {
-            count: data.total, unit: "saved",
-            note: typeof data.addedLast24h === "number" ? "+" + data.addedLast24h + " added in 24h" : "",
-            at: time(data.newestAt),
-          };
+      // Same setups as the Generation Log's Potential trades list (journal
+      // signals not yet taken + recent BUY/SELL layout reads); the Potential
+      // Buys screenshot count stays as small print.
+      id: "buys", label: "Potential Trades", href: "#ov2-trades", verb: "Last updated",
+      load: function (cycle) {
+        var shots = getJson("/api/potential-buys/summary").then(function (data) { return data; }, function () { return null; });
+        return Promise.all([cycle.journal, cycle.layouts, shots]).then(function (results) {
+          var summary = results[2];
+          if (trades.journal === null && gen.layouts.entries === null) throw new Error(trades.error || gen.layouts.error || "Trades unavailable");
+          var buckets = tradeBuckets();
+          var count = buckets.pending.length + buckets.setups.length;
+          var newest = Math.max(newestOf(buckets.pending, "loggedAt") || 0, buckets.setups.length ? buckets.setups[0].latest.at : 0);
+          var notes = [];
+          if (trades.journal === null) notes.push("Journal unavailable");
+          if (summary && typeof summary.total === "number") notes.push(summary.total + (summary.total === 1 ? " screenshot" : " screenshots") + " saved");
+          return { count: count, unit: count === 1 ? "setup" : "setups", note: notes.join(" · "), at: newest || null };
         });
       },
     },
     {
       id: "layouts", label: "My Layouts", href: "/layout-analysis.html", verb: "Last run",
-      load: function () {
-        return loadGeneration("layouts", "/api/layout-analysis", "/api/layout-analysis/log", function (data) {
+      load: function (cycle) {
+        var done = loadGeneration("layouts", "/api/layout-analysis", "/api/layout-analysis/log", function (data) {
           gen.layouts.configured = data.layouts || [];
           return gen.layouts.configured.length;
-        }).then(generationSummary);
+        });
+        done.then(cycle.layoutsSettled, cycle.layoutsSettled);
+        return done.then(generationSummary);
       },
     },
     {
@@ -209,11 +221,11 @@
       '<span class="ov2-sys-count">…</span><span class="ov2-sys-when">Loading…</span></a>';
   }
 
-  function loadSystem(sys) {
+  function loadSystem(sys, cycle) {
     var tile = document.getElementById("ov2-sys-" + sys.id);
     var countEl = tile.querySelector(".ov2-sys-count");
     var whenEl = tile.querySelector(".ov2-sys-when");
-    return sys.load().then(function (result) {
+    return sys.load(cycle).then(function (result) {
       var known = typeof result.count === "number" && isFinite(result.count);
       countEl.innerHTML = known
         ? "<strong>" + esc(result.count) + "</strong> " + esc(result.unit)
@@ -644,16 +656,26 @@
       "</a></li>";
   }
 
+  // One classification for the Generation Log lists and the status tiles.
+  function tradeBuckets() {
+    var open = (trades.journal || []).filter(function (item) { return item && !item.result; });
+    var now = Date.now();
+    return {
+      active: open.filter(function (item) { return item.taken === true; }),
+      pending: open.filter(function (item) { return item.taken !== true && item.taken !== false; }),
+      setups: gen.layouts.entries ? layoutTiles().filter(function (tile) {
+        return tile.latest && (tile.latest.verdict === "BUY" || tile.latest.verdict === "SELL") && now - tile.latest.at <= POTENTIAL_READ_MAX_AGE;
+      }).sort(function (a, b) { return b.latest.at - a.latest.at; }) : [],
+    };
+  }
+
   function renderTrades() {
     if (!activeEl || !potentialEl) return;
     var journal = trades.journal;
-    var open = (journal || []).filter(function (item) { return item && !item.result; });
-    var active = open.filter(function (item) { return item.taken === true; });
-    var pending = open.filter(function (item) { return item.taken !== true && item.taken !== false; });
-    var now = Date.now();
-    var setups = gen.layouts.entries ? layoutTiles().filter(function (tile) {
-      return tile.latest && (tile.latest.verdict === "BUY" || tile.latest.verdict === "SELL") && now - tile.latest.at <= POTENTIAL_READ_MAX_AGE;
-    }).sort(function (a, b) { return b.latest.at - a.latest.at; }) : [];
+    var buckets = tradeBuckets();
+    var active = buckets.active;
+    var pending = buckets.pending;
+    var setups = buckets.setups;
 
     if (journal === null) {
       var msg = trades.error
@@ -784,9 +806,10 @@
   // ── Lifecycle ──────────────────────────────────────────────
   function loadAll() {
     loadDesks();
-    SYSTEMS.forEach(loadSystem);
+    var cycle = { journal: loadTrades() };
+    cycle.layouts = new Promise(function (resolve) { cycle.layoutsSettled = function () { resolve(); }; });
+    SYSTEMS.forEach(function (sys) { loadSystem(sys, cycle); });
     loadMatrix();
-    loadTrades();
   }
 
   document.getElementById("ov2-refresh").addEventListener("click", loadAll);
