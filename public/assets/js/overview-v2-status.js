@@ -3,8 +3,8 @@
  *   News desks     the four desk briefings (phone upload or Reporter run,
  *                  whichever is newer), in a tab that collapses to one line
  *                  showing when the last report ran.
- *   System status  how many Active Trades, Potential Trades, My Layouts and
- *                  My Presets there are, with the last 24 hours in small
+ *   System status  how many Active Trades, Potential Trades, Trade Notes,
+ *                  My Layouts and My Presets there are, with the last 24 hours in small
  *                  print and the last run / update time.
  *   Market Matrix  the four Market Matrix panels as sparklines, in the same
  *                  symbols and timeframes as the full page's saved workspace.
@@ -129,7 +129,7 @@
 
   // ── System status ──────────────────────────────────────────
   var systemEl = document.getElementById("ov2-system");
-  // Order: Active Trades, Potential Trades, My Layouts, My Presets. The big
+  // Order: Active Trades, Potential Trades, Trade Notes, My Layouts, My Presets. The big
   // number is how many there are; the small print is the last 24 hours.
   var SYSTEMS = [
     {
@@ -164,6 +164,24 @@
           if (trades.journal === null) notes.push("Journal unavailable");
           if (summary && typeof summary.total === "number") notes.push(summary.total + (summary.total === 1 ? " screenshot" : " screenshots") + " saved");
           return { count: count, unit: count === 1 ? "setup" : "setups", note: notes.join(" · "), at: newest || null };
+        });
+      },
+    },
+    {
+      // Your Trade notes (screenshots + write-ups), the same entries as the
+      // Trade notes page and the list under Potential trades.
+      id: "notes", label: "Trade Notes", href: "/trade-notes.html", verb: "Last posted",
+      load: function (cycle) {
+        return cycle.notes.then(function () {
+          if (tradeNotes.entries === null) throw new Error(tradeNotes.error || "Trade notes unavailable");
+          var entries = tradeNotes.entries;
+          var posted = countSince(entries, "createdAt");
+          var open = entries.filter(function (entry) { return !entry.outcome; }).length;
+          return {
+            count: entries.length, unit: entries.length === 1 ? "note" : "notes",
+            note: "+" + posted + " posted in 24h · " + open + " open",
+            at: newestOf(entries, "createdAt"),
+          };
         });
       },
     },
@@ -697,6 +715,99 @@
     potentialCountEl.textContent = count ? String(count) : "";
   }
 
+  // ── Trade notes ────────────────────────────────────────────
+  // Entries from the Trade notes page (/api/active-trade-shots): images
+  // posted together are one entry. Listed under Potential trades, newest
+  // first; notes marked TP / SL / liquidated are closed and left out.
+  var notesEl = document.getElementById("ov2-trades-notes");
+  var notesCountEl = document.getElementById("ov2-trades-notes-count");
+  var NOTES_SHOWN = 12;
+  var NOTE_OUTCOMES = { tp: "TP hit", sl: "SL hit", liquidated: "Liquidated" };
+  var tradeNotes = { entries: null, error: null };
+
+  function noteTag(label) {
+    if (window.TickerLabel && typeof window.TickerLabel.extractTags === "function") {
+      return window.TickerLabel.extractTags(label)[0] || "";
+    }
+    var match = /(^|\s)[$#]([A-Za-z0-9][A-Za-z0-9._-]{0,23})/.exec(label || "");
+    return match ? match[2].toUpperCase() : "";
+  }
+
+  function noteEntries(items) {
+    var byKey = {};
+    var order = [];
+    (items || []).forEach(function (item) {
+      if (!item) return;
+      var key = item.batch || item.id;
+      if (!byKey[key]) { byKey[key] = []; order.push(key); }
+      byKey[key].push(item);
+    });
+    return order.map(function (key) {
+      var group = byKey[key].sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+      var first = group[0];
+      var label = first.label || "";
+      return {
+        tag: noteTag(label), label: label, timeframe: first.timeframe || "",
+        outcome: NOTE_OUTCOMES[first.outcome] ? first.outcome : "",
+        createdAt: first.createdAt, images: group.length,
+      };
+    }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  }
+
+  /** First line of the write-up, without the ticker or Markdown marks. */
+  function noteSnippet(entry) {
+    var text = entry.label;
+    if (entry.tag) {
+      var re = new RegExp("(^|\\s)[$#]" + entry.tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=\\s|$)", "i");
+      text = text.replace(re, " ");
+    }
+    var line = text.split("\n").map(function (l) { return l.replace(/^[#>*\-\s|]+/, "").replace(/[*_`|]+/g, "").trim(); })
+      .filter(Boolean)[0] || "";
+    return line.length > 120 ? line.slice(0, 117) + "…" : line;
+  }
+
+  function noteRow(entry) {
+    var at = time(entry.createdAt);
+    var name = (entry.tag ? "$" + entry.tag : "No ticker") + (entry.timeframe ? " " + entry.timeframe : "");
+    var snippet = noteSnippet(entry);
+    return '<li><a class="ov2-trade" href="/trade-notes.html" title="' + esc(name + (snippet ? " · " + snippet : "")) + '">' +
+      '<span class="ov2-note-chip">Note</span>' +
+      '<span class="ov2-trade-name">' + esc(name) + "</span>" +
+      (at === null ? '<span class="ov2-trade-when"></span>' : '<time class="ov2-trade-when" datetime="' + new Date(at).toISOString() + '" title="' + esc(stamp(at)) + '">' + esc(ago(at)) + "</time>") +
+      '<span class="ov2-trade-levels">' + (snippet ? '<span class="ov2-trade-snippet">' + esc(snippet) + "</span>" : "") +
+        '<span class="ov2-trade-src">' + esc(entry.images + (entry.images === 1 ? " chart" : " charts")) + "</span></span>" +
+      "</a></li>";
+  }
+
+  function renderNotes() {
+    if (!notesEl) return;
+    if (tradeNotes.entries === null) {
+      notesEl.innerHTML = tradeNotes.error
+        ? '<li class="ov2-note ov2-warn" role="status">Trade notes unavailable (' + esc(tradeNotes.error) + "). Use Refresh all to retry.</li>"
+        : '<li class="ov2-note" role="status">Loading trade notes…</li>';
+      notesCountEl.textContent = "";
+      return;
+    }
+    var open = tradeNotes.entries.filter(function (entry) { return !entry.outcome; });
+    notesEl.innerHTML = open.length
+      ? open.slice(0, NOTES_SHOWN).map(noteRow).join("") +
+        (open.length > NOTES_SHOWN ? '<li class="ov2-note"><a href="/trade-notes.html">' + esc((open.length - NOTES_SHOWN) + " more on Trade notes") + "</a></li>" : "")
+      : '<li class="ov2-note" role="status">No open trade notes. Post one on Trade notes and it shows here until you mark it TP / SL.</li>';
+    notesCountEl.textContent = open.length ? String(open.length) : "";
+  }
+
+  function loadTradeNotes() {
+    return getJson("/api/active-trade-shots").then(function (data) {
+      tradeNotes.entries = noteEntries(Array.isArray(data.items) ? data.items : []);
+      tradeNotes.error = null;
+      renderNotes();
+    }, function (err) {
+      tradeNotes.entries = null;
+      tradeNotes.error = err.message;
+      renderNotes();
+    });
+  }
+
   function loadTrades() {
     return getJson("/api/decision/journal").then(function (data) {
       trades.journal = data.items || [];
@@ -806,7 +917,7 @@
   // ── Lifecycle ──────────────────────────────────────────────
   function loadAll() {
     loadDesks();
-    var cycle = { journal: loadTrades() };
+    var cycle = { journal: loadTrades(), notes: loadTradeNotes() };
     cycle.layouts = new Promise(function (resolve) { cycle.layoutsSettled = function () { resolve(); }; });
     SYSTEMS.forEach(function (sys) { loadSystem(sys, cycle); });
     loadMatrix();
