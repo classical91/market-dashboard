@@ -86,6 +86,7 @@ const { createNewsroomRouter } = require("./routes/newsroom");
 const { createTelegramRouter } = require("./routes/telegram");
 const { createYoutubeRouter } = require("./routes/youtube");
 const { createXFeedRouter } = require("./routes/x-feed");
+const { createPublicFeedsRouter } = require("./routes/public-feeds");
 const { resolveYoutubeChannels } = require("./config/youtube-channels");
 const { XAccountRegistry } = require("./services/x-account-registry");
 const { XTemplateRegistry } = require("./services/x-template-registry");
@@ -940,6 +941,18 @@ function createApp() {
       channelIdOverrides: config.youtube.channelIds,
       summaryService: youtubeSummaryService,
       requireAdmin,
+    }),
+  );
+  app.use(
+    "/api/public-feeds",
+    createPublicFeedsRouter({
+      youtubeService,
+      channelRegistry: youtubeChannelRegistry,
+      channelIdOverrides: config.youtube.channelIds,
+      xFeedService,
+      accountRegistry: xAccountRegistry,
+      templateRegistry: xTemplateRegistry,
+      ...config.publicFeeds,
     }),
   );
   app.use(

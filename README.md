@@ -783,6 +783,23 @@ excluded. The endpoint is readable without a browser session, like
 All consumers share the provider snapshot cache (five minutes by default).
 The existing Main Hub widget remains compatible; no new required settings.
 
+## Public feeds for other sites (Archaeo)
+
+`GET /api/public-feeds` lists the feeds other sites may show, and
+`GET /api/public-feeds/youtube/:categoryId` and `GET /api/public-feeds/x/:templateId`
+return one feed. Archaeo uses them to show YouTube Intelligence's
+Underworld videos and X Intelligence's Conspiracy posts.
+
+- Read-only and readable without a session (`GET`, `HEAD`, `OPTIONS`), with
+  CORS for the origins in `PUBLIC_FEED_ORIGINS` (default `*`).
+- Only allow-listed ids are served: `PUBLIC_FEED_YOUTUBE_CATEGORIES` (default
+  `category:underworld`) and `PUBLIC_FEED_X_TEMPLATES` (default `conspiracy`).
+  Any other id answers 404, so a new theme is never public by accident.
+- Narrowed to display fields: video id, title, channel name, thumbnail, date
+  and watch link; post text, image, link, date and account. No failure reasons,
+  quota or provider state.
+- Same caches as the dashboard pages, served with `Cache-Control: max-age=300`.
+
 ## Accurate macroeconomic calendar
 
 The Reporter Room's Macro Calendar now uses dated provider events, with Local,
