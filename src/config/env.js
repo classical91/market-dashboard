@@ -210,6 +210,13 @@ const config = {
     layouts: parseJsonArray(process.env.AI_ANALYSIS_LAYOUTS) || [],
     timeoutMs: parseNumber(process.env.LAYOUT_CAPTURE_TIMEOUT_MS, 25000),
   },
+  // Read-only feeds other sites may show (see routes/public-feeds.js). Unset
+  // means the defaults below; set to an empty value to make none public.
+  publicFeeds: {
+    youtubeCategories: parseList(process.env.PUBLIC_FEED_YOUTUBE_CATEGORIES ?? "category:underworld"),
+    xTemplates: parseList(process.env.PUBLIC_FEED_X_TEMPLATES ?? "conspiracy"),
+    allowedOrigins: parseList(process.env.PUBLIC_FEED_ORIGINS ?? "*"),
+  },
   youtube: {
     // YouTube Data API v3 key. Server-side only — it is never sent to the
     // browser, and every request that carries it is redacted before logging.

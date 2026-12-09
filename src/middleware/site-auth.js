@@ -226,6 +226,15 @@ function isPublicYoutubeLiveRequest(req) {
   return req.path === "/api/youtube/live" || req.path === "/api/youtube/live/";
 }
 
+// /api/public-feeds/* serves allow-listed YouTube categories and X templates,
+// narrowed to display fields, to other sites' browsers (Archaeo first). Read
+// methods and the CORS preflight only; everything else under /api stays
+// behind the session. See routes/public-feeds.js.
+function isPublicFeedRequest(req) {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") return false;
+  return req.path === "/api/public-feeds" || req.path.startsWith("/api/public-feeds/");
+}
+
 // The reporter's public event schedule, narrowed for Main Hub. The overview
 // and all neighbouring routes still require their existing session.
 function isPublicMacroCalendarRequest(req) {
@@ -440,6 +449,7 @@ function createSiteAuth(config) {
         || isPublicDecisionRequest(req)
         || isPublicMarketSessionRequest(req)
         || isPublicYoutubeLiveRequest(req)
+        || isPublicFeedRequest(req)
         || isPublicMacroCalendarRequest(req)
       ) {
         next();
