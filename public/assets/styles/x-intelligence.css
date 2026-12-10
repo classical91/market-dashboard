@@ -562,6 +562,14 @@ body[data-x-motion="off"] .x-search-popover::before { animation: none; }
   padding: 3px 8px;
 }
 
+a.x-tag {
+  text-decoration: none;
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+a.x-tag:hover { filter: brightness(1.25); text-decoration: underline; }
+a.x-tag:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
 .x-post-text {
   font-size: 13px;
   color: var(--text);
