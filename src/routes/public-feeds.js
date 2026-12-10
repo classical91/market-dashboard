@@ -3,7 +3,7 @@
 const express = require("express");
 
 const { resolveYoutubeChannels } = require("../config/youtube-channels");
-const { narrowVideoFeed, narrowPostFeed, normalizeIds } = require("../services/public-feeds");
+const { narrowVideoFeed, narrowPostFeed, narrowSummary, normalizeIds } = require("../services/public-feeds");
 
 function asyncRoute(handler) {
   return (req, res, next) => {
@@ -20,6 +20,7 @@ function byNewest(a, b) {
 /**
  * GET /api/public-feeds          → which feeds are public (id, name, kind)
  * GET /api/public-feeds/youtube/:categoryId
+ * GET /api/public-feeds/youtube/:categoryId/summaries/:videoId
  * GET /api/public-feeds/x/:templateId
  *
  * Unauthenticated and cross-origin by design (site-auth exempts this prefix
@@ -43,6 +44,7 @@ function createPublicFeedsRouter({
   youtubeService,
   channelRegistry,
   channelIdOverrides,
+  summaryService,
   xFeedService,
   accountRegistry,
   templateRegistry,
@@ -101,17 +103,55 @@ function createPublicFeedsRouter({
     });
   });
 
+  function findCategory(categoryId) {
+    const wanted = String(categoryId || "").trim().toLowerCase();
+    return publicCategories().find((item) => String(item.id).toLowerCase() === wanted) || null;
+  }
+
+  async function categoryPayload(category) {
+    const channels = channelRegistry.list().filter((channel) => channel.categoryId === category.id);
+    return youtubeService.getIntelligence(resolveYoutubeChannels(channelIdOverrides, channels));
+  }
+
+  /** Cached summary or null. Never calls Gemini; a bad id is just "none". */
+  function cachedSummary(videoId) {
+    if (!summaryService) return null;
+    try {
+      return summaryService.getCached(videoId);
+    } catch {
+      return null;
+    }
+  }
+
   router.get(
     "/youtube/:categoryId",
     asyncRoute(async (req, res) => {
-      const wanted = String(req.params.categoryId || "").trim().toLowerCase();
-      const category = publicCategories().find((item) => String(item.id).toLowerCase() === wanted);
+      const category = findCategory(req.params.categoryId);
       if (!category) return res.status(404).json({ error: "Unknown or private feed" });
 
-      const channels = channelRegistry.list().filter((channel) => channel.categoryId === category.id);
-      const payload = await youtubeService.getIntelligence(resolveYoutubeChannels(channelIdOverrides, channels));
+      const payload = await categoryPayload(category);
       res.set("Cache-Control", "public, max-age=300");
-      return res.json(narrowVideoFeed(payload, category));
+      return res.json(narrowVideoFeed(payload, category, { hasSummary: (videoId) => Boolean(cachedSummary(videoId)) }));
+    }),
+  );
+
+  // A summary the dashboard already generated, for a video in a public feed.
+  // Scoped to the feed's own videos so a private category's summaries cannot
+  // be read by guessing ids, and read-only: generating stays admin-gated.
+  router.get(
+    "/youtube/:categoryId/summaries/:videoId",
+    asyncRoute(async (req, res) => {
+      const category = findCategory(req.params.categoryId);
+      if (!category) return res.status(404).json({ error: "Unknown or private feed" });
+      const videoId = String(req.params.videoId || "").trim();
+      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: "Invalid video id" });
+
+      const payload = await categoryPayload(category);
+      const inFeed = (Array.isArray(payload?.videos) ? payload.videos : []).some((video) => video?.id === videoId);
+      if (!inFeed) return res.status(404).json({ error: "Video is not in this feed" });
+
+      res.set("Cache-Control", "public, max-age=300");
+      return res.json({ videoId, summary: narrowSummary(cachedSummary(videoId)) });
     }),
   );
 
