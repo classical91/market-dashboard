@@ -570,3 +570,22 @@ test("resolveYoutubeChannels applies overrides over the static config", () => {
   assert.equal(stockmoe.channelId, "UCaaaaaaaaaaaaaaaaaaaaaa");
   assert.equal(resolved.length, YOUTUBE_CHANNELS.length, "every configured channel is preserved");
 });
+
+test("settleWithLimit keeps order, isolates failures and caps calls in flight", async () => {
+  const { settleWithLimit } = require("../src/services/youtube");
+  let inFlight = 0;
+  let peak = 0;
+  const items = Array.from({ length: 40 }, (_, i) => i);
+  const results = await settleWithLimit(items, 5, async (item) => {
+    inFlight += 1; peak = Math.max(peak, inFlight);
+    await new Promise((resolve) => setImmediate(resolve));
+    inFlight -= 1;
+    if (item === 7) throw new Error("boom");
+    return item * 2;
+  });
+  assert.equal(peak, 5);
+  assert.equal(results.length, 40);
+  assert.deepEqual(results[3], { status: "fulfilled", value: 6 });
+  assert.equal(results[7].status, "rejected");
+  assert.deepEqual(await settleWithLimit([], 5, async () => 1), []);
+});

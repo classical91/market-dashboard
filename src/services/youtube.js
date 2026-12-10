@@ -50,6 +50,9 @@ const DEFAULT_TTLS = {
 
 const REQUEST_TIMEOUT_MS = 10000;
 const MAX_VIDEO_IDS_PER_LOOKUP = 50;
+// Channel feeds fetched at once on a refresh. Hundreds of tracked channels on
+// a cold cache would otherwise open hundreds of sockets to YouTube together.
+const FEED_CONCURRENCY = 12;
 const VIDEO_STATUS_CACHE_KEY = "yt:status";
 
 /**
@@ -96,6 +99,24 @@ function decodeXmlEntities(value) {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&");
+}
+
+/** Promise.allSettled over `items`, with at most `limit` calls in flight. */
+async function settleWithLimit(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const index = next++;
+      try {
+        results[index] = { status: "fulfilled", value: await worker(items[index], index) };
+      } catch (reason) {
+        results[index] = { status: "rejected", reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, run));
+  return results;
 }
 
 function parseFeedXml(xml) {
@@ -594,7 +615,7 @@ class YouTubeIntelligenceService {
    * batched live/upcoming lookup across all of them.
    */
   async getIntelligence(channels = this.channels) {
-    const results = await Promise.allSettled(channels.map((channel) => this.getChannelFeed(channel)));
+    const results = await settleWithLimit(channels, FEED_CONCURRENCY, (channel) => this.getChannelFeed(channel));
 
     const feeds = channels.map((channel, index) => {
       const result = results[index];
@@ -607,10 +628,11 @@ class YouTubeIntelligenceService {
     const videoIds = feeds.flatMap((entry) => (entry.feed?.videos || []).map((video) => video.id));
 
     if (this.liveSearchEnabled) {
-      const extra = await Promise.all(
-        feeds.filter((entry) => entry.feed?.channelId).map((entry) => this.findLiveViaSearch(entry.feed.channelId)),
+      const extra = await settleWithLimit(
+        feeds.filter((entry) => entry.feed?.channelId), FEED_CONCURRENCY,
+        (entry) => this.findLiveViaSearch(entry.feed.channelId),
       );
-      extra.flat().forEach((id) => videoIds.push(id));
+      extra.flatMap((result) => (result.status === "fulfilled" ? result.value : [])).forEach((id) => videoIds.push(id));
     }
 
     const statuses = await this.getVideoStatuses(videoIds);
@@ -720,4 +742,6 @@ module.exports = {
   parseFeedXml,
   classifyVideo,
   redactKey,
+  settleWithLimit,
+  FEED_CONCURRENCY,
 };
