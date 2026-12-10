@@ -193,3 +193,25 @@ test("with the server down the local copy still resumes", async () => {
   assert.equal(await resume.lookup(VIDEO), 240);
   assert.equal(YoutubeResume.formatTime(3725), "1:02:05");
 });
+
+test("position() reports where the tracked video is, or where it started", () => {
+  const resume = YoutubeResume.create({ url: (id) => `/p/${id}`, storage: memoryStorage(), fetch: null });
+  assert.equal(resume.position(), 0);
+  resume.begin(VIDEO, 300);
+  assert.equal(resume.position(), 300, "before it plays: the start point");
+  resume.report({ event: "onStateChange", info: 1 });
+  resume.report({ event: "infoDelivery", info: { currentTime: 412.7, duration: 1800 } });
+  assert.equal(resume.position(), 412);
+});
+
+test("a resumed video that briefly reports 0:00 while jumping to its spot does not erase it", () => {
+  const remote = fakeServer();
+  const resume = YoutubeResume.create({ url: (id) => `/p/${id}`, storage: memoryStorage(), fetch: remote.fetch });
+  resume.begin(VIDEO, 754);
+  resume.report({ event: "infoDelivery", info: { currentTime: 0.2, duration: 1800, playerState: 1 } });
+  resume.report({ event: "infoDelivery", info: { currentTime: 0.3, playerState: 2 } });
+  assert.equal(remote.posts.length, 0);
+  resume.report({ event: "infoDelivery", info: { currentTime: 760, playerState: 1 } });
+  resume.report({ event: "infoDelivery", info: { currentTime: 1800, playerState: 0 } });
+  assert.deepEqual(remote.posts.at(-1), { seconds: 1800, duration: 1800 }, "finishing still clears it on the server");
+});

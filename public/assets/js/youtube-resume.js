@@ -91,6 +91,9 @@
       if (!current || !current.started || !(current.seconds >= 0)) return;
       var seconds = Math.floor(current.seconds);
       if (seconds === current.saved) return;
+      // A video resumed part-way can report 0:00 for a moment before it
+      // jumps there; that is not the viewer rewinding to the start.
+      if (current.from && seconds < MIN_RESUME_SECONDS && !current.ended) return;
       current.saved = seconds;
       writeLocal(current.id, seconds, Math.floor(current.duration || 0));
       sendServer(current.id, seconds, Math.floor(current.duration || 0));
@@ -127,7 +130,7 @@
     /** A new video started (at `start` seconds). Pass null for one that must not be tracked (a live stream). */
     function begin(id, start) {
       save();
-      current = id ? { id: id, seconds: -1, duration: 0, saved: Math.floor(start || 0), started: false } : null;
+      current = id ? { id: id, seconds: -1, duration: 0, saved: Math.floor(start || 0), from: Math.floor(start || 0), started: false, ended: false } : null;
     }
 
     function report(data) {
@@ -140,10 +143,17 @@
         if (typeof info.currentTime === "number") current.seconds = info.currentTime;
         if (typeof info.playerState === "number") state = info.playerState;
       }
-      if (state === 1) current.started = true;
-      if (state === 0 && current.duration) { current.started = true; current.seconds = current.duration; } // ended
+      if (state === 1) { current.started = true; current.ended = false; }
+      if (state === 0 && current.duration) { current.started = current.ended = true; current.seconds = current.duration; }
       if (state === 2 || state === 0) { save(); return; } // paused or ended
       if (current.seconds >= 0 && Math.abs(current.seconds - current.saved) >= SAVE_EVERY_SECONDS) save();
+    }
+
+    /** Where the tracked video is now (or was started from), in whole seconds; 0 if none. */
+    function position() {
+      if (!current) return 0;
+      var at = current.started && current.seconds >= 0 ? current.seconds : current.saved;
+      return resumable(at, current.duration) ? Math.floor(at) : 0;
     }
 
     function end() {
@@ -160,7 +170,7 @@
       }
     }
 
-    return { lookup: lookup, begin: begin, report: report, end: end, save: save };
+    return { lookup: lookup, begin: begin, report: report, end: end, save: save, position: position };
   }
 
   function safeStorage() {
