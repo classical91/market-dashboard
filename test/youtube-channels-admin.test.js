@@ -92,3 +92,34 @@ test("the mix form names what is missing", () => {
   assert.deepEqual(admin.channelsMatching(TRACKED, "tech").map((channel) => channel.handle), ["iReviewsVideos"], "category names are searchable");
   assert.deepEqual(admin.channelsMatching(TRACKED, "@stock").map((channel) => channel.handle), ["stockmoe"]);
 });
+
+test("channels rank least-active first by uploads in the window, then by oldest last upload", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const day = 24 * 60 * 60 * 1000;
+  const at = (daysAgo) => new Date(now - daysAgo * day).toISOString();
+  const feed = [
+    { handle: "busy", videos: [1, 2, 3, 4].map((d) => ({ publishedAt: at(d) })) },
+    { handle: "Quiet", videos: [{ publishedAt: at(5) }, { publishedAt: at(90) }] },
+    { handle: "dormant", videos: [{ publishedAt: at(200) }] },
+    { handle: "silent", videos: [] },
+    { handle: "planned", videos: [{ publishedAt: at(-2), state: "upcoming" }, { publishedAt: at(40) }] },
+    { handle: "broken", error: "Failed to load feed" },
+  ];
+  const activity = admin.uploadActivity(feed, now, 30, 4);
+  assert.deepEqual(activity.quiet, { known: true, count: 1, capped: false, lastUploadAt: now - 5 * day });
+  assert.equal(activity.busy.capped, true, "every fetched video is recent, so the count is a floor");
+  assert.equal(activity.planned.count, 0, "a scheduled stream is not an upload");
+  assert.equal(activity.broken.known, false);
+
+  const channels = ["busy", "broken", "quiet", "planned", "dormant", "silent", "unseen"].map((handle) => ({ handle }));
+  const order = (mode) => admin.sortChannelsByActivity(channels, activity, mode).map((c) => c.handle);
+  assert.deepEqual(order("fewest"), ["silent", "dormant", "planned", "quiet", "busy", "broken", "unseen"]);
+  assert.deepEqual(order("stalest"), ["silent", "dormant", "planned", "quiet", "busy", "broken", "unseen"]);
+  assert.deepEqual(order("default"), channels.map((c) => c.handle));
+
+  assert.equal(admin.activityLabel(activity.busy, now), "4+ uploads in 30d · last 1d ago");
+  assert.equal(admin.activityLabel(activity.quiet, now), "1 upload in 30d · last 5d ago");
+  assert.equal(admin.activityLabel(activity.dormant, now), "0 uploads in 30d · last 6 mo ago");
+  assert.equal(admin.activityLabel(activity.silent, now), "No public uploads found");
+  assert.equal(admin.activityLabel(activity.broken, now), "Upload activity unavailable");
+});
