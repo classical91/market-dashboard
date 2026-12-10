@@ -566,6 +566,17 @@
     var dragId = null;
     var listenTimer = null;
     var heardPlayer = false;
+    // Where each video was left off, saved on the server so another device
+    // resumes it (youtube-resume.js). playToken drops a slow lookup that a
+    // newer play or a timestamp seek has overtaken.
+    var resume = window.YoutubeResume ? window.YoutubeResume.create({
+      url: function (id) { return "/api/youtube/playback/" + encodeURIComponent(id); },
+      headers: function () {
+        var key = window.AdminKey && window.AdminKey.get ? window.AdminKey.get() : "";
+        return key ? { "x-admin-key": key } : {};
+      },
+    }) : null;
+    var playToken = 0;
     var endedFor = null;
 
     function renderFeed() {
@@ -656,7 +667,7 @@
       document.body.classList.add("yt-focus");
       if (playingId !== video.id) {
         endedFor = null;
-        player.src = embedUrl(video.id);
+        startPlayer(video);
       }
       playingId = video.id;
       playingItem = item;
@@ -665,6 +676,28 @@
       renderQueue();
       watch.scrollIntoView({ block: "start" });
       watchTitle.focus({ preventScroll: true });
+    }
+
+    // Live and upcoming streams have no fixed timeline to come back to.
+    function startPlayer(video) {
+      var token = ++playToken;
+      var trackable = resume && video.state !== "live" && video.state !== "upcoming";
+      if (!trackable) {
+        if (resume) resume.begin(null);
+        player.src = embedUrl(video.id);
+        return;
+      }
+      resume.begin(null);
+      player.removeAttribute("src");
+      resume.lookup(video.id).then(function (start) {
+        if (token !== playToken || playingId !== video.id) return;
+        resume.begin(video.id, start);
+        player.src = embedUrl(video.id, start);
+        if (start) {
+          watchDetail.textContent = videoDetail(video) + " \u00b7 Resumed at " + window.YoutubeResume.formatTime(start);
+          announce("Resuming at " + window.YoutubeResume.formatTime(start) + ".");
+        }
+      });
     }
 
     function onSelect(item) {
@@ -688,6 +721,8 @@
       var card = selectedCard();
       card?.removeAttribute("aria-current");
       stopListening();
+      playToken++;
+      if (resume) resume.end();
       player.removeAttribute("src");
       watch.hidden = true;
       document.body.classList.remove("yt-focus");
@@ -1078,6 +1113,7 @@
       var data;
       try { data = typeof event.data === "string" ? JSON.parse(event.data) : event.data; } catch (err) { return; }
       if (!data || typeof data !== "object") return;
+      if (resume) resume.report(data);
       if (!heardPlayer) {
         heardPlayer = true;
         stopListening();
@@ -1203,6 +1239,8 @@
     function seekTo(item, seconds) {
       if (playingId !== item.video.id) play(item);
       endedFor = null;
+      playToken++;
+      if (resume) resume.begin(item.video.state === "live" ? null : item.video.id, seconds);
       player.src = embedUrl(item.video.id, seconds);
       window.YoutubeSummary.close();
       watch.scrollIntoView({ block: "start" });

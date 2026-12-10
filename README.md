@@ -807,6 +807,22 @@ Underworld videos and X Intelligence's Conspiracy posts.
   generating summaries stays admin-gated on `/api/youtube/summary`.
 - Same caches as the dashboard pages, served with `Cache-Control: max-age=300`.
 
+## Resume videos on another device
+
+YouTube Intelligence remembers where you stopped each video, on the server, so
+opening it on another device continues from that point. A video watched to the
+end (or stopped in its first few seconds) starts from the beginning. The last
+1,000 videos are kept in `DATA_DIR/youtube-playback.json`.
+
+- `GET`/`POST /api/youtube/playback/:videoId` (`{ seconds, duration }`) — owner
+  session or admin key.
+- `GET`/`POST /api/public-playback/:videoId` — the same positions for Archaeo's
+  Media page, so a video paused in either app resumes in both. Every request
+  needs the `X-Playback-Key` header equal to `YOUTUBE_PLAYBACK_SYNC_KEY`;
+  without that variable the route answers 404 and Archaeo remembers positions
+  per device only. CORS follows `PUBLIC_FEED_ORIGINS`; 120 requests a minute
+  per client.
+
 ## Accurate macroeconomic calendar
 
 The Reporter Room's Macro Calendar now uses dated provider events, with Local,
