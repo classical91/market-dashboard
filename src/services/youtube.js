@@ -702,6 +702,8 @@ class YouTubeIntelligenceService {
         // "unavailable" is what the page uses to explain an empty live section
         // without pretending it checked.
         liveDetection: statusesAvailable ? "api" : this.apiConfigured ? "degraded" : "unavailable",
+        // The client needs this to tell "8 uploads" from "at least 8 uploads".
+        maxVideosPerChannel: this.maxVideosPerChannel,
         quotaCoolingDown: this.quotaCoolingDown,
         generatedAt: new Date().toISOString(),
       },

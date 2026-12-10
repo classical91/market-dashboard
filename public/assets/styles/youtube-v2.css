@@ -739,7 +739,7 @@
 .ytm-status { margin: 0; padding: 8px 22px 0; }
 .ytm-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ytm-panel { padding: 14px 22px 22px; }
-.ytm-toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) 190px auto; gap: 9px; margin-bottom: 14px; }
+.ytm-toolbar { display: grid; grid-template-columns: minmax(160px, 1fr) 170px 180px auto; gap: 9px; margin-bottom: 14px; }
 .ytm-btn {
   min-height: 38px; padding: 8px 13px; border: 1px solid var(--border); border-radius: 8px;
   background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;

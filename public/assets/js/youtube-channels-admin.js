@@ -92,6 +92,76 @@
     if (category) return "No channels in " + category.name + " yet.";
     return "No channels match this search and category.";
   }
+  var DAY_MS = 24 * 60 * 60 * 1000;
+  var ACTIVITY_WINDOW_DAYS = 30;
+  var SORTS = [
+    { id: "default", label: "Default order" },
+    { id: "fewest", label: "Fewest uploads" },
+    { id: "stalest", label: "Oldest last upload" },
+  ];
+  /**
+   * Upload activity per channel handle (lower-cased), from the /api/youtube/channels
+   * feed. The feed only carries each channel's latest `cap` videos, so a channel
+   * whose every fetched video is inside the window may have posted more: `capped`
+   * marks that count as a floor. Scheduled streams have not been uploaded yet.
+   */
+  function uploadActivity(feedChannels, now, windowDays, cap) {
+    var since = now - (windowDays || ACTIVITY_WINDOW_DAYS) * DAY_MS; var out = {};
+    (feedChannels || []).forEach(function (channel) {
+      if (!channel || !channel.handle) return;
+      var key = normalizeHandle(channel.handle).toLowerCase();
+      if (!Array.isArray(channel.videos)) { out[key] = { known: false }; return; }
+      var times = channel.videos.filter(function (video) { return video && video.state !== "upcoming"; })
+        .map(function (video) { return Date.parse(video.publishedAt); })
+        .filter(function (time) { return isFinite(time) && time <= now; });
+      var recent = times.filter(function (time) { return time >= since; });
+      out[key] = {
+        known: true,
+        count: recent.length,
+        capped: Boolean(cap) && times.length >= cap && recent.length === times.length,
+        lastUploadAt: times.length ? Math.max.apply(null, times) : null,
+      };
+    });
+    return out;
+  }
+  function activityFor(activity, channel) {
+    return (activity || {})[normalizeHandle(channel && channel.handle).toLowerCase()] || { known: false };
+  }
+  /**
+   * Channels ordered least-active first. "fewest" ranks by uploads in the window,
+   * then by the oldest last upload; "stalest" ranks by the oldest last upload.
+   * A channel with no uploads at all is the least active; one whose feed could
+   * not be read sorts last, because nothing is known about it.
+   */
+  function sortChannelsByActivity(channels, activity, mode) {
+    var list = (channels || []).slice();
+    if (mode !== "fewest" && mode !== "stalest") return list;
+    function last(item) { return item.a.lastUploadAt == null ? -Infinity : item.a.lastUploadAt; }
+    return list.map(function (channel, index) { return { channel: channel, index: index, a: activityFor(activity, channel) }; })
+      .sort(function (x, y) {
+        if (x.a.known !== y.a.known) return x.a.known ? -1 : 1;
+        if (!x.a.known) return x.index - y.index;
+        var byCount = x.a.count - y.a.count; var byLast = last(x) - last(y);
+        var primary = mode === "fewest" ? byCount || byLast : byLast || byCount;
+        return primary || x.index - y.index;
+      })
+      .map(function (item) { return item.channel; });
+  }
+  function timeAgo(time, now) {
+    var days = Math.floor((now - time) / DAY_MS);
+    if (days < 1) return "today";
+    if (days < 60) return days + "d ago";
+    if (days < 730) return Math.floor(days / 30) + " mo ago";
+    return Math.floor(days / 365) + "y ago";
+  }
+  /** The one-line activity summary shown under a channel's handle. */
+  function activityLabel(entry, now, windowDays) {
+    if (!entry || !entry.known) return "Upload activity unavailable";
+    if (entry.lastUploadAt == null) return "No public uploads found";
+    var count = entry.count + (entry.capped ? "+" : "");
+    return count + (entry.count === 1 && !entry.capped ? " upload" : " uploads") + " in " + (windowDays || ACTIVITY_WINDOW_DAYS)
+      + "d · last " + timeAgo(entry.lastUploadAt, now);
+  }
   /** The category a new channel starts in, given the category filter in force. */
   function defaultCategoryFor(filterId) {
     return filterId && filterId !== "all" ? filterId : "";
@@ -132,6 +202,7 @@
     var state = {
       channels: [], categories: [], mixes: [], tab: openedOnMix ? "mixes" : "channels", search: "",
       filter: openedOnMix ? "all" : opts.categoryId || "all", editor: null, busy: false, changed: false,
+      sort: "default", activity: null, activityCap: 0, activityLoading: false,
     };
     var closed = false;
     var confirmation = null;
@@ -347,6 +418,23 @@
       return (state.filter === "all" || channel.categoryId === state.filter)
         && (!query || (channel.handle + " " + channel.label).toLowerCase().indexOf(query) >= 0);
     }
+    var refreshList = null;
+    // Upload activity comes from the same feed the page renders (served from the
+    // feed caches, so no extra quota), fetched once on the first non-default sort.
+    function loadActivity() {
+      if (state.activity || state.activityLoading) return;
+      state.activityLoading = true; say("Loading upload activity…");
+      fetch("/api/youtube/channels?categoryId=all", { headers: { Accept: "application/json" } }).then(readJson).then(function (body) {
+        state.activityLoading = false; if (closed) return;
+        state.activityCap = Number(body.meta?.maxVideosPerChannel) || 0;
+        state.activity = uploadActivity(body.channels, Date.now(), ACTIVITY_WINDOW_DAYS, state.activityCap);
+        say(state.activityCap ? "Counts use each channel's latest " + state.activityCap + " videos; \"+\" means at least that many." : "");
+        if (state.tab === "channels" && refreshList) refreshList();
+      }).catch(function (error) {
+        state.activityLoading = false; if (closed) return;
+        say(error.message || "Could not load upload activity.", "error");
+      });
+    }
     function renderChannels() {
       var wrap = el(doc, "div", "ytm-panel");
       var toolbar = el(doc, "div", "ytm-toolbar");
@@ -355,8 +443,11 @@
       var all = el(doc, "option", "", "All categories"); all.value = "all"; filter.appendChild(all);
       state.categories.forEach(function (category) { var option = el(doc, "option", "", category.name); option.value = category.id; filter.appendChild(option); }); filter.value = state.filter;
       var add = button(doc, "ytm-btn primary", "+ Add Channel", function () { state.editor = { type: "channel", channel: null }; render(); });
+      var sort = el(doc, "select", "manage-input ytm-sort"); sort.setAttribute("aria-label", "Sort channels");
+      SORTS.forEach(function (item) { var option = el(doc, "option", "", item.label); option.value = item.id; sort.appendChild(option); }); sort.value = state.sort;
       search.addEventListener("input", function () { state.search = search.value; renderList(); }); filter.addEventListener("change", function () { state.filter = filter.value; renderList(); });
-      toolbar.appendChild(search); toolbar.appendChild(filter); toolbar.appendChild(add); wrap.appendChild(toolbar);
+      sort.addEventListener("change", function () { state.sort = sort.value; if (state.sort !== "default") loadActivity(); renderList(); });
+      toolbar.appendChild(search); toolbar.appendChild(filter); toolbar.appendChild(sort); toolbar.appendChild(add); wrap.appendChild(toolbar);
       if (state.editor?.type === "channel") wrap.appendChild(renderChannelForm(state.editor.channel));
       var list = el(doc, "div", "manage-list ytm-list"); list.setAttribute("aria-label", "Tracked channels");
       function emptyState(message) {
@@ -366,12 +457,14 @@
         return empty;
       }
       function renderList() {
-        list.replaceChildren(); var shown = state.channels.filter(channelMatches);
+        list.replaceChildren(); var now = Date.now();
+        var shown = sortChannelsByActivity(state.channels.filter(channelMatches), state.activity, state.activity ? state.sort : "default");
         if (!state.channels.length) list.appendChild(emptyState("Add your first YouTube channel to start building intelligence feeds."));
         else if (!shown.length) list.appendChild(emptyState(emptyChannelsMessage(state.categories, state.filter, state.search)));
         shown.forEach(function (channel) {
           var row = el(doc, "div", "manage-row ytm-channel-row"); var identity = el(doc, "div", "manage-row-text");
           identity.appendChild(el(doc, "strong", "ytm-channel-name", channel.label)); identity.appendChild(el(doc, "span", "manage-row-handle", "@" + channel.handle));
+          if (state.activity) identity.appendChild(el(doc, "span", "manage-row-meta ytm-activity", activityLabel(activityFor(state.activity, channel), now)));
           var badge = el(doc, "span", "ytm-badge", channel.category || "Uncategorized"); var actions = el(doc, "div", "ytm-row-actions");
           actions.appendChild(button(doc, "ytm-link-btn", "Edit", function () { state.editor = { type: "channel", channel: channel }; render(); }));
           actions.appendChild(button(doc, "ytm-link-btn danger", "Delete", function () {
@@ -384,7 +477,7 @@
           row.appendChild(identity); row.appendChild(badge); row.appendChild(actions); list.appendChild(row);
         });
       }
-      renderList();
+      refreshList = renderList; renderList();
       wrap.appendChild(list); return wrap;
     }
 
@@ -569,5 +662,6 @@
     confirmationMessage: confirmationMessage, categoryDuplicate: categoryDuplicate,
     channelFormProblem: channelFormProblem, emptyChannelsMessage: emptyChannelsMessage,
     defaultCategoryFor: defaultCategoryFor, mixFormProblem: mixFormProblem, channelsMatching: channelsMatching,
+    uploadActivity: uploadActivity, sortChannelsByActivity: sortChannelsByActivity, activityLabel: activityLabel,
   };
 });
