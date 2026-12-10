@@ -129,3 +129,30 @@ test("posts keep only x.com links and display fields", () => {
   assert.deepEqual(Object.keys(feed.posts[0]).sort(), ["handle", "id", "image", "name", "publishedAt", "text", "url"]);
   assert.equal(feed.posts[0].image, null);
 });
+
+test("a configured origin with a trailing slash still matches the browser's Origin", async () => {
+  const express = require("express");
+  const { createPublicFeedsRouter } = require("../src/routes/public-feeds");
+  const app = express();
+  app.use(
+    "/feeds",
+    createPublicFeedsRouter({
+      youtubeCategories: [],
+      xTemplates: [],
+      allowedOrigins: [" https://Archaeo.example/ "],
+    }),
+  );
+  const local = app.listen(0);
+  await new Promise((resolve) => local.once("listening", resolve));
+  try {
+    const url = `http://127.0.0.1:${local.address().port}/feeds`;
+    const ok = await originalFetch(url, { method: "OPTIONS", headers: { Origin: "https://archaeo.example" } });
+    assert.equal(ok.headers.get("access-control-allow-origin"), "https://archaeo.example");
+    const other = await originalFetch(url, { method: "OPTIONS", headers: { Origin: "https://evil.example" } });
+    assert.equal(other.headers.get("access-control-allow-origin"), null);
+    const scheme = await originalFetch(url, { method: "OPTIONS", headers: { Origin: "http://archaeo.example" } });
+    assert.equal(scheme.headers.get("access-control-allow-origin"), null);
+  } finally {
+    await new Promise((resolve) => local.close(resolve));
+  }
+});

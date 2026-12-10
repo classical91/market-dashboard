@@ -28,6 +28,17 @@ function byNewest(a, b) {
  * reuse the same service caches as the dashboard pages, so a visitor here
  * costs no more upstream quota than one on YouTube or X Intelligence.
  */
+// "https://site.example/" and "https://site.example" name the same origin, and
+// a browser always sends the bare form, so compare on the parsed origin.
+function normalizeOrigin(value) {
+  try {
+    const { origin } = new URL(String(value).trim());
+    return origin === "null" ? "" : origin.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 function createPublicFeedsRouter({
   youtubeService,
   channelRegistry,
@@ -43,7 +54,12 @@ function createPublicFeedsRouter({
   const youtubeAllowed = normalizeIds(youtubeCategories);
   const xAllowed = normalizeIds(xTemplates);
   const anyOrigin = allowedOrigins.includes("*");
-  const origins = new Set(allowedOrigins.filter((origin) => origin !== "*"));
+  const origins = new Set(
+    allowedOrigins
+      .filter((origin) => origin !== "*")
+      .map(normalizeOrigin)
+      .filter(Boolean),
+  );
 
   // CORS for plain GETs. No credentials: these responses never depend on a
   // session, and a browser must not send the dashboard's cookie along.
@@ -51,7 +67,7 @@ function createPublicFeedsRouter({
     const origin = req.get("Origin");
     if (anyOrigin) {
       res.set("Access-Control-Allow-Origin", "*");
-    } else if (origin && origins.has(origin)) {
+    } else if (origin && origins.has(normalizeOrigin(origin))) {
       res.set("Access-Control-Allow-Origin", origin);
       res.vary("Origin");
     }
