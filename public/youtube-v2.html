@@ -17,7 +17,10 @@
     <div class="yt-header">
       <div class="yt-brand">
         <span class="yt-brand-icon" aria-hidden="true"></span>
-        <h1>YouTube Intelligence</h1>
+        <div class="yt-brand-copy">
+          <a class="yt-brand-back" id="ytBackLink" href="/youtube-v2.html" hidden>YouTube Intelligence</a>
+          <h1 id="ytPageTitle">YouTube Intelligence</h1>
+        </div>
       </div>
 
       <label class="yt-search">
@@ -40,6 +43,7 @@
       </nav>
       <button type="button" class="yt-refresh" id="ytRefresh">Refresh feeds</button>
     </div>
+    <nav class="yt-category-pages" id="ytCategoryPages" aria-label="Category pages" hidden></nav>
     <div class="yt-feed-status">
       <p id="ytFeedStatus" role="status" aria-live="polite">Loading YouTube sources…</p>
       <a id="ytLoginLink" href="/login?returnTo=%2Fyoutube-v2.html" hidden>Log in again</a>

@@ -24,6 +24,8 @@ const feed = { channels, videos, live: [videos[0]], upcoming: [videos[1]], faile
 // upstream YouTube calls or production mutations are involved.
 test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executablePath()) && "Install Chromium with npx playwright install chromium" }, async (t) => {
   const app = express();
+  // Mirrors src/app.js: /youtube/<category> serves the same page.
+  app.get(["/youtube", "/youtube/:category"], (req, res) => res.sendFile(path.join(__dirname, "..", "public", "youtube-v2.html")));
   app.use(express.static(path.join(__dirname, "..", "public")));
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -46,7 +48,7 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
         : url.pathname === "/api/youtube/channels" ? feed : { role: "owner", authenticated: true });
       await route.fulfill({ status: result?.status || 200, json: body }).catch(() => {});
     });
-    await page.goto(base + "/youtube-v2.html" + suffix);
+    await page.goto(base + (suffix.startsWith("/") ? suffix : "/youtube-v2.html" + suffix));
     return page;
   }
 
@@ -438,5 +440,36 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.equal(await page.locator("#ytSearch").evaluate((node) => node === document.activeElement), true);
     assert.equal(await page.locator(".app").evaluate((node) => node.inert), false);
+  });
+
+  await t.test("each category has its own page", async (t) => {
+    const requested = [];
+    const page = await open(t, (url) => {
+      if (url.pathname === "/api/youtube/channels") requested.push(url.searchParams.get("categoryId"));
+    }, "/youtube/tech");
+    await ready(page);
+    assert.equal(await page.locator("#ytPageTitle").textContent(), "Technology");
+    assert.match(await page.title(), /^Technology · YouTube Intelligence/);
+    assert.equal(await page.locator("#ytBackLink").isVisible(), true);
+    assert.deepEqual(requested, ["tech"]);
+    const current = page.locator('#ytCategoryPages a[aria-current="page"]');
+    assert.equal(await current.getAttribute("href"), "/youtube/tech");
+    assert.equal(await page.locator("#ytCategoryFilter").inputValue(), "tech");
+    // The main page's remembered category is left alone.
+    assert.equal(await page.evaluate(() => localStorage.getItem("yt:category")), null);
+    await Promise.all([page.waitForURL(/\/youtube\/markets$/), page.locator("#ytCategoryFilter").selectOption("markets")]);
+    await ready(page);
+    assert.equal(await page.locator("#ytPageTitle").textContent(), "Markets");
+  });
+
+  await t.test("the main page links to every category page and an unknown one says so", async (t) => {
+    const page = await open(t);
+    await ready(page);
+    assert.deepEqual(await page.locator("#ytCategoryPages a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      ["/youtube-v2.html", "/youtube/markets", "/youtube/tech"]);
+    assert.equal(await page.locator("#ytBackLink").isVisible(), false);
+    const missing = await open(t, null, "/youtube/nowhere");
+    await missing.locator("#ytFeedStatus", { hasText: "no YouTube category page" }).waitFor();
+    assert.equal(await missing.locator("#ytRefresh").isDisabled(), false);
   });
 });
