@@ -795,9 +795,16 @@ Underworld videos and X Intelligence's Conspiracy posts.
 - Only allow-listed ids are served: `PUBLIC_FEED_YOUTUBE_CATEGORIES` (default
   `category:underworld`) and `PUBLIC_FEED_X_TEMPLATES` (default `conspiracy`).
   Any other id answers 404, so a new theme is never public by accident.
-- Narrowed to display fields: video id, title, channel name, thumbnail, date
-  and watch link; post text, image, link, date and account. No failure reasons,
-  quota or provider state.
+- Narrowed to display fields: video id, title, channel name and handle,
+  thumbnail, date, live/upcoming state with viewer count or scheduled start,
+  whether a summary is cached, and watch link; post text, image, link, date and
+  account. No failure reasons, quota or provider state. Up to 60 videos, live
+  and upcoming first, plus `liveDetection` so a page can tell "nothing is live"
+  from "live state unknown".
+- `GET /api/public-feeds/youtube/:categoryId/summaries/:videoId` returns a
+  video's cached Gemini summary (text, date, truncated flag) or `null`. Only
+  videos in that public feed are answered, and Gemini is never called:
+  generating summaries stays admin-gated on `/api/youtube/summary`.
 - Same caches as the dashboard pages, served with `Cache-Control: max-age=300`.
 
 ## Accurate macroeconomic calendar

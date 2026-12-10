@@ -949,6 +949,7 @@ function createApp() {
       youtubeService,
       channelRegistry: youtubeChannelRegistry,
       channelIdOverrides: config.youtube.channelIds,
+      summaryService: youtubeSummaryService,
       xFeedService,
       accountRegistry: xAccountRegistry,
       templateRegistry: xTemplateRegistry,
