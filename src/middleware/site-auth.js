@@ -235,6 +235,13 @@ function isPublicFeedRequest(req) {
   return req.path === "/api/public-feeds" || req.path.startsWith("/api/public-feeds/");
 }
 
+// /api/public-playback/* is Archaeo's cross-device resume point. Any method:
+// the route itself refuses every request without the X-Playback-Key header
+// matching YOUTUBE_PLAYBACK_SYNC_KEY. See routes/youtube-playback.js.
+function isPublicPlaybackRequest(req) {
+  return req.path.startsWith("/api/public-playback/");
+}
+
 // The reporter's public event schedule, narrowed for Main Hub. The overview
 // and all neighbouring routes still require their existing session.
 function isPublicMacroCalendarRequest(req) {
@@ -450,6 +457,7 @@ function createSiteAuth(config) {
         || isPublicMarketSessionRequest(req)
         || isPublicYoutubeLiveRequest(req)
         || isPublicFeedRequest(req)
+        || isPublicPlaybackRequest(req)
         || isPublicMacroCalendarRequest(req)
       ) {
         next();

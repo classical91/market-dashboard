@@ -87,6 +87,7 @@ const { createTelegramRouter } = require("./routes/telegram");
 const { createYoutubeRouter } = require("./routes/youtube");
 const { createXFeedRouter } = require("./routes/x-feed");
 const { createPublicFeedsRouter } = require("./routes/public-feeds");
+const { createYoutubePlaybackRouter, createPublicPlaybackRouter } = require("./routes/youtube-playback");
 const { resolveYoutubeChannels } = require("./config/youtube-channels");
 const { XAccountRegistry } = require("./services/x-account-registry");
 const { XTemplateRegistry } = require("./services/x-template-registry");
@@ -156,6 +157,7 @@ const { TelegramService } = require("./services/telegram");
 const { YouTubeIntelligenceService } = require("./services/youtube");
 const { YoutubeChannelRegistry } = require("./services/youtube-channel-registry");
 const { YoutubeSummaryService } = require("./services/youtube-summary");
+const { YoutubePlaybackStore } = require("./services/youtube-playback");
 const { XFeedService } = require("./services/x-feed");
 const { resolveDataDir } = require("./utils/data-dir");
 const { createRequireAdmin } = require("./middleware/admin-auth");
@@ -940,6 +942,16 @@ function createApp() {
     }),
   );
   app.use("/api/telegram", createTelegramRouter({ telegramService, requireAdmin }));
+  const youtubePlaybackStore = new YoutubePlaybackStore({ dataDir });
+  app.use("/api/youtube/playback", createYoutubePlaybackRouter({ store: youtubePlaybackStore, requireAdmin: requireXAdmin }));
+  app.use(
+    "/api/public-playback",
+    createPublicPlaybackRouter({
+      store: youtubePlaybackStore,
+      syncKey: config.youtube.playbackSyncKey,
+      allowedOrigins: config.publicFeeds.allowedOrigins,
+    }),
+  );
   app.use(
     "/api/youtube",
     createYoutubeRouter({

@@ -226,6 +226,11 @@ const config = {
     apiKey: process.env.YOUTUBE_API_KEY || "",
     // Optional handle -> UC... overrides. JSON or "handle=UC...,handle=UC...".
     channelIds: process.env.YOUTUBE_CHANNEL_IDS || "",
+    // Shared secret that lets Archaeo's Media page read and save where a video
+    // was left off (/api/public-playback). Unset = that route is off and
+    // Archaeo keeps positions per device. YouTube Intelligence itself uses
+    // the owner session and needs nothing here.
+    playbackSyncKey: (process.env.YOUTUBE_PLAYBACK_SYNC_KEY || "").trim(),
     maxVideosPerChannel: parseNumber(process.env.YOUTUBE_MAX_VIDEOS_PER_CHANNEL, 8),
     requestTimeoutMs: parseNumber(process.env.YOUTUBE_REQUEST_TIMEOUT_MS, 10000),
     // How long to stop calling the API after it reports the daily quota is
