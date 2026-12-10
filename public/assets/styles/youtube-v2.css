@@ -156,6 +156,31 @@
 }
 
 .yt-toolbar, .yt-jump-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.yt-brand-copy { display: grid; gap: 2px; min-width: 0; }
+.yt-brand-back { color: var(--yt-muted); font-size: 12px; font-weight: 650; text-decoration: none; }
+.yt-brand-back::after { content: " \203A"; }
+.yt-brand-back:hover { color: var(--yt-text); text-decoration: underline; }
+
+/* Links to each category's own page (/youtube/<category>). */
+.yt-category-pages { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.yt-category-pages a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid var(--yt-line);
+  border-radius: 999px;
+  color: var(--yt-muted);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.yt-category-pages a:hover { background: var(--yt-hover); color: var(--yt-text); }
+.yt-category-pages a:focus-visible { outline: 2px solid var(--yt-red); outline-offset: 2px; }
+.yt-category-pages a[aria-current="page"] { border-color: var(--yt-text); background: var(--yt-text); color: var(--yt-background); }
+.yt-category-page-count { font-variant-numeric: tabular-nums; opacity: .7; }
+
 .yt-toolbar { margin-bottom: 10px; }
 .yt-refresh { margin-left: auto; }
 .yt-refresh:disabled { opacity: .6; cursor: wait; }

@@ -408,6 +408,60 @@
     return count;
   }
 
+  // Each category has its own page at /youtube/<key>. The key is the category
+  // ID without its "category:" prefix: IDs are unique and survive a rename,
+  // where a slug built from the name would not.
+  var CATEGORY_PAGE_PATTERN = /^\/youtube\/([^/]+)\/?$/;
+
+  function categoryPageKey(category) {
+    return String(category.id || "").replace(/^category:/, "");
+  }
+
+  function categoryPageHref(category) {
+    return "/youtube/" + encodeURIComponent(categoryPageKey(category));
+  }
+
+  // The category this page is locked to, read from its path, or "" on the
+  // main page (/youtube-v2.html or /youtube).
+  function pageCategoryKey() {
+    var match = window.location.pathname.match(CATEGORY_PAGE_PATTERN);
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]).toLowerCase();
+    } catch (e) {
+      return match[1].toLowerCase();
+    }
+  }
+
+  function findPageCategory(categories, key) {
+    return categories.find(function (category) {
+      return categoryPageKey(category).toLowerCase() === key
+        || String(category.slug || "").toLowerCase() === key;
+    }) || null;
+  }
+
+  function renderCategoryPages(nav, categories, activeId) {
+    if (!nav) return;
+    nav.replaceChildren();
+    var views = [{ id: "all", name: "All", href: "/youtube-v2.html" }].concat(categories.map(function (category) {
+      return { id: category.id, name: category.name, count: category.channelCount, href: categoryPageHref(category) };
+    }));
+    views.forEach(function (view) {
+      var link = document.createElement("a");
+      link.href = view.href;
+      link.textContent = view.name;
+      if (view.count != null) {
+        var count = document.createElement("span");
+        count.className = "yt-category-page-count";
+        count.textContent = String(Number(view.count || 0));
+        link.appendChild(count);
+      }
+      if (view.id === activeId) link.setAttribute("aria-current", "page");
+      nav.appendChild(link);
+    });
+    nav.hidden = categories.length === 0;
+  }
+
   // Categories and saved mixes share one picker: a mix is just another view of
   // the feed, and its "mix:" ID travels through the same parameter.
   function setupCategoryFilter(select, categories, activeId, onChange, mixes) {
@@ -474,6 +528,13 @@
     var refresh = document.getElementById("ytRefresh");
     var status = document.getElementById("ytFeedStatus");
     var loginLink = document.getElementById("ytLoginLink");
+    var categoryPages = document.getElementById("ytCategoryPages");
+    var pageTitle = document.getElementById("ytPageTitle");
+    var backLink = document.getElementById("ytBackLink");
+    var pageKey = pageCategoryKey();
+    if (loginLink && pageKey) {
+      loginLink.href = "/login?returnTo=" + encodeURIComponent(window.location.pathname);
+    }
     var roots = {
       live: document.getElementById("ytLiveFeeds"),
       upcoming: document.getElementById("ytUpcomingFeeds"),
@@ -1059,6 +1120,12 @@
       }
     }
 
+    function showCategoryPage(category) {
+      if (pageTitle) pageTitle.textContent = category.name;
+      if (backLink) backLink.hidden = false;
+      document.title = category.name + " \u00b7 YouTube Intelligence \u00b7 Market Command";
+    }
+
     async function loadFeeds() {
       select.disabled = true;
       var signal = beginRequest();
@@ -1083,6 +1150,34 @@
           closeWatch(false);
           loadCategory(id, fallbackToAll);
         }
+        function goTo(id) {
+          var category = categories.find(function (view) { return view.id === id; });
+          if (category) window.location.assign(categoryPageHref(category));
+          else window.location.assign("/youtube-v2.html" + (id && id !== "all" ? "?category=" + encodeURIComponent(id) : ""));
+        }
+
+        // A category page is locked to its category: the picker moves between
+        // pages instead of filtering in place, and it leaves the main page's
+        // remembered category alone.
+        if (pageKey) {
+          var pageCategory = findPageCategory(categories, pageKey);
+          renderCategoryPages(categoryPages, categories, pageCategory ? pageCategory.id : "");
+          if (!pageCategory) {
+            setupCategoryFilter(select, categories, "all", goTo, mixes);
+            select.value = "";
+            select.disabled = false;
+            var missing = "There is no YouTube category page called \u201c" + pageKey + "\u201d. Pick a category above.";
+            setFeedMessage(missing);
+            status.textContent = missing;
+            finishRequest(signal);
+            return;
+          }
+          showCategoryPage(pageCategory);
+          setupCategoryFilter(select, categories, pageCategory.id, goTo, mixes);
+          select.disabled = false;
+          loadCategory(pageCategory.id, function () { window.location.assign("/youtube-v2.html"); });
+          return;
+        }
 
         // The Intelligence Portal's link wins over the remembered category on entry.
         var linked = new URL(window.location.href).searchParams.get("category");
@@ -1090,6 +1185,7 @@
         var activeId = hasCategory(linked) && !select.onchange ? linked : stored;
         if (!hasCategory(activeId)) activeId = "all";
         storeCategory(activeId);
+        renderCategoryPages(categoryPages, categories, null);
         setupCategoryFilter(select, categories, activeId, choose, mixes);
         select.disabled = false;
         loadCategory(activeId, fallbackToAll);

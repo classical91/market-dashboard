@@ -666,6 +666,13 @@ function createApp() {
     res.sendFile(path.join(__dirname, "..", "public", "overview-v2.html"));
   });
   // The original Overview keeps a clean URL alongside /index.html.
+  // Every YouTube Intelligence category has its own page: /youtube/<category>.
+  // It is the same page locked to one category (youtube-v2.js reads the path),
+  // so the feed, player and queue behave exactly as on the main page.
+  app.get(["/youtube", "/youtube/", "/youtube/:category"], (req, res) => {
+    res.sendFile(path.join(__dirname, "..", "public", "youtube-v2.html"));
+  });
+
   app.get(["/overview-v1", "/overview-v1.html"], (req, res) => {
     res.sendFile(path.join(__dirname, "..", "public", "index.html"));
   });
