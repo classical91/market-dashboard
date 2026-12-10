@@ -15,7 +15,9 @@ const { YOUTUBE_CHANNELS, isChannelId } = require("../config/youtube-channels");
 const { createServiceError } = require("../utils/errors");
 
 const REGISTRY_VERSION = 2;
-const MAX_CHANNELS = 200;
+// Each tracked channel costs one uploads fetch per refresh (see youtube.js for
+// the quota shape); past the API quota the feed falls back to free RSS.
+const MAX_CHANNELS = 500;
 const MAX_CATEGORIES = 100;
 const MAX_MIXES = 50;
 const UNCATEGORIZED_ID = "uncategorized";

@@ -14,6 +14,7 @@ const {
   YoutubeChannelRegistry,
   normalizeChannel,
   dedupeChannels,
+  MAX_CHANNELS,
 } = require("../src/services/youtube-channel-registry");
 
 const quietLogger = { warn() {}, error() {}, log() {} };
@@ -300,4 +301,16 @@ test("mixes follow their channels: a rename carries over and a removal drops out
   assert.throws(() => registry.addMix({ name: "Empty", handles: [] }), /at least one channel/);
   registry.removeMix(mix.id);
   assert.deepEqual(registry.listMixes(), []);
+});
+
+test("more than 200 channels can be tracked, up to the cap, and survive a restart", () => {
+  assert.ok(MAX_CHANNELS > 200, "the cap is above the old 200");
+  const { dataDir, registry } = tempRegistry([]);
+  registry.ensureSeeded();
+  for (let i = 0; i < MAX_CHANNELS; i += 1) registry.add({ handle: `chan${String(i).padStart(4, "0")}`, category: "Crypto" });
+  assert.throws(() => registry.add({ handle: "onetoomany", category: "Crypto" }), /At most/);
+  const reopened = new YoutubeChannelRegistry({ dataDir, seed: [], logger: quietLogger });
+  assert.equal(reopened.list().length, MAX_CHANNELS);
+  const mix = reopened.addMix({ name: "Everything", handles: reopened.list().map((channel) => channel.handle) });
+  assert.equal(mix.channelCount, MAX_CHANNELS);
 });
