@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/assets/styles/components.css" />
   <link rel="stylesheet" href="/assets/styles/x-intelligence.css" />
   <link rel="stylesheet" href="/assets/styles/x-patterns.css" />
+  <link rel="stylesheet" href="/assets/styles/x-following.css" />
 </head>
 <body>
 <div class="app">
@@ -220,6 +221,48 @@
       </div>
     </div>
 
+    <!-- Inactive follows: who among the accounts you follow has gone quiet.
+         Closed by default and never scans on its own, because each scan
+         spends X API credits (admin key required). -->
+    <details class="x-following" id="xFollowing">
+      <summary class="x-following-summary">
+        <span class="x-following-title">Inactive follows</span>
+        <span class="x-following-hint">Accounts you follow that haven&rsquo;t posted recently</span>
+      </summary>
+      <form class="x-following-controls" id="xFollowingForm" autocomplete="off">
+        <label class="x-following-field">
+          <span>Your X handle</span>
+          <input type="text" id="xFollowingHandle" placeholder="@handle" spellcheck="false" required
+                 pattern="@?[A-Za-z0-9_]{1,15}" maxlength="16" />
+        </label>
+        <label class="x-following-field x-following-field--days">
+          <span>Silent for at least</span>
+          <span class="x-following-days">
+            <input type="number" id="xFollowingDays" min="1" max="3650" step="1" value="90" />
+            <span>days</span>
+          </span>
+        </label>
+        <div class="x-segment" id="xFollowingPresets" role="group" aria-label="Preset inactivity windows">
+          <button type="button" data-days="30" aria-pressed="false">30d</button>
+          <button type="button" data-days="90" aria-pressed="true">90d</button>
+          <button type="button" data-days="180" aria-pressed="false">6m</button>
+          <button type="button" data-days="365" aria-pressed="false">1y</button>
+        </div>
+        <label class="x-following-check">
+          <input type="checkbox" id="xFollowingNever" checked />
+          <span>Include never posted</span>
+        </label>
+        <div class="x-following-actions">
+          <button type="submit" class="x-feed-chip" id="xFollowingScan">Scan</button>
+          <button type="button" class="x-feed-chip" id="xFollowingRefresh" hidden
+                  title="Fetch again from X (uses API credits)">Rescan</button>
+          <button type="button" class="x-feed-chip" id="xFollowingExport" hidden>Export CSV</button>
+        </div>
+      </form>
+      <div class="x-following-status" id="xFollowingStatus" aria-live="polite"></div>
+      <div class="x-following-results" id="xFollowingResults"></div>
+    </details>
+
     <footer>X Intelligence &mdash; <a href="/">Overview</a></footer>
 
   </main>
@@ -239,5 +282,7 @@
 <script src="/assets/js/x-templates-admin.js"></script>
 <script src="/assets/js/x-patterns.js"></script>
 <script src="/assets/js/x-intelligence.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script src="/assets/js/x-following.js"></script>
 </body>
 </html>

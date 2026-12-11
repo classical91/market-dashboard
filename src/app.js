@@ -159,6 +159,7 @@ const { YoutubeChannelRegistry } = require("./services/youtube-channel-registry"
 const { YoutubeSummaryService } = require("./services/youtube-summary");
 const { YoutubePlaybackStore } = require("./services/youtube-playback");
 const { XFeedService } = require("./services/x-feed");
+const { XFollowingService } = require("./services/x-following");
 const { resolveDataDir } = require("./utils/data-dir");
 const { createRequireAdmin } = require("./middleware/admin-auth");
 const { createRequireLedgerKey } = require("./middleware/ledger-auth");
@@ -345,6 +346,7 @@ function createApp() {
     liveSearchEnabled: config.youtube.liveSearchEnabled,
   });
   const xFeedService = new XFeedService({ cache: xFeedCache });
+  const xFollowingService = new XFollowingService();
   // The tracked-account list is editable at runtime and persisted next to the
   // feed cache, so add/delete survives a redeploy. The static config in
   // src/config/x-accounts.js is now only the first-boot seed.
@@ -990,6 +992,7 @@ function createApp() {
       broadcastChannelStore: xBroadcastChannelStore,
       farmclawHandoffStore,
       farmclawPusher,
+      xFollowingService,
     }),
   );
 
