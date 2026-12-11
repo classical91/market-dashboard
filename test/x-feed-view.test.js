@@ -259,7 +259,7 @@ test("the meta line keeps the handle, the template tag and a machine-readable ti
   const root = makeElement("div");
   XPosts.renderPostCards(root, [post(1, 2, { category: "War <b>" })], "");
   const meta = findByClass(root, "x-post-meta")[0].innerHTML;
-  assert.match(meta, /<span class="x-tag">@alpha<\/span>/);
+  assert.match(meta, /<a class="x-tag" href="https:\/\/x\.com\/alpha" target="_blank" rel="noopener" title="View @alpha on X">@alpha<\/a>/);
   assert.match(meta, /<span class="x-post-category">War &lt;b&gt;<\/span>/);
   assert.match(meta, /<time class="x-post-time" datetime="2026-10-19T10:00:00.000Z"/);
 }));
@@ -333,3 +333,11 @@ test("decorative highlights follow the template accent; health colours do not", 
   assert.doesNotMatch(health, /--x-hl|--x-accent/);
   assert.match(css, /\.x-feed-status--live \{\s*border-left-color: var\(--green/);
 });
+
+test("only a well-formed handle becomes a profile link", () => withDocument(() => {
+  const root = makeElement("div");
+  XPosts.renderPostCards(root, [post(1, 2, { handle: "bad\"><b>" })], "");
+  const meta = findByClass(root, "x-post-meta")[0].innerHTML;
+  assert.doesNotMatch(meta, /<a class="x-tag"/);
+  assert.match(meta, /<span class="x-tag">@bad"&gt;&lt;b&gt;<\/span>/);
+}));

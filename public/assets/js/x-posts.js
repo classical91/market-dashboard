@@ -528,8 +528,15 @@
     var date = post.publishedAt ? new Date(post.publishedAt) : null;
     var valid = date && !isNaN(date.getTime());
     var when = formatRelativeDate(post.publishedAt);
+    // The handle opens that account's X profile. Only a well-formed handle
+    // becomes a link; anything else stays plain text.
+    var handle = String(post.handle || "").replace(/^@/, "");
+    var tag = /^[A-Za-z0-9_]{1,15}$/.test(handle)
+      ? '<a class="x-tag" href="https://x.com/' + handle + '" target="_blank" rel="noopener"' +
+        ' title="View @' + handle + ' on X">@' + handle + "</a>"
+      : '<span class="x-tag">@' + esc(post.handle) + "</span>";
     return (
-      '<span class="x-tag">@' + esc(post.handle) + "</span>" +
+      tag +
       (post.category ? '<span class="x-post-category">' + esc(post.category) + "</span>" : "") +
       (when
         ? '<time class="x-post-time"' +
