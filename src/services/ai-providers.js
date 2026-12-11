@@ -99,6 +99,39 @@ function claudeSources(responses) {
   return [...seen.values()];
 }
 
+/**
+ * Token and web-search usage a Responses API call reported. Null fields mean
+ * the provider did not report them, never zero (which would read as free).
+ */
+function responsesUsage(res) {
+  const usage = res && res.usage ? res.usage : null;
+  const output = Array.isArray(res?.output) ? res.output : [];
+  const num = (value) => (Number.isFinite(value) ? value : null);
+  return {
+    inputTokens: num(usage?.input_tokens),
+    outputTokens: num(usage?.output_tokens),
+    totalTokens: num(usage?.total_tokens),
+    webSearchCalls: output.filter((item) => item && item.type === "web_search_call").length,
+  };
+}
+
+/** Usage summed over every Messages API turn one Claude briefing took. */
+function claudeUsage(responses) {
+  const list = (Array.isArray(responses) ? responses : []).map((r) => (r && r.usage) || null);
+  const total = (key) => {
+    const values = list.map((u) => (u ? u[key] : undefined));
+    return values.length && values.every((v) => Number.isFinite(v)) ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  const inputTokens = total("input_tokens");
+  const outputTokens = total("output_tokens");
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens !== null && outputTokens !== null ? inputTokens + outputTokens : null,
+    webSearchCalls: list.reduce((sum, u) => sum + (Number(u?.server_tool_use?.web_search_requests) || 0), 0),
+  };
+}
+
 function createAiProviders({ env = process.env, clients = {} } = {}) {
   const keys = {
     openai: env.OPENAI_API_KEY || "",
@@ -130,7 +163,7 @@ function createAiProviders({ env = process.env, clients = {} } = {}) {
       tools: [{ type: "web_search" }],
       input,
     });
-    return { content: String(res.output_text || "").trim(), sources: responsesSources(res) };
+    return { content: String(res.output_text || "").trim(), sources: responsesSources(res), usage: responsesUsage(res) };
   }
 
   async function generateClaude({ model, instructions, input }) {
@@ -173,7 +206,7 @@ function createAiProviders({ env = process.env, clients = {} } = {}) {
     const last = responses[responses.length - 1];
     if (last.stop_reason === "pause_turn") throw providerError("Claude's web search did not finish; try again.", 504);
     const content = claudeText(last.content) || responses.map((r) => claudeText(r.content)).join("\n").trim();
-    return { content, sources: claudeSources(responses) };
+    return { content, sources: claudeSources(responses), usage: claudeUsage(responses) };
   }
 
   return {
@@ -184,7 +217,7 @@ function createAiProviders({ env = process.env, clients = {} } = {}) {
     defaultModel(id) {
       return defaultModels[id];
     },
-    /** Run one briefing prompt with web search. Resolves { content, sources }. */
+    /** Run one briefing prompt with web search. Resolves { content, sources, usage }. */
     async generate({ provider, model, instructions, input }) {
       if (!PROVIDER_IDS.includes(provider)) throw providerError(`Unknown AI provider "${provider}".`);
       const chosen = model || defaultModels[provider];
@@ -208,4 +241,14 @@ function createAiProviders({ env = process.env, clients = {} } = {}) {
   };
 }
 
-module.exports = { createAiProviders, PROVIDERS, PROVIDER_IDS, DEFAULT_MODELS, responsesSources, claudeSources, claudeText };
+module.exports = {
+  createAiProviders,
+  PROVIDERS,
+  PROVIDER_IDS,
+  DEFAULT_MODELS,
+  responsesSources,
+  responsesUsage,
+  claudeSources,
+  claudeUsage,
+  claudeText,
+};

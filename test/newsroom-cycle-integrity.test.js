@@ -58,7 +58,7 @@ function dayKey(date) {
 // Which section a prompt is for, so generated content can be recognizably
 // per-section without reaching into the reporter's internals.
 function sectionFromPrompt(prompt) {
-  if (/TRENDING CRYPTO TOKENS/i.test(prompt)) return "crypto";
+  if (/CRYPTO NEWS BRIEF|TRENDING CRYPTO TOKENS/i.test(prompt)) return "crypto";
   if (/ECONOMIC DEVELOPMENTS/i.test(prompt)) return "economics";
   return "markets";
 }

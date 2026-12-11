@@ -248,8 +248,16 @@
               <div class="shareclaw-state" id="shareclawState"><span class="shareclaw-dot"></span><span>Checking</span></div>
             </div>
             <div class="shareclaw-times">
+              <!-- The dashboard answering /health proves the dashboard is up, not
+                   that the ShareClaw agent is connected. The agent row only says
+                   "Verified" when the preflight's identity check passed. -->
+              <div class="shareclaw-time"><span>Reporter backend</span><strong id="shareclawBackend">—</strong></div>
+              <div class="shareclaw-time"><span>ShareClaw agent</span><strong id="shareclawAgent" title="">Unverified</strong></div>
+              <div class="shareclaw-time"><span>Cycle state</span><strong id="shareclawCycleState">—</strong></div>
               <div class="shareclaw-time"><span>Last run</span><strong id="shareclawLastRun">—</strong></div>
+              <div class="shareclaw-time"><span>Last success</span><strong id="shareclawLastSuccess">—</strong></div>
               <div class="shareclaw-time"><span>Next run</span><strong id="shareclawNextRun">—</strong></div>
+              <div class="shareclaw-time"><span>API usage today</span><strong id="shareclawUsage">—</strong></div>
             </div>
             <div class="shareclaw-metrics">
               <div class="shareclaw-metric"><div class="shareclaw-metric-value" id="metricSources">—</div><div class="shareclaw-metric-label">Cited sources</div></div>
@@ -486,7 +494,12 @@
       return String(s)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+        .replace(/>/g, '&gt;')
+        // Quotes too: esc() output also lands in attributes (href, title),
+        // where a model-supplied URL containing a quote could otherwise end
+        // the attribute.
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function applyBold(text) {
@@ -682,66 +695,6 @@
       }).filter(Boolean);
     }
 
-    function storyTitle(block) {
-      var line = String(block || '').split('\n').map(function (item) {
-        return item.trim();
-      }).find(function (item) { return item && !item.startsWith('- '); }) || 'Saved story';
-      return line.replace(/^\*\*|\*\*$/g, '').replace(/^#+\s*/, '').slice(0, 150);
-    }
-
-    /* storyTitle keeps the raw heading, which the dedupe compares on. For
-       display the rank belongs in the rank chip, not in the headline. */
-    function masterStoryTitle(block) {
-      var parsed = parseStoryBlock(block);
-      if (!parsed.title) return storyTitle(block);
-      return parsed.kicker ? parsed.kicker + ' — ' + parsed.title : parsed.title;
-    }
-
-    function titleTokens(block) {
-      var ignored = { the: true, and: true, for: true, with: true, from: true, this: true, that: true };
-      return storyTitle(block).toLowerCase()
-        .replace(/#[0-9]+/g, ' ')
-        .replace(/[^a-z0-9]+/g, ' ')
-        .split(/\s+/)
-        .filter(function (token) { return token.length > 2 && !ignored[token]; });
-    }
-
-    function isNearDuplicate(block, accepted) {
-      var tokens = titleTokens(block);
-      if (!tokens.length) return false;
-      return accepted.some(function (story) {
-        var other = titleTokens(story.block);
-        var union = {};
-        tokens.concat(other).forEach(function (token) { union[token] = true; });
-        var overlap = tokens.filter(function (token) { return other.indexOf(token) !== -1; }).length;
-        return overlap / Math.max(Object.keys(union).length, 1) >= 0.62;
-      });
-    }
-
-    function masterStories(data) {
-      var byDesk = {};
-      sectionOrder.forEach(function (section) {
-        byDesk[section] = splitStoryBlocks(data && data[section]);
-      });
-      var candidates = [];
-      for (var rank = 0; rank < 10; rank += 1) {
-        sectionOrder.forEach(function (section) {
-          if (byDesk[section][rank]) {
-            // deskRank is the story's position within its own desk, which is
-            // how per-story metadata is addressed (see storyMeta).
-            candidates.push({ section: section, block: byDesk[section][rank], deskRank: rank });
-          }
-        });
-      }
-      var stories = [];
-      candidates.forEach(function (story) {
-        if (!isNearDuplicate(story.block, stories)) stories.push(story);
-      });
-      stories.candidateCount = candidates.length;
-      stories.duplicatesRemoved = candidates.length - stories.length;
-      return stories;
-    }
-
     function shortTimestamp(iso) {
       if (!iso) return 'Not generated';
       var ts = new Date(iso);
@@ -765,57 +718,6 @@
       }).join('');
     }
 
-    /* Cited sources per desk, counted only for the generation that produced
-       the report currently on screen. */
-    function sourceCountBySection(data) {
-      var times = data && data.generatedAtBySection || {};
-      var seen = {};
-      var counts = {};
-      (data && data.generationLog || []).forEach(function (entry) {
-        if (!entry || !entry.section || times[entry.section] !== entry.generatedAt) return;
-        seen[entry.section] = seen[entry.section] || {};
-        (entry.sources || []).forEach(function (source) {
-          var key = source && (source.url || source.title);
-          if (key) seen[entry.section][key] = true;
-        });
-      });
-      Object.keys(seen).forEach(function (section) {
-        counts[section] = Object.keys(seen[section]).length;
-      });
-      return counts;
-    }
-
-    /**
-     * Presentation metadata for one Master News story.
-     *
-     * Desk, desk update time and desk source count come from the saved report
-     * as it exists today. Impact, affected assets and themes are read from an
-     * optional `storyMetaBySection[section][deskRank]` block, so when the
-     * Reporter starts classifying stories the labels appear here without the
-     * card needing to be rebuilt. Nothing is inferred locally: a field the
-     * report does not carry simply does not render.
-     */
-    function storyMeta(story, data, sourceCounts) {
-      var bySection = data && data.storyMetaBySection;
-      var extra = (bySection && bySection[story.section] && bySection[story.section][story.deskRank]) || {};
-      return {
-        desk: deskMeta[story.section] ? deskMeta[story.section].short : story.section,
-        updatedAt: data && data.generatedAtBySection ? data.generatedAtBySection[story.section] : null,
-        sourceCount: sourceCounts[story.section] || 0,
-        impact: typeof extra.impact === 'string' ? extra.impact : '',
-        assets: Array.isArray(extra.assets) ? extra.assets : [],
-        themes: Array.isArray(extra.themes) ? extra.themes : []
-      };
-    }
-
-    function impactClass(impact) {
-      var key = String(impact || '').toLowerCase();
-      if (key === 'critical' || key === 'high') return 'master-tag--impact high';
-      if (key === 'medium') return 'master-tag--impact medium';
-      if (key === 'low') return 'master-tag--impact low';
-      return 'master-tag--impact';
-    }
-
     function storyTime(iso) {
       if (!iso) return '';
       var ts = new Date(iso);
@@ -823,69 +725,113 @@
       return ts.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     }
 
-    function currentSourceCount(data) {
-      var times = data && data.generatedAtBySection || {};
-      var urls = {};
-      (data && data.generationLog || []).forEach(function (entry) {
-        if (!entry || !entry.section || times[entry.section] !== entry.generatedAt) return;
-        (entry.sources || []).forEach(function (source) {
-          var key = source && (source.url || source.title);
-          if (key) urls[key] = true;
+    /* Master News is ranked on the server (GET /api/daily-report/master) so
+       every reader sees the same stored snapshot. Nothing here re-ranks,
+       re-deduplicates or infers metadata: a field the snapshot does not carry
+       simply does not render. Reading it is free — no AI call is involved. */
+    var masterState = { status: 'loading', snapshot: null, error: '' };
+
+    function loadMasterNews() {
+      masterState = { status: 'loading', snapshot: masterState.snapshot, error: '' };
+      if (!masterState.snapshot) renderMasterNews();
+      return fetch('/api/daily-report/master')
+        .then(readApiJson)
+        .then(function (snapshot) {
+          masterState = { status: 'ready', snapshot: snapshot, error: '' };
+          renderMasterNews();
+        })
+        .catch(function (err) {
+          masterState = { status: 'error', snapshot: masterState.snapshot, error: err.message };
+          renderMasterNews();
         });
-      });
-      return Object.keys(urls).length;
     }
 
-    function renderMasterNews(data) {
+    function importanceClass(importance) {
+      if (importance >= 70) return 'master-tag--impact high';
+      if (importance >= 45) return 'master-tag--impact medium';
+      return 'master-tag--impact low';
+    }
+
+    function masterSourcesHtml(sources, named) {
+      var rows = (sources || []).filter(function (source) { return source && source.url; }).slice(0, 4);
+      if (!rows.length && named && named.length) {
+        return '<span class="master-story-sources master-story-sources--none" title="Named in the desk report, not linked">' +
+          'Source (unlinked): ' + esc(named.join(', ')) + '</span>';
+      }
+      if (!rows.length) return '<span class="master-story-sources master-story-sources--none">No source attributed</span>';
+      return '<span class="master-story-sources">' + rows.map(function (source) {
+        return '<a href="' + esc(source.url) + '" target="_blank" rel="noopener" title="' +
+          esc(source.title || source.url) + '">' + esc(source.domain || sourceHost(source.url)) + ' &#8599;</a>';
+      }).join('') + '</span>';
+    }
+
+    function masterStoryHtml(story) {
+      var tags = '<span class="master-tag master-tag--desk">' + esc(story.categoryLabel || story.category) + '</span>';
+      tags += '<span class="master-tag ' + importanceClass(story.importance) + '" title="' +
+        esc(story.rationale || '') + '">Score ' + esc(String(story.importance)) + '</span>';
+      (story.sections || []).forEach(function (section) {
+        if (section === story.category) return;
+        tags += '<span class="master-tag master-tag--theme">+ ' + esc(deskMeta[section] ? deskMeta[section].short : section) + '</span>';
+      });
+      (story.assets || []).forEach(function (asset) {
+        // A desk-view asset is a possible effect the desk suggested, not one
+        // the story reports, and is drawn dimmer to keep the two apart.
+        var view = asset.basis === 'desk-view';
+        tags += '<span class="master-tag master-tag--asset' + (view ? ' master-tag--view' : '') + '" title="' +
+          (view ? 'Possible effect named in the desk view: ' : 'Named in the reported facts: ') + esc(asset.evidence || '') + '">' +
+          esc(asset.asset) + (view ? '?' : '') + '</span>';
+      });
+      var facts = [];
+      if (story.collectedAt) facts.push('Collected ' + conciseTime(story.collectedAt));
+      facts.push(story.publishedAt ? 'Published ' + conciseTime(story.publishedAt) : 'Publication time not reported');
+      return '<article class="master-story">' +
+        '<span class="master-rank">' + String(story.rank).padStart(2, '0') + '</span>' +
+        '<span class="master-story-main">' +
+        '<button class="master-story-title" type="button" data-master-section="' + esc(story.category) + '">' +
+        (story.region ? esc(story.region) + ' — ' : '') + esc(story.headline || 'Untitled story') + '</button>' +
+        '<span class="master-story-tags">' + tags + '</span>' +
+        (story.whyItMatters ? '<span class="master-story-why">' + esc(story.whyItMatters) + '</span>' : '') +
+        '<span class="master-story-facts">' + esc(facts.join(' · ')) + '</span>' +
+        masterSourcesHtml(story.sources, story.namedSources) +
+        '</span></article>';
+    }
+
+    function renderMasterNews() {
       var el = document.getElementById('masterNewsList');
       if (!el) return;
-      var all = masterStories(data);
-      var stories = all.slice(0, masterLimit);
-      if (!stories.length) {
+      var snapshot = masterState.snapshot;
+      var stories = [];
+      if (snapshot && Array.isArray(snapshot.stories)) {
+        // Top 5 is the first five of the same stored Top 10, never a separate ranking.
+        var ids = masterLimit === 5 ? snapshot.top5 : snapshot.top10;
+        var byId = {};
+        snapshot.stories.forEach(function (story) { byId[story.id] = story; });
+        stories = (ids || []).map(function (id) { return byId[id]; }).filter(Boolean);
+      }
+      if (masterState.status === 'loading' && !snapshot) {
+        el.innerHTML = '<div class="master-empty">Loading Master News&hellip;</div>';
+      } else if (masterState.status === 'error' && !snapshot) {
+        el.innerHTML = '<div class="master-empty master-empty--error">Master News could not be loaded: ' +
+          esc(masterState.error) + '</div>';
+      } else if (!stories.length) {
         el.innerHTML = '<div class="master-empty">Master News appears when saved desk reports are available.</div>';
       } else {
-        var sourceCounts = sourceCountBySection(data);
-        el.innerHTML = stories.map(function (story, index) {
-          var meta = storyMeta(story, data, sourceCounts);
-          var tags = '<span class="master-tag master-tag--desk">' + esc(meta.desk) + '</span>';
-          if (meta.impact) {
-            tags += '<span class="master-tag ' + impactClass(meta.impact) + '">' +
-              esc(meta.impact) + ' impact</span>';
-          }
-          meta.assets.forEach(function (asset) {
-            tags += '<span class="master-tag master-tag--asset">' + esc(asset) + '</span>';
-          });
-          meta.themes.forEach(function (theme) {
-            tags += '<span class="master-tag master-tag--theme">' + esc(theme) + '</span>';
-          });
-
-          var facts = [];
-          var when = storyTime(meta.updatedAt);
-          if (when) facts.push('Updated ' + when);
-          if (meta.sourceCount) {
-            facts.push(meta.sourceCount + ' desk source' + (meta.sourceCount === 1 ? '' : 's'));
-          }
-
-          return '<button class="master-story" type="button" data-master-section="' + story.section + '">' +
-            '<span class="master-rank">' + String(index + 1).padStart(2, '0') + '</span>' +
-            '<span class="master-story-main">' +
-            '<span class="master-story-title">' + applyBold(masterStoryTitle(story.block)) + '</span>' +
-            '<span class="master-story-tags">' + tags + '</span>' +
-            (facts.length ? '<span class="master-story-facts">' + esc(facts.join(' · ')) + '</span>' : '') +
-            '</span></button>';
-        }).join('');
+        var meta = '<div class="master-snapshot-meta">' +
+          esc((snapshot.counts.desksUsed || 0) + '/4 desks · ranked ' + conciseTime(snapshot.asOf) +
+          ' · ' + snapshot.rankingVersion) + '</div>';
+        el.innerHTML = stories.map(masterStoryHtml).join('') + meta;
       }
-      var ready = sectionOrder.filter(function (section) { return Boolean(data && data[section]); }).length;
-      var deskMetric = document.getElementById('metricDesks');
-      var storyMetric = document.getElementById('metricStories');
-      var sourceMetric = document.getElementById('metricSources');
-      var candidateMetric = document.getElementById('metricCandidates');
-      var duplicateMetric = document.getElementById('metricDuplicates');
-      if (deskMetric) deskMetric.textContent = ready + '/4';
-      if (storyMetric) storyMetric.textContent = all.length;
-      if (sourceMetric) sourceMetric.textContent = data ? currentSourceCount(data) : '—';
-      if (candidateMetric) candidateMetric.textContent = all.candidateCount || 0;
-      if (duplicateMetric) duplicateMetric.textContent = all.duplicatesRemoved || 0;
+      var counts = (snapshot && snapshot.counts) || {};
+      var ready = sectionOrder.filter(function (section) { return Boolean(reportData && reportData[section]); }).length;
+      var set = function (id, value) {
+        var node = document.getElementById(id);
+        if (node) node.textContent = value;
+      };
+      set('metricDesks', ready + '/4');
+      set('metricStories', snapshot ? counts.uniqueStories || 0 : '—');
+      set('metricSources', snapshot ? counts.sources || 0 : '—');
+      set('metricCandidates', snapshot ? counts.candidates || 0 : '—');
+      set('metricDuplicates', snapshot ? counts.duplicatesMerged || 0 : '—');
     }
 
     function isDateToday(value) {
@@ -1029,7 +975,7 @@
         'Set the <code>OPENAI_API_KEY</code> environment variable on Railway ' +
         'to enable generation. Saved Reporter Room briefings remain read-only on page load.</div>';
       renderDeskStatus(null);
-      renderMasterNews(null);
+      renderMasterNews();
       syncBroadcastAvailability();
     }
 
@@ -1043,7 +989,7 @@
         'generated when you ask &mdash; opening this page no longer triggers a generation.' +
         generateCta() + '</div>';
       renderDeskStatus(reportData);
-      renderMasterNews(reportData);
+      renderMasterNews();
       syncBroadcastAvailability();
     }
 
@@ -1087,8 +1033,12 @@
       );
     }
 
-    function hasContent(data) {
+    function hasDeskContent(data) {
       return !!(data && (data.geopolitics || data.economics || data.markets || data.crypto));
+    }
+
+    function hasContent(data) {
+      return hasDeskContent(data);
     }
 
     /* Broadcast now sits in the newsroom operations panel, which is on screen
@@ -1097,7 +1047,7 @@
     function syncBroadcastAvailability() {
       var btn = document.getElementById('reporterBroadcastBtn');
       if (!btn || btn.dataset.busy === 'true') return;
-      var ready = hasContent(reportData);
+      var ready = hasDeskContent(reportData);
       btn.disabled = !ready;
       btn.title = ready ? '' : 'Generate or run a desk first — there is no saved report to broadcast.';
     }
@@ -1336,12 +1286,14 @@
 
       renderGenBadge();
       renderDeskStatus(data);
-      renderMasterNews(data);
+      renderMasterNews();
       syncBroadcastAvailability();
 
       renderLog(data.generationLog);
       // Only a desk tab can be empty and want redirecting; News Intelligence
       // has no report of its own and is never "missing" one.
+      // A fixed page (Emerging Markets, Economics, Markets) is one report and
+      // stays on it, showing its own empty state rather than another desk.
       if (isReportTab(activeTab) && !data[activeTab] && data.latestSection) {
         setActiveTab(data.latestSection);
         return;
@@ -1364,6 +1316,7 @@
             applyReport(resolved);
           });
         })
+        .then(function () { if (!fixedSection) return loadMasterNews(); })
         .catch(function (err) {
           content.innerHTML =
             '<div class="reporter-error">Failed to load daily report: ' + esc(err.message) + '</div>';
@@ -1398,9 +1351,16 @@
         .then(function (data) {
           if (!data.configured) return showUnconfigured();
           if (data.rateLimited) return showRateLimited(data);
+          if (data.budgetExceeded) {
+            applyReport(data);
+            content.insertAdjacentHTML('afterbegin', '<div class="reporter-error" style="margin-bottom:12px">' +
+              esc(data.error || 'Daily generation budget reached.') + '</div>');
+            return;
+          }
           if (data.generationSkipped) return showAlreadyGenerated(data);
           if (!hasContent(data)) return showEmptyState();
           applyReport(data);
+          if (!fixedSection) loadMasterNews();
         })
         .catch(function (err) {
           if (err.status === 429 || isRateLimitMessage(err.message)) {
@@ -1434,19 +1394,64 @@
       el.className = 'shareclaw-message' + (kind ? ' ' + kind : '');
     }
 
+    var CYCLE_STATE_LABELS = {
+      idle: 'Idle',
+      running: 'Running',
+      queued: 'Queued',
+      generating: 'Generating',
+      generated: 'Generated · not delivered',
+      delivering: 'Delivering',
+      completed: 'Completed · delivered',
+      preflight_failed: 'Preflight failed',
+      generation_failed: 'Generation failed',
+      delivery_partial: 'Delivery partial',
+      delivery_failed: 'Delivery failed'
+    };
+
+    function usageText(usage) {
+      if (!usage) return '—';
+      var parts = [usage.generations + ' call' + (usage.generations === 1 ? '' : 's')];
+      if (usage.inputTokens || usage.outputTokens) {
+        parts.push(Math.round((usage.inputTokens + usage.outputTokens) / 100) / 10 + 'k tok');
+      }
+      if (usage.webSearchCalls) parts.push(usage.webSearchCalls + ' search' + (usage.webSearchCalls === 1 ? '' : 'es'));
+      parts.push(typeof usage.estimatedCostUsd === 'number' ? '$' + usage.estimatedCostUsd.toFixed(3) : 'cost n/a');
+      return parts.join(' · ');
+    }
+
     function renderNewsroomHealth(data) {
+      var setText = function (id, value, title) {
+        var node = document.getElementById(id);
+        if (!node) return;
+        node.textContent = value;
+        if (title !== undefined) node.title = title;
+      };
+      // The header dot describes the agent route, the one thing the panel is
+      // named for. A reachable dashboard with an unverified route is amber,
+      // never "Online".
+      var agent = data.agentRoute || { verified: false, status: 'warn', detail: '' };
       var state = document.getElementById('shareclawState');
       var stateLabel = state && state.querySelector('span:last-child');
-      if (state) state.classList.add('online');
-      if (stateLabel) stateLabel.textContent = data.status === 'running' ? 'Running' : 'Online';
+      if (state) {
+        state.classList.toggle('online', Boolean(agent.verified));
+        state.classList.toggle('unverified', !agent.verified);
+      }
+      if (stateLabel) {
+        stateLabel.textContent = agent.verified
+          ? (data.status === 'running' ? 'Running' : 'Agent verified')
+          : (agent.status === 'fail' ? 'Agent check failed' : 'Agent unverified');
+      }
+      setText('shareclawBackend', data.reporter && data.reporter.configured ? 'Online' : 'Online · reporter not configured');
+      setText('shareclawAgent', agent.verified ? 'Verified' : (agent.status === 'fail' ? 'Failed' : 'Unverified'), agent.detail || '');
 
       var last = data.lastAttemptedCycle;
-      var lastRun = document.getElementById('shareclawLastRun');
-      var nextRun = document.getElementById('shareclawNextRun');
-      var cycles = document.getElementById('metricCycles');
-      if (lastRun) lastRun.textContent = conciseTime(last && (last.completedAt || last.startedAt || last.scheduledAt));
-      if (nextRun) nextRun.textContent = conciseTime(data.nextExpectedRunAt);
-      if (cycles) cycles.textContent = data.counts && data.counts.cyclesInWindow || 0;
+      setText('shareclawCycleState', CYCLE_STATE_LABELS[data.status] || data.status || '—');
+      setText('shareclawLastRun', conciseTime(last && (last.completedAt || last.startedAt || last.scheduledAt)));
+      var success = data.lastSuccessfulCycle;
+      setText('shareclawLastSuccess', conciseTime(success && success.completedAt));
+      setText('shareclawNextRun', data.nextExpectedRunAt ? conciseTime(data.nextExpectedRunAt) : 'Not scheduled here');
+      setText('shareclawUsage', usageText(data.usage));
+      setText('metricCycles', data.counts && data.counts.cyclesInWindow || 0);
 
       if (data.lastError) {
         setShareclawMessage('Last run needs attention: ' + (data.lastError.message || data.lastError.phase), 'error');
@@ -1464,6 +1469,8 @@
           var label = state && state.querySelector('span:last-child');
           if (state) state.classList.remove('online');
           if (label) label.textContent = 'Unavailable';
+          var backend = document.getElementById('shareclawBackend');
+          if (backend) backend.textContent = 'Unavailable';
         });
     }
 
@@ -1487,10 +1494,23 @@
         .then(readApiJson)
         .then(function (data) {
           var cycle = data && data.cycle;
-          if (!cycle || cycle.status === 'preflight_failed' || cycle.status === 'generation_failed') {
-            throw new Error('The newsroom run did not complete. Check the latest status for details.');
+          if (data && data.skipped === 'another-cycle-running') {
+            setShareclawMessage('Another newsroom run is already in progress. Nothing new was started.', '');
+            return loadNewsroomStatus();
           }
-          setShareclawMessage('Saved all available desk reports. Nothing was broadcast.', 'ok');
+          if (!cycle || cycle.status === 'preflight_failed') {
+            throw new Error('The newsroom run did not start: preflight failed. Nothing was generated or sent.');
+          }
+          var expected = (cycle.sectionsExpected || []).length || 4;
+          var saved = (cycle.sectionsGenerated || []).length;
+          // Generation and delivery are different outcomes: Run Now only ever
+          // reaches "generated", and says so rather than implying a send.
+          if (cycle.status === 'generation_failed') {
+            if (!saved) throw new Error('Generation failed for every desk. Nothing was saved or sent.');
+            setShareclawMessage('Partially completed: ' + saved + '/' + expected + ' desks saved. Nothing was broadcast.', 'error');
+          } else {
+            setShareclawMessage('Generated and saved ' + saved + '/' + expected + ' desks. Nothing was broadcast.', 'ok');
+          }
           return Promise.all([loadReport(), loadNewsroomStatus()]);
         })
         .catch(function (err) {
@@ -1557,7 +1577,7 @@
         document.querySelectorAll('[data-master-limit]').forEach(function (button) {
           button.classList.toggle('active', button === limitButton);
         });
-        renderMasterNews(reportData);
+        renderMasterNews();
       }
     });
 
@@ -1674,7 +1694,7 @@
 
     setInterval(renderGenBadge, 1000);
     renderDeskStatus(null);
-    renderMasterNews(null);
+    renderMasterNews();
     syncBroadcastAvailability();
     loadReport();
     loadNewsroomStatus();

@@ -2,7 +2,7 @@ const { Router } = require("express");
 const { broadcastReportSections } = require("../services/report-broadcast");
 const { looksLikeRefusal } = require("../services/reporter");
 
-function createReporterRouter({ reporterService, telegramService, broadcastLedgerStore, requireAdmin }) {
+function createReporterRouter({ reporterService, masterNewsService = null, telegramService, broadcastLedgerStore, requireAdmin }) {
   const router = Router();
 
   function resolveTtlMs(req) {
@@ -68,6 +68,55 @@ function createReporterRouter({ reporterService, telegramService, broadcastLedge
     }
   });
 
+  // Master News: the cross-desk Top 10 (and the Top 5 inside it). Read-only
+  // and free — ranking is deterministic string processing over saved desk
+  // reports, never an AI call — so viewing it cannot spend anything.
+  router.get("/master", (req, res, next) => {
+    try {
+      if (!masterNewsService) {
+        res.status(503).json({ error: "Master News is not available" });
+        return;
+      }
+      res.json(masterNewsService.current());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get("/master/history", (req, res, next) => {
+    try {
+      if (!masterNewsService) {
+        res.status(503).json({ error: "Master News is not available" });
+        return;
+      }
+      res.json({ snapshots: masterNewsService.list({ limit: req.query.limit }) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get("/master/:id", (req, res, next) => {
+    try {
+      const snapshot = masterNewsService ? masterNewsService.get(req.params.id) : null;
+      if (!snapshot) {
+        res.status(404).json({ error: "Snapshot not found" });
+        return;
+      }
+      res.json(snapshot);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Measured provider usage for today's paid generations (America/Vancouver).
+  router.get("/usage", (req, res, next) => {
+    try {
+      res.json(reporterService.usageSummary());
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Explicit generation — triggered only by a user action. Admin-guarded
   // because it spends OpenAI credits.
   router.post("/generate", requireAdmin, async (req, res, next) => {
@@ -75,6 +124,9 @@ function createReporterRouter({ reporterService, telegramService, broadcastLedge
       const report = await reporterService.generateReport(resolveTtlMs(req), resolveSection(req), resolvePrompt(req), {
         promptIsFallback: promptIsFallback(req),
       });
+      // A new desk report changes the ranking inputs. Rebuilding is free and
+      // idempotent, so it happens here rather than on the next page view.
+      if (masterNewsService && !report.generationSkipped) masterNewsService.rebuild();
       res.json(report);
     } catch (err) {
       next(err);
@@ -153,6 +205,7 @@ function createReporterRouter({ reporterService, telegramService, broadcastLedge
   router.post("/logs/import", requireAdmin, (req, res, next) => {
     try {
       const report = reporterService.importLogEntries(req.body?.entries, resolveTtlMs(req));
+      if (masterNewsService) masterNewsService.rebuild();
       res.json(report);
     } catch (err) {
       next(err);

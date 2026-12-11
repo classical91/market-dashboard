@@ -145,6 +145,7 @@ const { BroadcastIngestService } = require("./services/broadcast-ingest");
 const { BroadcastLedgerStore } = require("./services/broadcast-ledger");
 const { BroadcastLedgerNotificationService } = require("./services/broadcast-ledger-notifications");
 const { ReporterService } = require("./services/reporter");
+const { MasterNewsService, MasterNewsStore, parseWeights } = require("./services/master-news");
 const { ReporterNewsLogStore } = require("./services/reporter-news-log");
 const { PhoneBriefingStore, NEWS_DESK_KEYS: PHONE_BRIEFING_DESKS } = require("./services/phone-briefings");
 const { FarmclawHandoffStore } = require("./services/farmclaw-handoffs");
@@ -269,6 +270,16 @@ function createApp() {
     dataDir,
     providers: aiProviders,
     aiSettings: briefingAiSettings,
+    pricing: config.reporter.pricing,
+    dailyGenerationLimit: config.reporter.dailyGenerationLimit,
+    dailyBudgetUsd: config.reporter.dailyBudgetUsd,
+  });
+  // Cross-desk Top 5/Top 10, ranked deterministically from the saved desk
+  // reports. No AI call; the snapshot is stored so every reader sees one ranking.
+  const masterNewsService = new MasterNewsService({
+    reporterService,
+    store: new MasterNewsStore({ dataDir }),
+    weights: parseWeights(config.masterNews.weights),
   });
   // Today's Top 10 exists only for a day someone hit Run on (all three desks done).
   const top10RunStore = new Top10RunStore({ dataDir });
@@ -293,6 +304,7 @@ function createApp() {
   const newsroomService = new NewsroomService({
     cycleStore: newsroomCycleStore,
     reporterService,
+    masterNewsService,
     // News digests go through the same sender the Daily Reporter broadcast
     // route uses, so both paths land in the same locked topics.
     telegramService,
@@ -932,7 +944,7 @@ function createApp() {
   );
   app.use(
     "/api/daily-report",
-    createReporterRouter({ reporterService, telegramService, broadcastLedgerStore, requireAdmin }),
+    createReporterRouter({ reporterService, masterNewsService, telegramService, broadcastLedgerStore, requireAdmin }),
   );
   app.use(
     "/api/newsroom",

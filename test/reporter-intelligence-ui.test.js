@@ -249,8 +249,9 @@ test("a desk report reads as ranked stories with traceable sources", () => {
   assert.match(page, /data-copy-report=/);
   assert.match(page, /document\.execCommand\('copy'\)/);
 
-  // Master News shows the headline, not the raw "#1 " the rank chip repeats.
-  assert.match(page, /function masterStoryTitle\(block\)/);
+  // Master News shows the server's parsed headline (rank already stripped),
+  // not the raw "#1 " the rank chip repeats.
+  assert.match(page, /esc\(story\.headline \|\| 'Untitled story'\)/);
 });
 
 test("the newsroom feeds live in the newsroom, not on Overview", () => {
@@ -339,6 +340,10 @@ test("existing Reporter behaviour is untouched", () => {
   }
   assert.match(page, /id="reporterLog"/);
   assert.match(page, /id="masterNewsList"/);
-  assert.match(page, /function sourceCountBySection/);
-  assert.match(page, /storyMetaBySection\[section\]\[deskRank\]/);
+  // Per-story metadata used to have an empty client-side slot
+  // (storyMetaBySection) waiting for the Reporter to classify stories. The
+  // server's Master News snapshot now fills it: assets with evidence, score,
+  // and the story's own cited sources.
+  assert.match(page, /\(story\.assets \|\| \[\]\)\.forEach/);
+  assert.match(page, /masterSourcesHtml\(story\.sources, story\.namedSources\)/);
 });

@@ -122,6 +122,12 @@ function classifyFailure(err, { phase = null } = {}) {
     return label(NON_RETRYABLE, "missing_credentials", "A required credential is not configured. Retrying cannot fix it.");
   }
 
+  // The reporter's own daily cap, not a provider fault: retrying today spends
+  // nothing because it is refused again, and tomorrow it clears by itself.
+  if (err?.code === "budget_exceeded") {
+    return label(NON_RETRYABLE, "budget_exceeded", "The configured daily generation budget was reached. Nothing was spent.");
+  }
+
   if (isProviderIdentityFailure(message)) {
     return label(
       NON_RETRYABLE,
