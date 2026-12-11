@@ -119,6 +119,7 @@ function createXFeedRouter({
   broadcastChannelStore = null,
   farmclawHandoffStore = null,
   farmclawPusher = null,
+  xFollowingService = null,
 }) {
   const router = express.Router();
 
@@ -221,6 +222,22 @@ function createXFeedRouter({
       });
     }),
   );
+
+  // Inactive-follows scan. Admin-gated because every uncached scan spends X
+  // API credits; the inactivity cut-off is applied in the browser, so moving
+  // it never triggers another scan.
+  if (requireAdmin && xFollowingService) {
+    router.get(
+      "/following",
+      requireAdmin,
+      asyncRoute(async (req, res) => {
+        const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+        const result = await xFollowingService.getFollowing(req.query.handle, { refresh });
+        res.set("Cache-Control", "no-store");
+        res.json(result);
+      }),
+    );
+  }
 
   // Mutations are admin-gated. Both are deliberately synchronous with respect
   // to X: no upstream call is made, so a rejected token or a rate-limited
