@@ -152,7 +152,18 @@
       </div>
       <dl class="yt-briefing-counts" id="ytBriefingCounts"></dl>
       <ul class="yt-briefing-categories" id="ytBriefingCategories" aria-label="New videos by category"></ul>
-      <h3>Latest developments</h3>
+      <div class="yt-briefing-header">
+        <h3>Latest developments</h3>
+        <label class="yt-filter-label">
+          Rank stories
+          <select id="ytStoryRank">
+            <option value="newest">Newest</option>
+            <option value="covered">Most Covered</option>
+            <option value="unconsumed">Unconsumed</option>
+            <option value="updated">Recently Updated</option>
+          </select>
+        </label>
+      </div>
       <div id="ytBriefingVideos"></div>
     </section>
 
@@ -208,6 +219,7 @@
 <script src="/assets/js/youtube-queue.js"></script>
 <script src="/assets/js/youtube-summary.js"></script>
 <script src="/assets/js/youtube-resume.js"></script>
+<script src="/assets/js/youtube-stories.js"></script>
 <script src="/assets/js/youtube-briefing.js"></script>
 <script src="/assets/js/youtube-v2.js"></script>
 </body>

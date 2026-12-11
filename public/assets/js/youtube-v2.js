@@ -683,6 +683,10 @@
     var briefingPeriod = document.getElementById("ytBriefingPeriod");
     var briefingRead = document.getElementById("ytBriefingRead");
     var visit = null;
+    var storyRank = document.getElementById("ytStoryRank");
+    var storyHistory = readPreference("yt:stories") || {};
+    var openStories = new Set();
+    var storyLimit = 24;
 
     function readPreference(key) {
       try { return JSON.parse(safeStorage()?.getItem(key) || "null"); } catch (error) { return null; }
@@ -717,11 +721,14 @@
       document.getElementById("ytBriefingWindow").textContent =
         (payload.selectedCategory?.name || "All Categories") + " · From " + new Date(since).toLocaleString() +
         " · Counts cover the available uploads.";
+      var stories = window.YoutubeStories.build(briefing.rows, payload.summaryPreviews, viewing, storyHistory, storyRank.value);
+      writePreference("yt:stories", storyHistory);
       var counts = document.getElementById("ytBriefingCounts");
       var metrics = [
         ["New uploads", briefing.rows.length],
         ["Unwatched", briefing.unwatched ?? "—"],
-        ["Unconsumed", briefing.unconsumed ?? "—"],
+        ["Unconsumed uploads", briefing.unconsumed ?? "—"],
+        ["Unread stories", stories.filter(function (story) { return !story.read; }).length],
         ["Live streams", payload.live?.length || 0],
         ["Cached summaries", briefing.ready],
       ];
@@ -737,33 +744,41 @@
       var root = document.getElementById("ytBriefingVideos");
       root.replaceChildren();
       if (!briefing.rows.length) setMessage(root, "No loaded uploads in this briefing window.");
-      briefing.rows.slice(0, 24).forEach(function (item) {
-        var id = item.video.id;
-        var article = briefingElement("article");
-        article.className = "yt-briefing-item";
-        var title = briefingElement("a", item.video.title);
-        title.href = watchUrl(id);
-        title.target = "_blank";
-        title.rel = "noopener";
-        var channel = briefingElement("a", item.channelLabel);
-        channel.href = "https://www.youtube.com/@" + encodeURIComponent(item.channelHandle);
-        channel.target = "_blank";
-        channel.rel = "noopener";
-        var meta = briefingElement("p", "Video metadata · ");
-        meta.append(channel, document.createTextNode(" · " + new Date(item.video.publishedAt).toLocaleString()));
-        article.append(briefingElement("h4"), meta);
-        article.firstChild.append(title);
-        var preview = payload.summaryPreviews?.[id];
-        if (preview) article.append(briefingElement("p", "Cached summary · " + preview));
-        if (summarizeItem) {
-          var action = briefingElement("button", preview ? "Read summary" : "Get summary");
-          action.type = "button";
-          action.className = "yt-refresh";
-          action.onclick = function () { summarizeItem(item); };
-          article.append(action);
-        }
-        root.append(article);
+      stories.slice(0, storyLimit).forEach(function (story) {
+        var details = briefingElement("details");
+        details.className = "yt-briefing-item";
+        var title = story.members[0].video.title;
+        var sources = story.covered + (story.covered === 1 ? " channel" : " channels");
+        var header = briefingElement("summary", title + " · " + sources + (story.read ? " · Read" : ""));
+        details.append(header);
+        details.open = story.members.length === 1 || openStories.has(story.id);
+        details.ontoggle = function () {
+          if (details.open) openStories.add(story.id);
+          else openStories.delete(story.id);
+        };
+
+        if (story.members.length > 1) renderCoverageBrief(details, story);
+        story.members.forEach(function (item) {
+          details.append(renderSource(item, story));
+        });
+        var readStory = briefingElement("button", story.read ? "Story read" : "Mark story read");
+        readStory.type = "button";
+        readStory.className = "yt-refresh";
+        readStory.disabled = story.read;
+        readStory.onclick = function () {
+          storyHistory.read[story.id] = story.latest;
+          renderBriefing();
+        };
+        details.append(readStory);
+        root.append(details);
       });
+      if (stories.length > storyLimit) {
+        var more = briefingElement("button", "Show more stories");
+        more.type = "button";
+        more.className = "yt-refresh";
+        more.onclick = function () { storyLimit += 24; renderBriefing(); };
+        root.append(more);
+      }
       var readKey = "yt:briefing-read:" + select.value + ":" + period;
       var newest = briefing.rows[0]?.video.publishedAt;
       var read = newest && Date.parse(readPreference(readKey)) >= Date.parse(newest);
@@ -773,6 +788,59 @@
         writePreference(readKey, newest);
         renderBriefing();
       };
+    }
+
+    function renderCoverageBrief(details, story) {
+      details.append(briefingElement("h4", "Coverage briefing"));
+      var channels = new Set();
+      var list = briefingElement("ul");
+      story.members.forEach(function (item) {
+        var preview = payload.summaryPreviews?.[item.video.id];
+        if (!preview || channels.has(item.channelHandle)) return;
+        channels.add(item.channelHandle);
+        list.append(briefingElement("li", item.channelLabel + " · Cached summary · " + preview));
+      });
+      if (list.childElementCount) details.append(list);
+      else details.append(briefingElement("p", "Related titles are grouped using publication dates and source metadata."));
+      details.append(briefingElement("h4", "Supporting videos"));
+    }
+
+    function renderSource(item, story) {
+      var id = item.video.id;
+      var article = briefingElement("article");
+      article.className = "yt-briefing-item";
+      var title = briefingElement("a", item.video.title);
+      title.href = watchUrl(id);
+      title.target = "_blank";
+      title.rel = "noopener";
+      var channel = briefingElement("a", item.channelLabel);
+      channel.href = "https://www.youtube.com/@" + encodeURIComponent(item.channelHandle);
+      channel.target = "_blank";
+      channel.rel = "noopener";
+      var meta = briefingElement("p", "Video metadata · ");
+      meta.append(channel, document.createTextNode(" · " + new Date(item.video.publishedAt).toLocaleString()));
+      article.append(title, meta);
+      var preview = payload.summaryPreviews?.[id];
+      if (preview) article.append(briefingElement("p", "Cached summary · " + preview));
+      if (summarizeItem) {
+        var action = briefingElement("button", preview ? "Read summary" : "Get summary");
+        action.type = "button";
+        action.className = "yt-refresh";
+        action.onclick = function () { summarizeItem(item); };
+        article.append(action);
+      }
+      if (story.members.length > 1) {
+        var separate = briefingElement("button", "Separate video");
+        separate.type = "button";
+        separate.className = "yt-refresh";
+        separate.onclick = function () {
+          storyHistory.isolated[id] = true;
+          storyHistory.membership[id] = "separate-" + id;
+          renderBriefing();
+        };
+        article.append(separate);
+      }
+      return article;
     }
 
     function renderLibrary(ctx) {
@@ -1535,7 +1603,14 @@
     });
     window.addEventListener("focus", function () { loadViewing(false); });
     loadViewing(true);
-    briefingPeriod.addEventListener("change", renderBriefing);
+    briefingPeriod.addEventListener("change", function () { storyLimit = 24; renderBriefing(); });
+    var storedRank = readPreference("yt:story-rank");
+    if (Array.from(storyRank.options).some(function (option) { return option.value === storedRank; })) storyRank.value = storedRank;
+    storyRank.addEventListener("change", function () {
+      writePreference("yt:story-rank", storyRank.value);
+      storyLimit = 24;
+      renderBriefing();
+    });
     window.addEventListener("hashchange", showView);
     showView();
     setupQueue();
