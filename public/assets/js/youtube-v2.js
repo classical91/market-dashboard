@@ -520,6 +520,8 @@
     var watchChannel = document.getElementById("ytWatchChannel");
     var watchDetail = document.getElementById("ytWatchDetail");
     var playerLink = document.getElementById("ytPlayerLink");
+    var castLink = document.getElementById("ytCastLink");
+    var castUrl = new URL(YT_ORIGIN + "/watch");
     var copyLinkButton = document.getElementById("ytCopyLink");
     var copyLinkLabel = copyLinkButton ? copyLinkButton.innerHTML : "";
     var copyLinkTimer = null;
@@ -578,6 +580,13 @@
     }) : null;
     var playToken = 0;
     var endedFor = null;
+
+    castLink.addEventListener("click", function () {
+      var seconds = resume ? resume.position() : 0;
+      if (seconds) castUrl.searchParams.set("t", seconds);
+      else castUrl.searchParams.delete("t");
+      castLink.href = castUrl.href;
+    });
 
     function renderFeed() {
       if (!payload) return;
@@ -662,6 +671,9 @@
       watchDetail.textContent = videoDetail(video);
       player.title = "YouTube video: " + video.title;
       playerLink.href = video.url || watchUrl(video.id);
+      castUrl.searchParams.set("v", video.id);
+      castUrl.searchParams.delete("t");
+      castLink.href = castUrl.href;
       resetCopyLink();
       watch.hidden = false;
       document.body.classList.add("yt-focus");
