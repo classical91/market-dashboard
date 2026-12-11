@@ -70,6 +70,10 @@
       </nav>
       <button type="button" class="yt-refresh" id="ytRefresh">Refresh feeds</button>
     </div>
+    <nav class="yt-view-switch" aria-label="YouTube Intelligence views">
+      <a href="#yt-rss" id="ytAllVideos" aria-current="page">All Videos</a>
+      <a href="#catch-me-up" id="ytCatchUpLink">Catch Me Up</a>
+    </nav>
     <nav class="yt-category-pages" id="ytCategoryPages" aria-label="Category pages" hidden></nav>
     <div class="yt-feed-status">
       <p id="ytFeedStatus" role="status" aria-live="polite">Loading YouTube sources…</p>
@@ -130,6 +134,28 @@
       </section>
     </div>
 
+    <section class="yt-section" id="catch-me-up" aria-labelledby="ytBriefingHeading" hidden>
+      <div class="yt-briefing-header">
+        <div>
+          <h2 id="ytBriefingHeading">Catch Me Up</h2>
+          <p id="ytBriefingWindow"></p>
+        </div>
+        <label class="yt-filter-label">
+          Briefing
+          <select id="ytBriefingPeriod">
+            <option value="visit">Since last visit</option>
+            <option value="day">Daily</option>
+            <option value="week">Weekly</option>
+          </select>
+        </label>
+        <button class="yt-refresh" type="button" id="ytBriefingRead">Mark briefing read</button>
+      </div>
+      <dl class="yt-briefing-counts" id="ytBriefingCounts"></dl>
+      <ul class="yt-briefing-categories" id="ytBriefingCategories" aria-label="New videos by category"></ul>
+      <h3>Latest developments</h3>
+      <div id="ytBriefingVideos"></div>
+    </section>
+
     <details class="yt-section" id="ytFeedHealth" hidden>
       <summary>Feed Health</summary>
       <dl id="ytFeedHealthMetrics"></dl>
@@ -182,6 +208,7 @@
 <script src="/assets/js/youtube-queue.js"></script>
 <script src="/assets/js/youtube-summary.js"></script>
 <script src="/assets/js/youtube-resume.js"></script>
+<script src="/assets/js/youtube-briefing.js"></script>
 <script src="/assets/js/youtube-v2.js"></script>
 </body>
 </html>

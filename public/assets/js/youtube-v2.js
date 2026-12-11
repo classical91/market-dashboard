@@ -673,9 +673,106 @@
     function renderFeed() {
       var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, viewing: viewing, viewingFilter: viewingFilter.value, onViewingAction: function (item, action) { updateViewing(item, action).catch(function () {}); }, summaryPreviews: payload?.summaryPreviews, days: publishedWithin.value, sort: uploadSort.value };
       renderLibrary(ctx);
+      renderBriefing();
       if (!payload) return;
       var count = render(roots, payload, ctx, search.value);
       status.textContent = (search.value.trim() ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote + " Uploads are limited to the recent videos available from each source.";
+    }
+
+    var briefingPanel = document.getElementById("catch-me-up");
+    var briefingPeriod = document.getElementById("ytBriefingPeriod");
+    var briefingRead = document.getElementById("ytBriefingRead");
+    var visit = null;
+
+    function readPreference(key) {
+      try { return JSON.parse(safeStorage()?.getItem(key) || "null"); } catch (error) { return null; }
+    }
+
+    function writePreference(key, value) {
+      try { safeStorage()?.setItem(key, JSON.stringify(value)); } catch (error) { /* best effort */ }
+    }
+
+    function showView() {
+      var catchUp = window.location.hash === "#catch-me-up";
+      briefingPanel.hidden = !catchUp;
+      document.getElementById("yt-rss").hidden = catchUp;
+      document.body.classList.toggle("yt-catch-up", catchUp);
+      document.getElementById("ytCatchUpLink").toggleAttribute("aria-current", catchUp);
+      document.getElementById("ytAllVideos").toggleAttribute("aria-current", !catchUp);
+      renderBriefing();
+    }
+
+    function briefingElement(tag, label) {
+      var node = document.createElement(tag);
+      if (label != null) node.textContent = label;
+      return node;
+    }
+
+    function renderBriefing() {
+      if (briefingPanel.hidden || !payload || !visit) return;
+      var now = Date.now();
+      var period = briefingPeriod.value;
+      var since = period === "visit" ? visit.since : now - window.YoutubeBriefing.DAY * (period === "day" ? 1 : 7);
+      var briefing = window.YoutubeBriefing.build(normalizeUploads(payload), viewing, payload.summaryPreviews, since, now);
+      document.getElementById("ytBriefingWindow").textContent =
+        (payload.selectedCategory?.name || "All Categories") + " · From " + new Date(since).toLocaleString() +
+        " · Counts cover the available uploads.";
+      var counts = document.getElementById("ytBriefingCounts");
+      var metrics = [
+        ["New uploads", briefing.rows.length],
+        ["Unwatched", briefing.unwatched ?? "—"],
+        ["Unconsumed", briefing.unconsumed ?? "—"],
+        ["Live streams", payload.live?.length || 0],
+        ["Cached summaries", briefing.ready],
+      ];
+      counts.replaceChildren();
+      metrics.forEach(function (row) {
+        var metric = briefingElement("div");
+        metric.append(briefingElement("dt", row[0]), briefingElement("dd", row[1]));
+        counts.appendChild(metric);
+      });
+      document.getElementById("ytBriefingCategories").replaceChildren(...briefing.categories.map(function (row) {
+        return briefingElement("li", row[0] + " · " + row[1]);
+      }));
+      var root = document.getElementById("ytBriefingVideos");
+      root.replaceChildren();
+      if (!briefing.rows.length) setMessage(root, "No loaded uploads in this briefing window.");
+      briefing.rows.slice(0, 24).forEach(function (item) {
+        var id = item.video.id;
+        var article = briefingElement("article");
+        article.className = "yt-briefing-item";
+        var title = briefingElement("a", item.video.title);
+        title.href = watchUrl(id);
+        title.target = "_blank";
+        title.rel = "noopener";
+        var channel = briefingElement("a", item.channelLabel);
+        channel.href = "https://www.youtube.com/@" + encodeURIComponent(item.channelHandle);
+        channel.target = "_blank";
+        channel.rel = "noopener";
+        var meta = briefingElement("p", "Video metadata · ");
+        meta.append(channel, document.createTextNode(" · " + new Date(item.video.publishedAt).toLocaleString()));
+        article.append(briefingElement("h4"), meta);
+        article.firstChild.append(title);
+        var preview = payload.summaryPreviews?.[id];
+        if (preview) article.append(briefingElement("p", "Cached summary · " + preview));
+        if (summarizeItem) {
+          var action = briefingElement("button", preview ? "Read summary" : "Get summary");
+          action.type = "button";
+          action.className = "yt-refresh";
+          action.onclick = function () { summarizeItem(item); };
+          article.append(action);
+        }
+        root.append(article);
+      });
+      var readKey = "yt:briefing-read:" + select.value + ":" + period;
+      var newest = briefing.rows[0]?.video.publishedAt;
+      var read = newest && Date.parse(readPreference(readKey)) >= Date.parse(newest);
+      briefingRead.disabled = !newest || Boolean(read);
+      briefingRead.textContent = read ? "Briefing read" : "Mark briefing read";
+      briefingRead.onclick = function () {
+        writePreference(readKey, newest);
+        renderBriefing();
+      };
     }
 
     function renderLibrary(ctx) {
@@ -1282,6 +1379,15 @@
           return;
         }
         payload = data;
+        if (data.channels.some(function (channel) { return !channel.error && !channel.stale; })) {
+          var visitKey = "yt:visit:" + categoryId;
+          visit = window.YoutubeBriefing.recordVisit(readPreference(visitKey), Date.now());
+          writePreference(visitKey, visit);
+        } else {
+          visit = readPreference("yt:visit:" + categoryId) || window.YoutubeBriefing.recordVisit(null, Date.now());
+        }
+        document.getElementById("yt-live").classList.toggle("yt-briefing-empty", !data.live?.length);
+        document.getElementById("yt-upcoming").classList.toggle("yt-briefing-empty", !data.upcoming?.length);
         feedNote = describeFeed(data);
         renderFeed();
       } catch (error) {
@@ -1429,6 +1535,9 @@
     });
     window.addEventListener("focus", function () { loadViewing(false); });
     loadViewing(true);
+    briefingPeriod.addEventListener("change", renderBriefing);
+    window.addEventListener("hashchange", showView);
+    showView();
     setupQueue();
     loadFeeds();
 

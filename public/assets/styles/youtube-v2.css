@@ -1036,3 +1036,20 @@ body.yts-open { overflow: hidden; }
   font-size: 0.85rem;
 }
 #ytFeedHealthMetrics dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+.yt-view-switch, .yt-briefing-header, .yt-briefing-counts, .yt-briefing-categories {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+}
+.yt-view-switch { margin-bottom: 0.75rem; }
+.yt-view-switch a[aria-current] { font-weight: 700; text-decoration: underline; }
+.yt-briefing-header p, .yt-briefing-item p { color: var(--yt-muted); margin: 0.35rem 0; }
+.yt-briefing-counts div { min-width: 6.5rem; }
+.yt-briefing-counts dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.yt-briefing-categories { list-style: none; padding: 0; }
+.yt-briefing-item { padding: 0.65rem 0; border-top: 1px solid var(--yt-border); }
+.yt-briefing-item h4 { margin: 0; }
+.yt-catch-up .yt-briefing-empty { display: none; }
+.yt-catch-up .yt-streams .yt-channel-videos { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }

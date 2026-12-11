@@ -143,6 +143,32 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.equal(await card.count(), 1);
   });
 
+  await t.test("Catch Me Up keeps its visit window on refresh and uses cached summaries", async (t) => {
+    const now = Date.parse("2026-11-15T10:00:00Z");
+    const page = await open(t, (url) => {
+      if (url.pathname === "/api/youtube/channels") {
+        return { body: { ...feed, summaryPreviews: { clip1234567: "Cached briefing text" }, upcoming: [] } };
+      }
+    });
+    await ready(page);
+    await page.clock.setFixedTime(now);
+    await page.evaluate((at) => {
+      localStorage.setItem("yt:visit:all", JSON.stringify({ since: at - 86400000, last: at - 60000 }));
+    }, now);
+    await page.getByRole("button", { name: "Refresh feeds" }).click();
+    await ready(page);
+    await page.getByRole("link", { name: "Catch Me Up" }).click();
+    await page.getByText("Cached summary · Cached briefing text", { exact: true }).waitFor();
+    const windowLabel = await page.locator("#ytBriefingWindow").textContent();
+    assert.match(await page.locator("#ytBriefingVideos").textContent(), /Cached summary · Cached briefing text/);
+    assert.equal(await page.locator("#yt-upcoming").isVisible(), false);
+    await page.getByRole("button", { name: "Mark briefing read" }).click();
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.locator("#ytBriefingWindow").textContent(), windowLabel);
+    assert.equal(await page.getByRole("button", { name: "Briefing read" }).isDisabled(), true);
+  });
+
   await t.test("queue: add, reorder, persist, play and auto-advance", async (t) => {
     const page = await open(t);
     // A stand-in embed that speaks just enough of the iframe API protocol.
