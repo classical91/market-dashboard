@@ -129,7 +129,8 @@
     card.rel = "noopener";
     if (video.id) card.dataset.videoId = video.id;
     if (video.id === ctx.activeId) card.setAttribute("aria-current", "true");
-    var watched = Boolean(video.id && ctx.watched && ctx.watched.has(video.id));
+    var state = ctx.viewing?.get(video.id);
+    var watched = state?.viewingStatus === "completed";
     if (watched) wrap.classList.add("is-watched");
 
     var thumb = document.createElement("div");
@@ -158,7 +159,8 @@
       thumb.appendChild(badge);
     }
 
-    if (watched) thumb.appendChild(watchedBadge());
+    if (watched) thumb.appendChild(watchedBadge("Watched"));
+    else if (state?.completionPercent) thumb.appendChild(watchedBadge(state.completionPercent + "% viewed"));
 
     var body = document.createElement("div");
     body.className = "yt-feed-body";
@@ -202,14 +204,8 @@
     card.appendChild(thumb);
     card.appendChild(body);
 
-    // Opening the video on youtube.com in a new tab (modifier or middle click)
-    // counts as watching it too.
-    card.addEventListener("auxclick", function (e) {
-      if (e.button === 1 && video.id && ctx.onWatched) ctx.onWatched(video.id);
-    });
     card.addEventListener("click", function (e) {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || !video.id) {
-        if (e.button === 0 && video.id && ctx.onWatched) ctx.onWatched(video.id);
         return;
       }
       e.preventDefault();
@@ -246,44 +242,43 @@
       wrap.appendChild(summary);
     }
 
+    if (ctx.viewing && canSummarize(video)) {
+      var actions = document.createElement("div");
+      actions.className = "yt-viewing-actions";
+      function addAction(action, label) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.addEventListener("click", function () { ctx.onViewingAction(item, action); });
+        actions.appendChild(button);
+      }
+      addAction(state?.saved ? "unsave" : "save", state?.saved ? "Remove saved" : "Save for later");
+      addAction(watched ? "unwatched" : "watched", watched ? "Mark unwatched" : "Mark watched");
+      if (state?.lastViewedAt) {
+        var viewed = document.createElement("time");
+        viewed.dateTime = state.lastViewedAt;
+        viewed.textContent = "Viewed " + new Date(state.lastViewedAt).toLocaleDateString();
+        actions.appendChild(viewed);
+      } else if (state?.legacyOpened) {
+        var opened = document.createElement("span");
+        opened.textContent = "Previously opened";
+        actions.appendChild(opened);
+      }
+      if (state?.summaryRead) {
+        var read = document.createElement("span");
+        read.textContent = "Summary read";
+        actions.appendChild(read);
+      }
+      wrap.appendChild(actions);
+    }
     return wrap;
   }
 
-  function watchedBadge() {
+  function watchedBadge(text) {
     var node = document.createElement("span");
     node.className = "yt-watched-badge";
-    node.textContent = "Watched";
+    node.textContent = text;
     return node;
-  }
-
-  // Videos this browser has played, newest last. Kept in localStorage per
-  // viewer; capped so the list cannot grow without bound.
-  var WATCHED_KEY = "yt:watched";
-  var WATCHED_LIMIT = 1000;
-
-  function createWatchedStore(storage) {
-    var ids = [];
-    function load() {
-      try {
-        var parsed = JSON.parse(storage?.getItem(WATCHED_KEY) || "[]");
-        ids = Array.isArray(parsed) ? parsed.filter(function (id) { return typeof id === "string" && id; }) : [];
-      } catch (e) {
-        ids = [];
-      }
-    }
-    load();
-    return {
-      key: WATCHED_KEY,
-      has: function (id) { return ids.indexOf(id) !== -1; },
-      add: function (id) {
-        if (!id) return false;
-        var fresh = ids.indexOf(id) === -1;
-        ids = ids.filter(function (other) { return other !== id; }).concat(id).slice(-WATCHED_LIMIT);
-        try { storage?.setItem(WATCHED_KEY, JSON.stringify(ids)); } catch (e) { /* best effort */ }
-        return fresh;
-      },
-      reload: load,
-    };
   }
 
   function setMessage(root, message) {
@@ -419,6 +414,13 @@
     });
 
     uploads = filterUploads(uploads, ctx.days, ctx.sort, Date.now());
+    if (ctx.viewing && ctx.viewingFilter !== "all") {
+      uploads = uploads.filter(function (item) {
+        var state = ctx.viewing.get(item.video.id);
+        return ctx.viewingFilter === "saved" ? state?.saved
+          : (state?.viewingStatus || "unwatched") === ctx.viewingFilter;
+      });
+    }
     var searchTerms = query.toLowerCase().split(/\s+/).map(function (term) {
       return term.replace(/^@+/, "");
     }).filter(Boolean);
@@ -546,8 +548,9 @@
     var copyLinkTimer = null;
     var search = document.getElementById("ytSearch");
     var publishedWithin = document.getElementById("ytPublishedWithin");
+    var viewingFilter = document.getElementById("ytViewingStatus");
     var uploadSort = document.getElementById("ytUploadSort");
-    [publishedWithin, uploadSort].forEach(function (control) {
+    [publishedWithin, uploadSort, viewingFilter].forEach(function (control) {
       var key = "yt:filter:" + control.id;
       try {
         var stored = safeStorage()?.getItem(key);
@@ -591,7 +594,62 @@
     var queue = window.YoutubeQueue && queueSection
       ? window.YoutubeQueue.createQueue({ storage: safeStorage() })
       : null;
-    var watchedStore = createWatchedStore(safeStorage());
+    var viewing = null;
+    var viewingRequest = 0;
+    var videoMetadata = new Map();
+
+    function viewingHeaders() {
+      var key = window.AdminKey?.get?.();
+      return key ? { "x-admin-key": key } : {};
+    }
+
+    async function viewRequest(path, method, body) {
+      var result = await fetch("/api/youtube/playback" + path, {
+        method: method,
+        headers: Object.assign({ Accept: "application/json", "Content-Type": "application/json" }, viewingHeaders()),
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!result.ok) throw new Error("Could not sync viewing state.");
+      return result.json();
+    }
+
+    function rememberItem(item) {
+      var video = item.video;
+      var metadata = { title: video.title, channelLabel: item.channelLabel, channelCategory: item.channelCategory,
+        channelHandle: item.channelHandle, publishedAt: video.publishedAt };
+      videoMetadata.set(video.id, metadata);
+      return metadata;
+    }
+
+    async function loadViewing(importLegacy) {
+      var token = ++viewingRequest;
+      try {
+        if (importLegacy) {
+          var legacy = JSON.parse(safeStorage()?.getItem("yt:watched") || "[]");
+          if (Array.isArray(legacy) && !safeStorage()?.getItem("yt:legacy-viewing-import")) {
+            var ids = legacy.filter(function (id) { return typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id); }).slice(-1000);
+            if (ids.length) await viewRequest("/import", "POST", { ids: ids });
+            safeStorage()?.setItem("yt:legacy-viewing-import", "1");
+          }
+        }
+        var data = await viewRequest("", "GET");
+        if (token !== viewingRequest || !Array.isArray(data.videos)) return;
+        viewing = new Map(data.videos.map(function (entry) { return [entry.videoId, entry]; }));
+        document.getElementById("ytViewingFilter").hidden = false;
+        if (!playingId) renderFeed();
+      } catch (error) { /* playback can still resume from this device */ }
+    }
+
+    async function updateViewing(item, action) {
+      try {
+        await viewRequest("/" + encodeURIComponent(item.video.id), "PATCH", { action: action, video: rememberItem(item) });
+        await loadViewing(false);
+      } catch (error) {
+        announce(error.message);
+        status.textContent = error.message;
+        throw error;
+      }
+    }
     var payload;
     var request;
     var playingId = null;
@@ -605,19 +663,49 @@
     // newer play or a timestamp seek has overtaken.
     var resume = window.YoutubeResume ? window.YoutubeResume.create({
       url: function (id) { return "/api/youtube/playback/" + encodeURIComponent(id); },
-      headers: function () {
-        var key = window.AdminKey && window.AdminKey.get ? window.AdminKey.get() : "";
-        return key ? { "x-admin-key": key } : {};
-      },
+      headers: viewingHeaders,
+      metadata: function (id) { return { sampledAt: new Date().toISOString(), video: videoMetadata.get(id) }; },
+      onSaved: function () { loadViewing(false); },
     }) : null;
     var playToken = 0;
     var endedFor = null;
 
     function renderFeed() {
+      var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, viewing: viewing, viewingFilter: viewingFilter.value, onViewingAction: function (item, action) { updateViewing(item, action).catch(function () {}); }, summaryPreviews: payload?.summaryPreviews, days: publishedWithin.value, sort: uploadSort.value };
+      renderLibrary(ctx);
       if (!payload) return;
-      var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, watched: watchedStore, onWatched: markWatched, summaryPreviews: payload.summaryPreviews, days: publishedWithin.value, sort: uploadSort.value };
       var count = render(roots, payload, ctx, search.value);
       status.textContent = (search.value.trim() ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote + " Uploads are limited to the recent videos available from each source.";
+    }
+
+    function renderLibrary(ctx) {
+      if (!viewing) return;
+      var available = new Map(normalizeUploads(payload || {}).map(function (item) { return [item.video.id, item]; }));
+      var entries = Array.from(viewing.values()).sort(function (a, b) {
+        return (b.lastViewedAt || b.updatedAt || "").localeCompare(a.lastViewedAt || a.updatedAt || "");
+      });
+      var sets = [
+        ["ytContinueWatching", function (item) { return item.viewingStatus === "in_progress" && item.positionSeconds > 0; }],
+        ["ytSavedVideos", function (item) { return item.saved; }],
+        ["ytWatchHistory", function (item) { return item.lastViewedAt || item.legacyOpened; }],
+      ];
+      sets.forEach(function (section) {
+        var root = document.getElementById(section[0]);
+        var details = root.parentElement;
+        details.querySelector("summary").onclick = function () {
+          if (!details.open) fill();
+        };
+        if (details.open) fill();
+        function fill() {
+          var list = entries.filter(section[1]).map(function (entry) {
+            return available.get(entry.videoId) || toItem({
+              ...entry, id: entry.videoId, title: entry.title || "YouTube video", state: "video",
+            });
+          });
+          renderGrid(root, list, "No videos yet.", ctx, []);
+        }
+      });
+      document.getElementById("ytLibrary").hidden = false;
     }
 
     function setFeedMessage(message) {
@@ -662,6 +750,31 @@
       return res.json();
     }
 
+    function renderFeedHealth(meta) {
+      var health = meta?.feedHealth;
+      var panel = document.getElementById("ytFeedHealth");
+      panel.hidden = !health;
+      if (!health) return;
+      var rows = [
+        ["Tracked sources", meta.trackedSources],
+        ["Sources in this view", health.requested],
+        ["Available", health.available],
+        ["Showing cached uploads", health.cached],
+        ["Unavailable", health.failed],
+        ["Estimated API units today (Pacific time)", health.quota.used.toLocaleString() + " / " + health.quota.budget.toLocaleString()],
+        ["Live status", meta.quotaCoolingDown ? "API cooling down" : meta.liveDetection],
+      ];
+      var metrics = document.getElementById("ytFeedHealthMetrics");
+      metrics.replaceChildren();
+      rows.forEach(function (row) {
+        var label = document.createElement("dt");
+        var value = document.createElement("dd");
+        label.textContent = row[0];
+        value.textContent = row[1];
+        metrics.append(label, value);
+      });
+    }
+
     function describeFeed(data) {
       var checked = new Date(data.meta?.generatedAt);
       var note = isNaN(checked.getTime()) ? "Feed loaded." : "Feed checked at " + checked.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".";
@@ -690,7 +803,7 @@
         node.removeAttribute("aria-current");
       });
       cardsFor(video.id).forEach(function (node) { node.setAttribute("aria-current", "true"); });
-      markWatched(video.id);
+      rememberItem(item);
       watchTitle.textContent = video.title;
       watchChannel.textContent = item.channelLabel;
       watchDetail.textContent = videoDetail(video);
@@ -738,18 +851,6 @@
       play(item);
     }
 
-    // Mark the cards in place rather than re-rendering, which would reset
-    // scroll and focus in the grid.
-    function markWatched(id) {
-      if (!watchedStore.add(id)) return;
-      cardsFor(id).forEach(function (card) {
-        var wrap = card.parentElement;
-        if (!wrap || wrap.classList.contains("is-watched")) return;
-        wrap.classList.add("is-watched");
-        card.querySelector(".yt-feed-thumb")?.appendChild(watchedBadge());
-      });
-    }
-
     function closeWatch(restoreFocus) {
       if (!playingId) return;
       var card = selectedCard();
@@ -765,6 +866,7 @@
       syncMenu();
       renderQueue();
       if (restoreFocus) (card || search).focus();
+      loadViewing(false);
     }
 
     /* ---- Movie mode menu ----
@@ -1167,6 +1269,7 @@
       try {
         var data = await fetchJson("/api/youtube/channels?categoryId=" + encodeURIComponent(categoryId), signal);
         if (signal.aborted) return;
+        renderFeedHealth(data?.meta);
         if (!data || !data.channels || !data.channels.length) {
           var name = data?.selectedCategory?.name;
           var message = categoryId === "all"
@@ -1287,6 +1390,7 @@
           video: item.video,
           channelLabel: item.channelLabel,
           category: item.channelCategory,
+          onRead: viewing ? function () { return updateViewing(item, "summary-read"); } : null,
           onGenerated: function (entry) {
             if (!payload) return;
             var previews = payload.summaryPreviews || (payload.summaryPreviews = {});
@@ -1323,12 +1427,8 @@
       if (document.querySelector('.manage-overlay, [role="dialog"][aria-modal="true"]')) return;
       closeWatch(true);
     });
-    // Another tab watched something.
-    window.addEventListener("storage", function (event) {
-      if (event.key !== watchedStore.key && event.key !== null) return;
-      watchedStore.reload();
-      renderFeed();
-    });
+    window.addEventListener("focus", function () { loadViewing(false); });
+    loadViewing(true);
     setupQueue();
     loadFeeds();
 

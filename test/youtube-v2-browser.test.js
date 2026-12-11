@@ -106,23 +106,41 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.deepEqual(await titles.allTextContents(), ["Market at cutoff", "Market latest"]);
   });
 
-  await t.test("played videos are marked watched and stay marked after a reload", async (t) => {
-    const page = await open(t);
+  await t.test("opening a video leaves completion unchanged and saved state survives reload", async (t) => {
+    const state = {};
+    const page = await open(t, (url, request) => {
+      if (url.pathname === "/api/youtube/playback") return { body: { videos: Object.values(state) } };
+      if (request.method() === "PATCH" && url.pathname.startsWith("/api/youtube/playback/")) {
+        const id = url.pathname.split("/").pop();
+        const { action, video } = request.postDataJSON();
+        const row = state[id] ||= { ...video, videoId: id, viewingStatus: "unwatched" };
+        if (action === "save") row.saved = true;
+        if (action === "watched") row.viewingStatus = "completed";
+        if (action === "unwatched") row.viewingStatus = "unwatched";
+        return { body: row };
+      }
+    });
     await ready(page);
-    await page.evaluate(() => localStorage.removeItem("yt:watched"));
-    const card = page.locator('.yt-feed-card[data-video-id="clip1234567"]');
-    assert.equal(await page.locator(".yt-card.is-watched").count(), 0);
+    const uploads = page.locator("#ytChannelFeeds");
+    const card = uploads.locator('.yt-feed-card[data-video-id="clip1234567"]');
     await card.click();
     await page.getByRole("button", { name: "Close player" }).click();
-    const marked = page.locator(".yt-card.is-watched");
-    assert.equal(await marked.count(), 1);
-    assert.equal(await marked.locator(".yt-watched-badge").textContent(), "Watched");
-    assert.equal(await marked.locator(".yt-watched-badge").count(), 1, "replaying does not duplicate the label");
+    assert.equal(await uploads.locator(".is-watched").count(), 0);
+    await uploads.getByRole("button", { name: "Save for later" }).click();
+    await uploads.getByRole("button", { name: "Remove saved" }).waitFor();
+    await uploads.getByRole("button", { name: "Mark watched" }).click();
+    await uploads.getByRole("button", { name: "Mark unwatched" }).waitFor();
     await page.reload();
     await ready(page);
-    assert.equal(await page.locator('.yt-card.is-watched .yt-feed-card[data-video-id="clip1234567"]').count(), 1);
-    assert.equal(await page.locator(".yt-card.is-watched").count(), 1);
-    await page.evaluate(() => localStorage.removeItem("yt:watched"));
+    await uploads.getByRole("button", { name: "Remove saved" }).waitFor();
+    assert.equal(await uploads.locator(".is-watched").count(), 1);
+    await uploads.getByRole("button", { name: "Mark unwatched" }).click();
+    await uploads.getByRole("button", { name: "Mark watched" }).waitFor();
+    assert.equal(await uploads.getByRole("button", { name: "Remove saved" }).count(), 1);
+    await page.locator("#ytViewingStatus").selectOption("completed");
+    assert.equal(await card.count(), 0);
+    await page.locator("#ytViewingStatus").selectOption("saved");
+    assert.equal(await card.count(), 1);
   });
 
   await t.test("queue: add, reorder, persist, play and auto-advance", async (t) => {

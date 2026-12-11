@@ -1006,3 +1006,33 @@ body.yts-open { overflow: hidden; }
   color: var(--yt-muted);
   font-size: 0.8rem;
 }
+
+.yt-filter-label[hidden] { display: none; }
+.yt-viewing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem;
+  font-size: 0.78rem;
+}
+.yt-viewing-actions button {
+  color: var(--yt-text);
+  background: var(--yt-hover);
+  border: 1px solid var(--yt-border);
+  border-radius: 4px;
+  padding: 0.3rem 0.45rem;
+  cursor: pointer;
+}
+#ytLibrary details { margin-block: 0.55rem; }
+#ytLibrary summary { cursor: pointer; width: fit-content; }
+
+#ytFeedHealth summary { cursor: pointer; }
+#ytFeedHealthMetrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem 1rem;
+  max-width: 32rem;
+  font-size: 0.85rem;
+}
+#ytFeedHealthMetrics dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
