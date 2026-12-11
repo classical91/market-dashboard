@@ -76,6 +76,7 @@ class NewsroomService {
   constructor({
     cycleStore,
     reporterService,
+    masterNewsService = null,
     telegramService,
     broadcastLedgerStore,
     sections,
@@ -86,6 +87,7 @@ class NewsroomService {
   } = {}) {
     this._cycles = cycleStore;
     this._reporter = reporterService;
+    this._masterNews = masterNewsService;
     this._telegram = telegramService;
     this._ledger = broadcastLedgerStore;
     this._sections = Array.isArray(sections) && sections.length ? [...sections] : [...DEFAULT_SECTIONS];
@@ -224,6 +226,20 @@ class NewsroomService {
    */
   async runCycle({ scheduledAt, trigger = "cron", ttlMs, cycleKey, deliver = true } = {}) {
     const key = cycleKey || scheduledCycleKey(scheduledAt);
+
+    // A manual Run Now never runs alongside another cycle. Each click carries
+    // its own key, so the slot key cannot join two of them the way it joins
+    // two cron firings; without this, two open tabs would fan the same desks
+    // out twice. Scheduled runs are deliberately not gated here — a cron
+    // slot must still get its own record — and their generation reuses
+    // today's desks through the reporter's cooldown either way.
+    if (trigger === "manual") {
+      const running = this._cycles
+        .list({ limit: 20 })
+        .find((other) => other.cycleKey !== key && ACTIVE_STATUSES.has(other.status) && !this._isStale(other));
+      if (running) return { cycle: running, created: false, reused: true, skipped: "another-cycle-running" };
+    }
+
     const { cycle, created } = this._cycles.startCycle({
       cycleKey: key,
       scheduledAt,
@@ -244,9 +260,7 @@ class NewsroomService {
       // block: a cycle abandoned mid-run by a restart stops looking in-flight
       // once nothing has touched it for RESUME_STALE_MS, and the next
       // invocation resumes it.
-      const touchedAt = new Date(cycle.updatedAt || cycle.startedAt).getTime();
-      const stale = Number.isFinite(touchedAt) && Date.now() - touchedAt > RESUME_STALE_MS;
-      if (!stale) return { cycle, created: false, reused: true, skipped: "already-running" };
+      if (!this._isStale(cycle)) return { cycle, created: false, reused: true, skipped: "already-running" };
     }
 
     const preflight = await this.preflight();
@@ -283,6 +297,11 @@ class NewsroomService {
 
     const delivery = await this._deliver(cycle.id, { incomplete: generation.incomplete });
     return { cycle: this._cycles.getCycle(cycle.id), created, preflight, generation, delivery };
+  }
+
+  _isStale(cycle) {
+    const touchedAt = new Date(cycle.updatedAt || cycle.startedAt).getTime();
+    return Number.isFinite(touchedAt) && Date.now() - touchedAt > RESUME_STALE_MS;
   }
 
   /**
@@ -451,6 +470,9 @@ class NewsroomService {
         if (report && report.rateLimited) {
           throw Object.assign(new Error(report.error || "Reporter is rate-limited"), { status: 429 });
         }
+        if (report && report.budgetExceeded) {
+          throw Object.assign(new Error(report.error || "Reporter daily budget reached"), { code: "budget_exceeded" });
+        }
         const content = report ? report[section] : "";
         if (!content) {
           throw Object.assign(new Error(`Reporter returned no content for section "${section}"`), { code: "empty_generation" });
@@ -500,6 +522,10 @@ class NewsroomService {
         this._logger.error?.(`[Newsroom] ${cycle.id} generation failed for ${section}: ${classification.message}`);
       }
     }
+
+    // Rank whatever desks now exist, partial or not. Free and idempotent;
+    // a failure here is logged and never fails the cycle.
+    if (this._masterNews && generatedCount) this._masterNews.rebuild();
 
     if (failures.length) {
       this._cycles.setStatus(cycle.id, "generation_failed");
@@ -697,6 +723,22 @@ class NewsroomService {
    * prompt body and no message text — only identifiers, counts, statuses and
    * the provider's own error message.
    */
+  _masterNewsSummary() {
+    if (!this._masterNews) return null;
+    try {
+      const snapshot = this._masterNews.current();
+      return {
+        snapshotId: snapshot.id,
+        rankingVersion: snapshot.rankingVersion,
+        asOf: snapshot.asOf,
+        generatedAt: snapshot.generatedAt || null,
+        counts: snapshot.counts,
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  }
+
   health({ windowLimit = 50, now = new Date() } = {}) {
     const cycles = this._cycles ? this._cycles.list({ limit: windowLimit }) : [];
     const lastAttempted = cycles[0] || null;
@@ -776,6 +818,9 @@ class NewsroomService {
         : { status: WARN, verified: false, detail: UNCONFIGURED_DETAIL, code: null },
       allowPartialDelivery: this._allowPartialDelivery,
       lastPreflight: lastAttempted ? lastAttempted.preflight : null,
+      // Counts only — no report text and no prompt, like the rest of /health.
+      usage: this._reporter && typeof this._reporter.usageSummary === "function" ? this._reporter.usageSummary() : null,
+      masterNews: this._masterNewsSummary(),
     };
   }
 }

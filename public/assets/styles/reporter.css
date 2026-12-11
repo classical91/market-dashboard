@@ -138,12 +138,29 @@
 }
 .master-tag--desk { background: var(--amber-bg); border-color: rgba(245,197,66,0.25); color: var(--amber); }
 .master-tag--asset { background: var(--teal-bg); border-color: rgba(0,227,150,0.22); color: var(--teal); }
+.master-tag--asset.master-tag--view { background: transparent; border-style: dashed; opacity: 0.8; }
 .master-tag--theme { color: var(--soft); }
 .master-tag--impact.high { background: var(--red-bg); border-color: rgba(255,77,109,0.3); color: var(--red); }
 .master-tag--impact.medium { background: var(--amber-bg); border-color: rgba(245,197,66,0.25); color: var(--amber); }
 .master-tag--impact.low { color: var(--dim); }
 .master-story-facts { color: var(--dim); font-size: 10px; }
 .master-empty { color: var(--muted); font-size: 12px; padding: 14px 8px 4px; }
+.master-empty--error { color: var(--red); }
+/* A story is an article, not a button: it now carries source links, which
+   cannot sit inside a button. The headline is the button that opens the desk. */
+article.master-story { cursor: default; }
+button.master-story-title {
+  appearance: none; background: none; border: 0; padding: 0; cursor: pointer;
+  text-align: left; font: inherit; color: var(--soft); font-size: 12px; font-weight: 650; line-height: 1.4;
+}
+button.master-story-title:hover { color: var(--text); text-decoration: underline; }
+button.master-story-title:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 3px; }
+.master-story-why { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.master-story-sources { display: flex; flex-wrap: wrap; gap: 8px; font-size: 10px; }
+.master-story-sources a { color: var(--blue); text-decoration: none; }
+.master-story-sources a:hover, .master-story-sources a:focus-visible { text-decoration: underline; }
+.master-story-sources--none { color: var(--dim); font-style: italic; }
+.master-snapshot-meta { color: var(--dim); font-size: 10px; padding: 8px 8px 0; }
 
 /* ── Reporter ShareClaw panel ────────────────────────────*/
 .shareclaw-panel { padding: 18px; align-self: start; }
@@ -151,6 +168,8 @@
 .shareclaw-state { color: var(--muted); display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; }
 .shareclaw-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .shareclaw-state.online { color: var(--green); }
+.shareclaw-state.unverified { color: var(--amber); }
+.shareclaw-state.unverified .shareclaw-dot { background: var(--amber); }
 .shareclaw-state.online .shareclaw-dot { background: var(--green); box-shadow: 0 0 0 4px rgba(0,227,150,0.1); animation: status-pulse 2.4s ease-out infinite; }
 .shareclaw-times { display: grid; gap: 8px; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
 .shareclaw-time { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 11px; }

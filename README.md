@@ -278,11 +278,11 @@ tab, open the section if it is collapsed, and scroll to the panel.
   supports single-desk paths, but `/emerging-markets.html`,
   `/economics-top-10.html` and `/markets-top-10.html` now redirect to the
   [phone briefings](#phone-briefings) that replaced them.
-- **Master News is ready for classification it does not have yet.** Cards show
-  rank, headline, desk, that desk's last run and its cited source count.
-  Impact, affected assets and themes render from an optional
-  `storyMetaBySection[section][deskRank]` block on the saved report. Nothing is
-  inferred in the browser: a field the report does not carry does not render.
+- **Master News is ranked on the server.** Cards show rank, headline, desk,
+  score, the other desks that covered the event, affected assets (with the
+  text that names them; desk-view assets are drawn dashed), why it matters,
+  collection time and the story's own sources. Nothing is ranked in the
+  browser; see [Master News](#master-news).
 
 Page styles live in `public/assets/styles/reporter.css`; shared Market Command
 primitives stay in `command.css`.
@@ -345,6 +345,10 @@ cycle -> generated sections -> broadcast receipts -> destinations -> Telegram me
 
 Storage is the same locked/atomic JSON the reporter log and ledger use — `<DATA_DIR>/newsroom-cycles.json`. No database was introduced: the reporter has no database layer to extend and the existing primitives were built for this exact fan-out-then-write pattern. Nothing here starts a timer; the schedule lives in the external cron, which calls `POST /api/newsroom/cycles/run` with the slot's `scheduledAt`.
 
+### Master News
+
+The Reporter Room's Top 5 / Top 10 is a cross-desk ranking built on the server from the four saved desk reports: candidates are parsed out of each desk, deduplicated across desks by canonical source URL and event-level similarity, scored on market impact (30%), event magnitude (25%), cross-market breadth (20%), freshness (15%) and source reliability (10%), and stored as a snapshot (`<DATA_DIR>/master-news-snapshots.json`) with its ranking version, weights, input references and a per-story rationale. The Top 5 is always the first five of the same Top 10. Ranking is deterministic string processing — it makes no AI call, so reading it (`GET /api/daily-report/master`) is free and every reader sees the same snapshot. Reproduce the reference ranking with `node scripts/master-news-fixture.js`. See [docs/master-news.md](docs/master-news.md).
+
 ## Environment Variables
 
 Most keys are optional. The app is designed to degrade to fallback data where possible.
@@ -372,6 +376,9 @@ Most keys are optional. The app is designed to degrade to fallback data where po
   day; the same choice twice inside the refresh window reuses the first run.
   The FarmBot Top 10 merge still ranks with OpenAI.
 - `REPORTER_MODEL` - OpenAI model for reporter generation, defaults to `gpt-5.4-mini`.
+- `REPORTER_PRICE_INPUT_PER_MTOK`, `REPORTER_PRICE_OUTPUT_PER_MTOK`, `REPORTER_PRICE_WEB_SEARCH_PER_CALL` - optional USD unit prices for the reporter's cost estimate. Usage (tokens, web searches) is always measured; without prices no dollar figure is shown. See [docs/master-news.md](docs/master-news.md#cost-measurement).
+- `REPORTER_DAILY_GENERATION_LIMIT`, `REPORTER_DAILY_BUDGET_USD` - optional caps on paid reporter generations per America/Vancouver day (`0`/blank = no cap). A refused generation spends nothing and still serves the saved report.
+- `MASTER_NEWS_WEIGHTS` - optional JSON of Master News ranking weights (`marketImpact`, `eventMagnitude`, `crossMarketBreadth`, `freshness`, `sourceReliability`); renormalized to sum to 1, stored on every snapshot. Blank uses the documented defaults.
 - `NEWSROOM_SECTIONS` - sections one scheduled newsroom cycle is expected to produce. Blank means the reporter's default set (`geopolitics`, `economics`, `markets` (Stocks), `crypto`). See [docs/newsroom-cycles.md](docs/newsroom-cycles.md).
 - `NEWSROOM_EXPECTED_RUN_TIMES_UTC` - optional `HH:MM,HH:MM` in UTC, used only to report the next expected run in `/api/newsroom/health`. The schedule itself lives in the external cron; this app starts no timer for it.
 - `NEWSROOM_CYCLE_HISTORY` - how many newsroom cycles to retain, defaults to `200`. Cycles hold no report text, so history is cheap.

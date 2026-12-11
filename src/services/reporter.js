@@ -10,6 +10,13 @@ const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 // Keep `markets` as the stored/API key for backward compatibility, while the
 // studio presents it as Stocks. Renaming the key would orphan saved reports.
 const REPORT_SECTIONS = ["geopolitics", "economics", "markets", "crypto"];
+// Emerging/Trending Tokens is token discovery, not news, so it is stored and
+// served like a section but is not one of the four newsroom desks: no cycle
+// expects it, no broadcast category carries it and Master News never ranks it.
+// Until it had its own key it was the Crypto desk, which is why a crypto log
+// entry written before prompt ids existed is treated as a token list.
+const TOKENS_SECTION = "tokens";
+const STORED_SECTIONS = [...REPORT_SECTIONS, TOKENS_SECTION];
 
 // Why a cycle delivery can refuse to send. These are error codes on a stored
 // failure, so they are part of the operational contract and are exported for
@@ -22,7 +29,19 @@ const SECTION_LABELS = {
   economics: "Economics Top 10",
   markets: "Stocks Top 10",
   crypto: "Crypto Top 10",
+  tokens: "Emerging Tokens Top 10",
 };
+
+// Bumped whenever a desk's built-in prompt changes meaning, and stored on every
+// generation, so a reader can tell which brief a saved report answered.
+const PROMPT_IDS = {
+  geopolitics: "geopolitics/v1",
+  economics: "economics/v1",
+  markets: "markets/v2",
+  crypto: "crypto-news/v1",
+  tokens: "tokens/v1",
+};
+const VANCOUVER_TZ = "America/Vancouver";
 
 const SYSTEM_PROMPT =
   "You are the lead editor of a fast, trusted markets newsroom, writing the daily briefing traders read first. " +
@@ -153,7 +172,62 @@ function isWithinCooldown(entry, days) {
 
 function normalizeSection(section) {
   const normalized = section === "stocks" ? "markets" : section;
-  return REPORT_SECTIONS.includes(normalized) ? normalized : "crypto";
+  return STORED_SECTIONS.includes(normalized) ? normalized : "crypto";
+}
+
+/** YYYY-MM-DD in America/Vancouver — the newsroom's reporting day. */
+function vancouverDateKey(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: VANCOUVER_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Token usage the Responses API reported for one generation, plus the number
+ * of web searches it ran. Null fields mean the provider did not report them —
+ * never zero, which would read as "free".
+ */
+function extractUsage(response) {
+  const usage = response && response.usage ? response.usage : null;
+  const output = Array.isArray(response?.output) ? response.output : [];
+  const webSearchCalls = output.filter((item) => item && item.type === "web_search_call").length;
+  const num = (value) => (Number.isFinite(value) ? value : null);
+  return {
+    inputTokens: num(usage?.input_tokens),
+    outputTokens: num(usage?.output_tokens),
+    totalTokens: num(usage?.total_tokens),
+    webSearchCalls,
+  };
+}
+
+/**
+ * Estimated USD cost of one generation from configured unit prices. Prices are
+ * not hardcoded: a provider's price list changes and a stale constant would
+ * report a confident wrong number. Without prices the estimate is null.
+ */
+function estimateCost(usage, pricing) {
+  if (!usage || !pricing) return null;
+  const { inputPerMTok, outputPerMTok, webSearchPerCall } = pricing;
+  if (![inputPerMTok, outputPerMTok].every((value) => Number.isFinite(value) && value > 0)) return null;
+  if (usage.inputTokens === null || usage.outputTokens === null) return null;
+  const tokens = (usage.inputTokens * inputPerMTok + usage.outputTokens * outputPerMTok) / 1e6;
+  const searches = Number.isFinite(webSearchPerCall) && webSearchPerCall > 0 ? usage.webSearchCalls * webSearchPerCall : 0;
+  return Math.round((tokens + searches) * 1e6) / 1e6;
+}
+
+/** Usage of two paid calls together; a field either side did not report stays null. */
+function sumUsage(a, b) {
+  if (!a || !b) return a || b || null;
+  const add = (x, y) => (Number.isFinite(x) && Number.isFinite(y) ? x + y : null);
+  return {
+    inputTokens: add(a.inputTokens, b.inputTokens),
+    outputTokens: add(a.outputTokens, b.outputTokens),
+    totalTokens: add(a.totalTokens, b.totalTokens),
+    webSearchCalls: (a.webSearchCalls || 0) + (b.webSearchCalls || 0),
+  };
 }
 
 function logEntryDayKey(entry) {
@@ -214,6 +288,10 @@ function extractSources(response) {
         seen.set(url, {
           url: url.slice(0, 2000),
           title: typeof annotation.title === "string" ? annotation.title.trim().slice(0, 300) : null,
+          // Where in the report text the citation points. Master News uses it
+          // to attach a source to the one story it supports.
+          ...(Number.isFinite(annotation.start_index) ? { startIndex: annotation.start_index } : {}),
+          ...(Number.isFinite(annotation.end_index) ? { endIndex: annotation.end_index } : {}),
         });
       });
     });
@@ -227,6 +305,8 @@ function normalizeSources(sources) {
     .map((source) => ({
       url: typeof source?.url === "string" ? source.url.trim().slice(0, 2000) : null,
       title: typeof source?.title === "string" ? source.title.trim().slice(0, 300) : null,
+      ...(Number.isFinite(source?.startIndex) ? { startIndex: source.startIndex } : {}),
+      ...(Number.isFinite(source?.endIndex) ? { endIndex: source.endIndex } : {}),
     }))
     .filter((source) => source.url || source.title)
     .slice(0, 50);
@@ -254,6 +334,7 @@ function normalizeImportedLogEntry(entry) {
     // so a historical export still round-trips.
     cycleId: typeof entry.cycleId === "string" ? entry.cycleId.slice(0, 120) : null,
     sources: normalizeSources(entry.sources),
+    promptId: typeof entry.promptId === "string" ? entry.promptId.slice(0, 60) : null,
   };
 }
 
@@ -277,7 +358,12 @@ const HOUSE_STYLE = `House style (where a request sets its own format or tone, t
 - Plain hyphen bullets only, no tables.
 - Keep the whole brief under 3,000 characters, not counting source links: it is posted to Telegram as one message.`;
 
-function cryptoPrompt(dateStr) {
+/**
+ * Emerging / trending tokens: discovery, not news. Stored under its own
+ * `tokens` section so it never takes the Crypto desk's place in a cycle, a
+ * broadcast or Master News.
+ */
+function tokensPrompt(dateStr) {
   return `🗓️ ${dateStr}
 🚀 TOP 10 EMERGING / TRENDING CRYPTO TOKENS
 
@@ -293,6 +379,32 @@ Then exactly 10 items:
 
 Pick an [EMOJI] that fits the sector (🤖 AI, 🎮 gaming, 🐸 meme, 🏦 DeFi, ⛓️ L1/L2, 💵 stablecoin, 🖼️ NFT).
 This is a radar, not advice: no buy/sell calls, no price targets.`;
+}
+
+/**
+ * The Crypto desk is crypto *news*. Same brief the website already sends
+ * from public/assets/js/desk-prompts.js, so a cron run and a page run of the
+ * desk answer the same question.
+ */
+function cryptoNewsPrompt(dateStr) {
+  return `🗓️ ${dateStr}
+₿ TOP 10 CRYPTO NEWS BRIEF (LAST 24-48 HOURS)
+
+Search for verified cryptocurrency news from the last 24-48 hours and rank the 10 stories that matter most.
+This is news, not a list of trending tokens.
+
+Cover: regulation and enforcement (SEC, CFTC, EU MiCA, Asia); ETF flows and institutional moves; big BTC, ETH and large-cap moves and why they happened; exchanges, stablecoins and protocols (hacks, launches, upgrades, listings); and on-chain or macro shifts that moved the market. One event appears once, however many outlets covered it.
+
+Open with one line before #1: **The tape:** what is driving crypto today, in one sentence.
+
+Then exactly 10 items (if fewer than 10 verifiable stories exist, publish only those; never pad):
+**#[N] [EMOJI] [ASSET/TOPIC] — [headline with the number or name in it]**
+- What happened: the fact, with the figure (price, % move, flows, amount hacked)
+- Why it matters: who it hits and what it changes
+- Source: the publication or official body that reported it
+
+Pick an [EMOJI] for the kind of story (⚖️ regulation, 🏦 institutions/ETFs, 📈 price move, 🔓 hack/exploit, 🚀 launch/upgrade, 💵 stablecoin, ⛓️ on-chain).
+Separate confirmed facts from forecasts; no buy/sell advice.`;
 }
 
 function economicsPrompt(dateStr) {
@@ -336,19 +448,19 @@ Report, don't predict: no market calls, and mark analysis as analysis.`;
 
 function marketsPrompt(dateStr) {
   return `🗓️ ${dateStr}
-📈 TOP 10 GLOBAL MARKETS BRIEF (LAST 24-48 HOURS)
+📈 TOP 10 STOCK MARKET NEWS (LAST 24-48 HOURS)
 
-Search for the market stories of the last 24-48 hours that a trader needs before the open. Mix asset classes: stocks and indices, single-name movers on earnings or news, FX, commodities, bonds and rates, and the central-bank or macro news that moved them. At least 4 stories must be about stocks or indices.
+Search for the stock market stories of the last 24-48 hours that a trader needs before the open. This is the equities desk: major indices (S&P 500, Nasdaq, Dow, Europe, Asia) and the moves behind them; earnings, guidance and major company developments; M&A, regulatory, product or legal shocks; sector rotation, notable single-stock moves and equity flows. Macro, rates, FX or commodities belong here only where they are the reason stocks moved; the Economics desk covers them on its own.
 
-Open with one line before #1: **The tape:** risk-on or risk-off today and the one reason why, in one sentence.
+Open with one line before #1: **The tape:** risk-on or risk-off for stocks today and the one reason why, in one sentence.
 
-Then exactly 10 items:
-**#[N] [EMOJI] [ASSET/TICKER] — [headline with the move in it, e.g. "NVDA +6% on record data-center sales"]**
+Then exactly 10 items (if fewer than 10 verifiable stories exist, publish only those; never pad with other asset classes):
+**#[N] [EMOJI] [TICKER/INDEX] — [headline with the move in it, e.g. "NVDA +6% on record data-center sales"]**
 - The move: price or % change and the reason, as reported
 - Why it matters: what it says about the market, a sector, or the next trade
-- Assets: the tickers, pairs, indices or contracts affected · Sentiment: 🟢 Bullish / 🔴 Bearish / ⚪ Neutral
+- Assets: the tickers, indices or ETFs affected · Sentiment: 🟢 Bullish / 🔴 Bearish / ⚪ Neutral
 
-Pick an [EMOJI] for the asset class (📈 equities, 💱 FX, 🛢️ energy, 🥇 metals, 🏛️ bonds/rates, 🏦 central banks, 💻 tech).
+Pick an [EMOJI] for the kind of story (📈 index move, 💰 earnings, 🤝 M&A, ⚖️ regulation/legal, 💻 tech, 🔄 sector rotation).
 No buy/sell advice or price targets.`;
 }
 
@@ -356,7 +468,8 @@ function promptForSection(section, dateStr) {
   if (section === "geopolitics") return geopoliticsPrompt(dateStr);
   if (section === "economics") return economicsPrompt(dateStr);
   if (section === "markets") return marketsPrompt(dateStr);
-  return cryptoPrompt(dateStr);
+  if (section === TOKENS_SECTION) return tokensPrompt(dateStr);
+  return cryptoNewsPrompt(dateStr);
 }
 
 function normalizeCustomPrompt(prompt) {
@@ -403,13 +516,29 @@ class ReporterService {
    * with, and with what prompt. Without them every desk is written by OpenAI
    * with `model`, as before.
    */
-  constructor({ cache, apiKey, model, dataDir, providers = null, aiSettings = null }) {
+  constructor({
+    cache,
+    apiKey,
+    model,
+    dataDir,
+    providers = null,
+    aiSettings = null,
+    client,
+    pricing = null,
+    dailyGenerationLimit = 0,
+    dailyBudgetUsd = 0,
+  }) {
     this._cache = cache;
     this._apiKey = apiKey;
-    this._client = apiKey ? new OpenAI({ apiKey }) : null;
+    // `client` is a seam for tests; production always builds the OpenAI SDK.
+    this._client = client || (apiKey ? new OpenAI({ apiKey }) : null);
     this._model = model || "gpt-5.4-mini";
     this._providers = providers || createAiProviders({ env: { OPENAI_API_KEY: apiKey || "", REPORTER_MODEL: this._model } });
     this._aiSettings = aiSettings;
+    this._pricing = pricing;
+    // 0 means no limit, which is the behaviour before limits existed.
+    this._dailyGenerationLimit = Math.max(parseInt(dailyGenerationLimit, 10) || 0, 0);
+    this._dailyBudgetUsd = Number.isFinite(Number(dailyBudgetUsd)) ? Math.max(Number(dailyBudgetUsd), 0) : 0;
     this._logFile = path.join(dataDir || resolveDataDir(), "reporter-generation-log.json");
     this._lockState = { depth: 0 };
     this._rateLimitedUntil = new Map();
@@ -516,7 +645,7 @@ class ReporterService {
     const merged = this._updateLog((log) => dedupeLog([...incoming, ...log]));
 
     const resolvedTtl = ttlMs || DEFAULT_TTL_MS;
-    REPORT_SECTIONS.forEach((section) => {
+    STORED_SECTIONS.forEach((section) => {
       const latest = merged.find((entry) => entry.section === section && entry.content);
       if (!latest) return;
       this._cache.set(
@@ -585,12 +714,17 @@ class ReporterService {
       generationLog: log,
     };
 
-    REPORT_SECTIONS.forEach((section) => {
+    STORED_SECTIONS.forEach((section) => {
       const cached = this._cache.get(this._latestCacheKey(section)) || this._cache.get(this._cacheKey(ttlMs, section));
       // The log persists to disk separately from the cache, so if the cache
       // ever loses an entry (e.g. a process restart), fall back to the most
       // recent logged entry for the section instead of showing no report.
-      const loggedEntry = !cached && log.find((entry) => entry && entry.section === section && entry.content);
+      const loggedEntry = !cached && (log.find((entry) => entry && entry.section === section && entry.content) ||
+        // Until a token list is generated under its own key, the newest list
+        // written while the Crypto desk was the token list is still the right
+        // answer for the Emerging Markets page.
+        (section === TOKENS_SECTION &&
+          log.find((entry) => entry && entry.section === "crypto" && entry.content && !entry.promptId)));
       const resolved = cached || (loggedEntry
         ? { dateStr: loggedEntry.dateStr, content: loggedEntry.content, generatedAt: loggedEntry.generatedAt }
         : null);
@@ -601,6 +735,9 @@ class ReporterService {
       report[section] = resolved.content;
       report.generatedAtBySection = report.generatedAtBySection || {};
       report.generatedAtBySection[section] = resolved.generatedAt;
+      // generatedAt is what re-arms the broadcast gate, and tokens are never
+      // broadcast, so a token list must not make the desks look new.
+      if (section === TOKENS_SECTION) return;
       if (!report.generatedAt || resolved.generatedAt > report.generatedAt) {
         report.generatedAt = resolved.generatedAt;
         report.latestSection = section;
@@ -636,7 +773,46 @@ class ReporterService {
       delete request.tool_choice;
       res = await this._client.responses.create(request);
     }
-    return { content: res.output_text || "", sources: extractSources(res) };
+    return { content: res.output_text || "", sources: extractSources(res), usage: extractUsage(res) };
+  }
+
+  /**
+   * Paid generations recorded today (America/Vancouver), with their measured
+   * usage and estimated cost. Read from the durable log, so the count
+   * survives a restart.
+   */
+  usageSummary({ dateKey = vancouverDateKey() } = {}) {
+    const today = this._readLog().filter((entry) => entry && entry.generatedAt &&
+      vancouverDateKey(new Date(entry.generatedAt)) === dateKey && entry.usage);
+    const sum = (key) => today.reduce((total, entry) => total + (Number(entry.usage[key]) || 0), 0);
+    const costs = today.map((entry) => entry.estimatedCostUsd).filter((value) => Number.isFinite(value));
+    return {
+      dateKey,
+      timezone: VANCOUVER_TZ,
+      generations: today.length,
+      inputTokens: sum("inputTokens"),
+      outputTokens: sum("outputTokens"),
+      webSearchCalls: sum("webSearchCalls"),
+      estimatedCostUsd: costs.length === today.length && costs.length
+        ? Math.round(costs.reduce((a, b) => a + b, 0) * 1e6) / 1e6
+        : null,
+      pricingConfigured: Boolean(estimateCost({ inputTokens: 0, outputTokens: 0, webSearchCalls: 0 }, this._pricing) !== null),
+      dailyGenerationLimit: this._dailyGenerationLimit || null,
+      dailyBudgetUsd: this._dailyBudgetUsd || null,
+    };
+  }
+
+  /** Why a new paid generation must not start today, or null when it may. */
+  _budgetRefusal() {
+    if (!this._dailyGenerationLimit && !this._dailyBudgetUsd) return null;
+    const usage = this.usageSummary();
+    if (this._dailyGenerationLimit && usage.generations >= this._dailyGenerationLimit) {
+      return `Daily generation limit reached (${usage.generations}/${this._dailyGenerationLimit} on ${usage.dateKey}).`;
+    }
+    if (this._dailyBudgetUsd && Number.isFinite(usage.estimatedCostUsd) && usage.estimatedCostUsd >= this._dailyBudgetUsd) {
+      return `Daily budget reached ($${usage.estimatedCostUsd.toFixed(4)} of $${this._dailyBudgetUsd} on ${usage.dateKey}).`;
+    }
+    return null;
   }
 
   /**
@@ -652,7 +828,8 @@ class ReporterService {
     const first = await this._requestGeneration(prompt, engine);
     if (!looksLikeRefusal(first.content, first.sources)) return first;
     const second = await this._requestGeneration(`${prompt}\n\n${REFUSAL_RETRY_NOTE}`, engine);
-    if (!looksLikeRefusal(second.content, second.sources)) return second;
+    // Both attempts were paid for, so the saved usage counts both.
+    if (!looksLikeRefusal(second.content, second.sources)) return { ...second, usage: sumUsage(first.usage, second.usage) };
     throw Object.assign(
       new Error(
         "The model answered without a briefing (it reported no usable live search results). " +
@@ -727,7 +904,7 @@ class ReporterService {
    */
   getGenerationForReference(reference = {}) {
     const section = typeof reference.section === "string" ? reference.section.trim() : "";
-    if (!section || !REPORT_SECTIONS.includes(section)) {
+    if (!section || !STORED_SECTIONS.includes(section)) {
       return {
         ok: false,
         code: GENERATION_REFERENCE_INVALID,
@@ -866,6 +1043,18 @@ class ReporterService {
     // returning the same apology.
     const slotted = this._cache.get(key);
     if (slotted && looksLikeRefusal(slotted.content, slotted.sources)) this._cache.delete(key);
+    // Checked only once the cooldown has decided a new paid call is needed,
+    // so reusing a saved report is never blocked by the budget.
+    const refusal = this._budgetRefusal();
+    if (refusal) {
+      return {
+        ...this._buildReport(resolvedTtl),
+        generatedSection: section,
+        budgetExceeded: true,
+        error: `${refusal} Showing any saved report instead.`,
+        usage: this.usageSummary(),
+      };
+    }
 
     let created = false;
     let generatedEntry = null;
@@ -877,8 +1066,10 @@ class ReporterService {
         const dateStr = formatDate();
         const generatedAt = new Date().toISOString();
         const prompt = customPromptForDate(promptOverride, dateStr) || promptForSection(section, dateStr);
-        const { content, sources } = await this._generate(prompt, engine);
+        const { content, sources, usage } = await this._generate(prompt, engine);
         generatedEntry = {
+          usage,
+          promptId: promptOverride ? "custom" : PROMPT_IDS[section],
           section,
           label: SECTION_LABELS[section],
           generatedAt,
@@ -921,6 +1112,9 @@ class ReporterService {
         // generation from the studio page still logs, it just has no cycle.
         cycleId: cycleId || null,
         sources,
+        promptId: generatedEntry ? generatedEntry.promptId : PROMPT_IDS[section],
+        usage: generatedEntry ? generatedEntry.usage : null,
+        estimatedCostUsd: generatedEntry ? estimateCost(generatedEntry.usage, this._pricing) : null,
       });
       report.generationLog = this._readLog();
       report.generatedSources = sources;
@@ -934,6 +1128,12 @@ module.exports = {
   ReporterService,
   promptForSection,
   REPORT_SECTIONS,
+  STORED_SECTIONS,
+  TOKENS_SECTION,
+  PROMPT_IDS,
+  extractUsage,
+  estimateCost,
+  vancouverDateKey,
   cooldownDays,
   isWithinCooldown,
   SECTION_LABELS,

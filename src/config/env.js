@@ -155,6 +155,21 @@ const config = {
   reporter: {
     apiKey: process.env.OPENAI_API_KEY || "",
     model: process.env.REPORTER_MODEL || "gpt-5.4-mini",
+    // Unit prices for the cost estimate, in USD. Left blank, usage is still
+    // measured (tokens, web searches) but no dollar figure is invented.
+    pricing: {
+      inputPerMTok: parseNumber(process.env.REPORTER_PRICE_INPUT_PER_MTOK, 0),
+      outputPerMTok: parseNumber(process.env.REPORTER_PRICE_OUTPUT_PER_MTOK, 0),
+      webSearchPerCall: parseNumber(process.env.REPORTER_PRICE_WEB_SEARCH_PER_CALL, 0),
+    },
+    // Hard caps on paid generations per America/Vancouver day. 0 = no cap.
+    dailyGenerationLimit: parseNumber(process.env.REPORTER_DAILY_GENERATION_LIMIT, 0),
+    dailyBudgetUsd: parseNumber(process.env.REPORTER_DAILY_BUDGET_USD, 0),
+  },
+  masterNews: {
+    // JSON object of ranking weights, e.g. {"marketImpact":0.3,...}. Blank
+    // or malformed uses the documented defaults. See docs/master-news.md.
+    weights: process.env.MASTER_NEWS_WEIGHTS || "",
   },
   newsroom: {
     // Sections one scheduled newsroom cycle is expected to produce. Empty
