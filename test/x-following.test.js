@@ -163,3 +163,26 @@ test("route is admin-gated and returns the scan", async (t) => {
   assert.strictEqual(body.follows[0].handle, "old");
   assert.ok(body.follows[0].lastPostAt);
 });
+
+test("browser filter keeps accounts past the window and sorts the quietest first", () => {
+  const { inactiveRows } = require("../public/assets/js/x-following.js");
+  const follows = [
+    { handle: "fresh", lastPostAt: new Date(NOW - 5 * DAY).toISOString() },
+    { handle: "stale", lastPostAt: new Date(NOW - 100 * DAY).toISOString() },
+    { handle: "ancient", lastPostAt: new Date(NOW - 900 * DAY).toISOString() },
+    { handle: "never", lastPostAt: null },
+  ];
+  const withNever = inactiveRows(follows, { now: NOW, minDays: 90, includeNever: true });
+  assert.deepStrictEqual(withNever.map((r) => r.handle), ["never", "ancient", "stale"]);
+  assert.strictEqual(withNever[2].silent, 100);
+
+  const withoutNever = inactiveRows(follows, { now: NOW, minDays: 365, includeNever: false });
+  assert.deepStrictEqual(withoutNever.map((r) => r.handle), ["ancient"]);
+});
+
+test("CSV export neutralises spreadsheet formulas in display names", () => {
+  const { toCsv } = require("../public/assets/js/x-following.js");
+  const csv = toCsv([{ handle: "a", name: "=HYPERLINK(\"x\")", lastPostAt: null, silent: null, followers: 3 }]);
+  const line = csv.split("\n")[1];
+  assert.match(line, /^a,"'=HYPERLINK\(""x""\)",never,,3,no,https:\/\/x\.com\/a$/);
+});

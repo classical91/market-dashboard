@@ -44,6 +44,10 @@
 
   var THEME_SCOPE = "theme";
   var ALL_SCOPE = "all";
+  // Not a list of tracked accounts: who among the accounts *you* follow on X
+  // has gone quiet (x-following.js). Lives here because pruning follows is
+  // account housekeeping, and the dialog is where that already happens.
+  var INACTIVE_SCOPE = "inactive";
 
   function normalizeHandle(value) {
     return String(value == null ? "" : value).trim().replace(/^@+/, "").trim();
@@ -247,8 +251,13 @@
     var scopeAll = el(doc, "button", "manage-scope-tab", "");
     scopeAll.type = "button";
     scopeAll.setAttribute("role", "tab");
+    var scopeInactive = el(doc, "button", "manage-scope-tab", "Inactive follows");
+    scopeInactive.type = "button";
+    scopeInactive.setAttribute("role", "tab");
+    scopeInactive.title = "Accounts you follow on X that haven't posted recently";
     scopeBar.appendChild(scopeTheme);
     scopeBar.appendChild(scopeAll);
+    scopeBar.appendChild(scopeInactive);
     box.appendChild(scopeBar);
 
     var status = el(doc, "div", "manage-status");
@@ -308,11 +317,15 @@
     listBar.appendChild(copyAll);
 
     var listRoot = el(doc, "div", "manage-list");
+    var inactiveRoot = el(doc, "div", "manage-inactive");
+    inactiveRoot.hidden = true;
+    var inactiveView = null;
 
     box.appendChild(form);
     box.appendChild(status);
     box.appendChild(listBar);
     box.appendChild(listRoot);
+    box.appendChild(inactiveRoot);
     overlay.appendChild(box);
     doc.body.appendChild(overlay);
 
@@ -345,22 +358,34 @@
       if (next.length) template = next[0];
     }
 
+    function markTab(tab, active) {
+      tab.className = "manage-scope-tab" + (active ? " active" : "");
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+    }
+
     function syncHead() {
+      var inactive = scope === INACTIVE_SCOPE;
+      box.classList.toggle("manage-box--wide", inactive);
+      markTab(scopeInactive, inactive);
       if (!template) {
-        headSubtitle.textContent = "Accounts the dashboard tracks and fetches.";
-        scopeBar.hidden = true;
+        headSubtitle.textContent = inactive
+          ? "Accounts you follow on X that haven't posted recently."
+          : "Accounts the dashboard tracks and fetches.";
+        // Without a theme there is one tracked list, so one tab stands for it.
+        scopeTheme.hidden = true;
+        scopeAll.textContent = "Tracked (" + accounts.length + ")";
+        markTab(scopeAll, !inactive);
         return;
       }
-      scopeBar.hidden = false;
-      headSubtitle.textContent =
-        "Editing " + template.name + " — the theme selected on the page.";
+      scopeTheme.hidden = false;
+      headSubtitle.textContent = inactive
+        ? "Accounts you follow on X that haven't posted recently."
+        : "Editing " + template.name + " — the theme selected on the page.";
       var inTheme = accountsInTemplate(accounts, template).length;
       scopeTheme.textContent = "In " + template.name + " (" + inTheme + ")";
       scopeAll.textContent = "All tracked (" + accounts.length + ")";
-      scopeTheme.className = "manage-scope-tab" + (scope === THEME_SCOPE ? " active" : "");
-      scopeAll.className = "manage-scope-tab" + (scope === ALL_SCOPE ? " active" : "");
-      scopeTheme.setAttribute("aria-selected", scope === THEME_SCOPE ? "true" : "false");
-      scopeAll.setAttribute("aria-selected", scope === ALL_SCOPE ? "true" : "false");
+      markTab(scopeTheme, scope === THEME_SCOPE);
+      markTab(scopeAll, scope === ALL_SCOPE);
       submit.textContent = "Add to " + template.name;
     }
 
@@ -580,11 +605,24 @@
 
     function setScope(next) {
       scope = next;
+      var inactive = scope === INACTIVE_SCOPE;
+      form.hidden = inactive;
+      status.hidden = inactive;
+      listBar.hidden = inactive;
+      listRoot.hidden = inactive;
+      inactiveRoot.hidden = !inactive;
+      // Built on first use only: the tab never scans on its own, and nothing
+      // about it should cost anything until someone opens it.
+      if (inactive && !inactiveView && window.XFollowing) {
+        inactiveView = window.XFollowing.mount(inactiveRoot);
+      }
       renderList();
+      if (inactive && inactiveView) inactiveView.focus();
     }
 
     scopeTheme.addEventListener("click", function () { setScope(THEME_SCOPE); });
     scopeAll.addEventListener("click", function () { setScope(ALL_SCOPE); });
+    scopeInactive.addEventListener("click", function () { setScope(INACTIVE_SCOPE); });
 
     function readJson(res) {
       return res.json().then(
