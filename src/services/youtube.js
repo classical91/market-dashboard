@@ -53,6 +53,9 @@ const MAX_VIDEO_IDS_PER_LOOKUP = 50;
 // Channel feeds fetched at once on a refresh. Hundreds of tracked channels on
 // a cold cache would otherwise open hundreds of sockets to YouTube together.
 const FEED_CONCURRENCY = 12;
+const QUOTA_KEY = "yt:quota-usage";
+const QUOTA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" });
+const HOUR = 60 * 60 * 1000;
 const VIDEO_STATUS_CACHE_KEY = "yt:status";
 
 /**
@@ -203,6 +206,8 @@ class YouTubeIntelligenceService {
     ttls = {},
     maxVideosPerChannel = 8,
     requestTimeoutMs = REQUEST_TIMEOUT_MS,
+    dailyBudget = 10000,
+    liveReserve = 1000,
     quotaCooldownMs = 30 * 60 * 1000,
     liveSearchEnabled = false,
     logger = console,
@@ -214,6 +219,8 @@ class YouTubeIntelligenceService {
     this.ttls = { ...DEFAULT_TTLS, ...ttls };
     this.maxVideosPerChannel = maxVideosPerChannel;
     this.requestTimeoutMs = requestTimeoutMs;
+    this.dailyBudget = Math.max(1, Math.floor(dailyBudget));
+    this.liveReserve = Math.min(this.dailyBudget, Math.max(0, Math.floor(liveReserve)));
     this.quotaCooldownMs = quotaCooldownMs;
     this.liveSearchEnabled = liveSearchEnabled;
     this.logger = logger;
@@ -221,6 +228,7 @@ class YouTubeIntelligenceService {
     // re-hit on every single refresh for the rest of the day.
     this.quotaCooldownUntil = 0;
     this.pendingStatusLookup = null;
+    this.pendingFeeds = new Map();
   }
 
   get apiConfigured() {
@@ -229,6 +237,34 @@ class YouTubeIntelligenceService {
 
   get quotaCoolingDown() {
     return this.quotaCooldownUntil > Date.now();
+  }
+
+  quotaHealth() {
+    const day = QUOTA_DAY.format(new Date());
+    const data = this.idCache.get(QUOTA_KEY);
+    return { day, used: data?.day === day ? data.used : 0, budget: this.dailyBudget, liveReserve: this.liveReserve };
+  }
+
+  chargeRequest(resource) {
+    const quota = this.quotaHealth();
+    const cost = resource === "search" ? 100 : 1;
+    const limit = resource === "videos" ? quota.budget : quota.budget - quota.liveReserve;
+    if (quota.used + cost > limit) {
+      throw feedError(FAILURE_REASONS.QUOTA_EXCEEDED, "Application YouTube API budget reached");
+    }
+    this.idCache.set(QUOTA_KEY, { day: quota.day, used: quota.used + cost }, 48 * HOUR);
+  }
+
+  uploadsTtl(channel, broad) {
+    const configuredId = isChannelId(channel.channelId) ? channel.channelId : "";
+    const feed = this.cache.get(`yt:lastgood:${channel.handle}:${configuredId}`);
+    if (!feed) return this.ttls.uploads;
+    const latest = Date.parse(feed.videos?.[0]?.publishedAt);
+    const age = Date.now() - latest;
+    const activity = age < 24 * HOUR ? 0.25 : age < 7 * 24 * HOUR ? 1 : age < 30 * 24 * HOUR ? 3 : 8;
+    const quota = this.quotaHealth();
+    const constrained = quota.used >= (quota.budget - quota.liveReserve) * 0.75;
+    return Math.max(this.ttls.uploads, HOUR * activity * (broad || constrained ? 2 : 1));
   }
 
   channelFor(handle) {
@@ -266,6 +302,7 @@ class YouTubeIntelligenceService {
       );
     }
 
+    this.chargeRequest(resource);
     const query = new URLSearchParams({ ...params, key: this.apiKey });
     const url = `${API_BASE}/${resource}?${query.toString()}`;
 
@@ -375,10 +412,10 @@ class YouTubeIntelligenceService {
    * The uploads playlist carries scheduled and live streams too, which is why
    * live detection does not need search.list.
    */
-  async getUploadsViaApi(channel, channelId) {
+  async getUploadsViaApi(channel, channelId, broad) {
     const meta = await this.getChannelMeta(channelId);
 
-    return this.cache.getOrLoad(`yt:uploads:${channelId}`, this.ttls.uploads, async () => {
+    return this.cache.getOrLoad(`yt:uploads:${channelId}`, this.uploadsTtl(channel, broad), async () => {
       const feed = { channelId, title: meta.title || channel.label, videos: [], source: "api" };
       if (!meta.uploadsPlaylistId) {
         if (meta.hasNoPublicUploads) return feed;
@@ -422,8 +459,8 @@ class YouTubeIntelligenceService {
   }
 
   /** Free, keyless, uploads-only. Needs a known channel ID. */
-  async getUploadsViaRss(channel, channelId) {
-    return this.cache.getOrLoad(`yt:rss:${channelId}`, this.ttls.uploads, async () => {
+  async getUploadsViaRss(channel, channelId, broad) {
+    return this.cache.getOrLoad(`yt:rss:${channelId}`, this.uploadsTtl(channel, broad), async () => {
       let response;
       try {
         response = await this.fetchWithTimeout(RSS_URL(channelId), { headers: { Accept: "application/xml" } });
@@ -469,9 +506,14 @@ class YouTubeIntelligenceService {
     }
 
     // Cheap inflight dedup so two concurrent page loads share one lookup.
-    if (this.pendingStatusLookup) return this.pendingStatusLookup;
+    if (this.pendingStatusLookup) {
+      const pending = this.pendingStatusLookup;
+      const result = await pending.promise.catch(() => ({}));
+      if (ids.every((id) => pending.ids.has(id))) return result;
+      return this.getVideoStatuses(ids);
+    }
 
-    this.pendingStatusLookup = (async () => {
+    const promise = (async () => {
       const statuses = {};
 
       for (const batch of chunk(ids, MAX_VIDEO_IDS_PER_LOOKUP)) {
@@ -499,8 +541,9 @@ class YouTubeIntelligenceService {
       return statuses;
     })();
 
+    this.pendingStatusLookup = { ids: new Set(ids), promise };
     try {
-      return await this.pendingStatusLookup;
+      return await promise;
     } catch (error) {
       // Losing live state should degrade the page, not fail it.
       this.log(`live/upcoming status lookup failed: ${error.detail || error.message}`);
@@ -543,7 +586,7 @@ class YouTubeIntelligenceService {
    * Accepts a handle or a channel object so the existing per-channel route
    * keeps working unchanged.
    */
-  async getChannelFeed(channelOrHandle) {
+  async getChannelFeed(channelOrHandle, { broad = false } = {}) {
     const channel =
       typeof channelOrHandle === "string" ? this.channelFor(channelOrHandle) : channelOrHandle;
 
@@ -561,7 +604,7 @@ class YouTubeIntelligenceService {
     // here so a bad source cannot start a new provider call on every page load.
     const result = await this.cache.getOrLoad(failureKey, 0, async () => {
       try {
-        const feed = await this.loadChannelFeed(channel);
+        const feed = await this.loadChannelFeed(channel, broad);
         this.cache.set(lastGoodKey, feed, this.ttls.lastGood);
         return { feed };
       } catch (error) {
@@ -578,7 +621,7 @@ class YouTubeIntelligenceService {
     throw result.error;
   }
 
-  async loadChannelFeed(channel) {
+  async loadChannelFeed(channel, broad) {
     let channelId = null;
     let firstError = null;
 
@@ -589,9 +632,18 @@ class YouTubeIntelligenceService {
       firstError = error;
     }
 
+    if (channelId && broad) {
+      try {
+        const feed = await this.getUploadsViaRss(channel, channelId, broad);
+        if (feed.videos.length) return feed;
+      } catch (error) {
+        firstError ||= error;
+      }
+    }
+
     if (channelId && this.apiConfigured) {
       try {
-        return await this.getUploadsViaApi(channel, channelId);
+        return await this.getUploadsViaApi(channel, channelId, broad);
       } catch (error) {
         this.log(`@${channel.handle}: API uploads failed, trying RSS — ${error.detail || error.message}`);
         firstError = firstError || error;
@@ -600,7 +652,7 @@ class YouTubeIntelligenceService {
 
     if (channelId) {
       try {
-        return await this.getUploadsViaRss(channel, channelId);
+        return await this.getUploadsViaRss(channel, channelId, broad);
       } catch (error) {
         this.log(`@${channel.handle}: RSS failed — ${error.detail || error.message}`);
         firstError = firstError || error;
@@ -614,8 +666,16 @@ class YouTubeIntelligenceService {
    * The whole page in one call: uploads for every channel, then a single
    * batched live/upcoming lookup across all of them.
    */
-  async getIntelligence(channels = this.channels) {
-    const results = await settleWithLimit(channels, FEED_CONCURRENCY, (channel) => this.getChannelFeed(channel));
+  async getIntelligence(channels = this.channels, { broad = false } = {}) {
+    const key = JSON.stringify([broad, channels]);
+    if (!this.pendingFeeds.has(key)) {
+      this.pendingFeeds.set(key, this.buildIntelligence(channels, broad).finally(() => this.pendingFeeds.delete(key)));
+    }
+    return this.pendingFeeds.get(key);
+  }
+
+  async buildIntelligence(channels, broad) {
+    const results = await settleWithLimit(channels, FEED_CONCURRENCY, (channel) => this.getChannelFeed(channel, { broad }));
 
     const feeds = channels.map((channel, index) => {
       const result = results[index];
@@ -726,6 +786,13 @@ class YouTubeIntelligenceService {
         liveDetection: statusesAvailable ? "api" : this.apiConfigured ? "degraded" : "unavailable",
         // The client needs this to tell "8 uploads" from "at least 8 uploads".
         maxVideosPerChannel: this.maxVideosPerChannel,
+        feedHealth: {
+          requested: channels.length,
+          available: channelPayload.filter((channel) => !channel.error && !channel.stale).length,
+          cached: channelPayload.filter((channel) => channel.stale).length,
+          failed: failedFeeds.length,
+          quota: this.quotaHealth(),
+        },
         quotaCoolingDown: this.quotaCoolingDown,
         generatedAt: new Date().toISOString(),
       },

@@ -81,12 +81,13 @@ function createYoutubeRouter({ youtubeService, channelRegistry, channelIdOverrid
       const channels = feedChannels(selectedCategoryId);
       // getIntelligence never rejects on a single bad channel — failures come
       // back in `failedFeeds` so one dead feed cannot blank the whole page.
-      const payload = await youtubeService.getIntelligence(channels);
+      const payload = await youtubeService.getIntelligence(channels, { broad: selectedCategoryId === "all" && channels.length >= 100 });
       // Themes ride along with the feed rather than sitting on their own
       // endpoint: the page cannot render a theme without the videos anyway, and
       // one response keeps the switcher from flashing the wrong name first.
       res.json({
         ...payload,
+        meta: { ...payload.meta, trackedSources: channelRegistry.list().length },
         summaryPreviews: Object.fromEntries((summaryService ? payload.videos || [] : [])
           .filter((video) => /^[A-Za-z0-9_-]{11}$/.test(video.id))
           .map((video) => [video.id, summaryPreview(summaryService.getCached(video.id))])
