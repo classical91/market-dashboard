@@ -3,7 +3,7 @@
  *
  *   YoutubeSummary.open({ video, channelLabel, onTimestamp })
  *
- * Shows a cached summary straight away (GET, free), otherwise asks the server
+ * Shows a cached summary straight away (GET, free), otherwise offers a button
  * to generate one (POST, admin-gated because it spends Gemini credits).
  * `onTimestamp(seconds)` lets the page seek its own player; return true to
  * keep the click from opening YouTube in a new tab.
@@ -122,7 +122,7 @@
 
     var header = el("div", "yts-header");
     var heading = el("div", "yts-heading-wrap");
-    heading.appendChild(el("p", "yts-eyebrow", "Gemini summary"));
+    heading.appendChild(el("p", "yts-eyebrow", "Video Intelligence Summary"));
     var title = el("h2", "yts-title", video.title || "YouTube video");
     title.id = "ytsTitle";
     heading.appendChild(title);
@@ -187,13 +187,13 @@
       }, 1000);
     }
 
-    function showError(error) {
+    function showError(error, retryRequest) {
       var message = error && error.message ? error.message : "Something went wrong.";
       if (/Admin key required/.test(message)) message = "Generating a summary needs the admin key.";
       var box = showStatus(message, "error");
       var retry = el("button", "yts-button", "Try again");
       retry.type = "button";
-      retry.addEventListener("click", function () { generate(false); });
+      retry.addEventListener("click", retryRequest || load);
       box.appendChild(retry);
     }
 
@@ -213,6 +213,7 @@
         summary.model || "Gemini",
         isNaN(when.getTime()) ? "" : when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
         summary.cached ? "saved" : "",
+        !summary.promptVersion ? "earlier summary format" : "",
       ].filter(Boolean).join(" · ");
       showActions(true);
     }
@@ -222,18 +223,20 @@
       return global.AdminKey.fetchOrSession("/api/youtube/summary/" + encodeURIComponent(video.id), {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ refresh: refresh === true }),
+        body: JSON.stringify({ refresh: refresh === true, category: options.category }),
       })
         .then(readJson)
         .then(function (data) {
           if (state.cancelled) return;
-          if (data.summary) showSummary(data.summary);
-          else showError(new Error("Gemini returned no summary."));
+          if (data.summary) {
+            showSummary(data.summary);
+            if (options.onGenerated) options.onGenerated(data.summary);
+          } else showError(new Error("Gemini returned no summary."));
         })
         .catch(function (error) {
           if (state.cancelled) return;
           if (error.status === 503 && /GEMINI_API_KEY/.test(error.message)) showNotConfigured();
-          else showError(error);
+          else showError(error, function () { generate(refresh); });
         });
     }
 
@@ -246,7 +249,13 @@
           if (state.cancelled) return;
           if (data.summary) showSummary(data.summary);
           else if (!data.configured) showNotConfigured();
-          else generate(false);
+          else {
+            var box = showStatus("No saved summary for this video.", "notice");
+            var button = el("button", "yts-button yts-primary", "Generate summary");
+            button.type = "button";
+            button.addEventListener("click", function () { generate(false); });
+            box.appendChild(button);
+          }
         })
         .catch(function (error) {
           if (state.cancelled) return;

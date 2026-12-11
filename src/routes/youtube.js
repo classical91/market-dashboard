@@ -3,6 +3,7 @@ const express = require("express");
 const { resolveYoutubeChannels } = require("../config/youtube-channels");
 const { resolveYoutubeThemes } = require("../config/youtube-themes");
 const { UNCATEGORIZED_ID, isMixId } = require("../services/youtube-channel-registry");
+const { summaryPreview } = require("../services/youtube-summary");
 const { narrowLiveFeed } = require("../services/youtube-live-feed");
 
 function asyncRoute(handler) {
@@ -86,6 +87,10 @@ function createYoutubeRouter({ youtubeService, channelRegistry, channelIdOverrid
       // one response keeps the switcher from flashing the wrong name first.
       res.json({
         ...payload,
+        summaryPreviews: Object.fromEntries((summaryService ? payload.videos || [] : [])
+          .filter((video) => /^[A-Za-z0-9_-]{11}$/.test(video.id))
+          .map((video) => [video.id, summaryPreview(summaryService.getCached(video.id))])
+          .filter(([, preview]) => preview)),
         categories,
         mixes,
         selectedCategoryId,
@@ -231,8 +236,8 @@ function createYoutubeRouter({ youtubeService, channelRegistry, channelIdOverrid
         "/summary/:videoId",
         requireAdmin,
         asyncRoute(async (req, res) => {
-          const summary = await summaryService.summarize(req.params.videoId, { refresh: req.body?.refresh === true });
-          res.json({ ...summaryService.describe(), summary });
+          const summary = await summaryService.summarize(req.params.videoId, { refresh: req.body?.refresh === true, category: req.body?.category });
+          res.json({ ...summaryService.describe(), summary: { ...summary, preview: summaryPreview(summary) } });
         }),
       );
     }
