@@ -11,6 +11,19 @@
 .ov2-context strong { font-size: 13px; }
 .ov2-context p { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 4px; }
 .ov2-context label { color: var(--soft); font-size: 11px; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.ov2-checklist { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.ov2-checklist-head, .ov2-checklist-heading, .ov2-checklist-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.ov2-checklist-head { justify-content: space-between; margin-bottom: 8px; }
+.ov2-checklist-heading h2 { font-size: 15px; }
+.ov2-checklist-count, .ov2-checklist-settings { color: var(--soft); font-size: 12px; }
+.ov2-checklist-settings select { min-height: 32px; border: 1px solid var(--border-hover); border-radius: 6px; padding: 3px 6px; background: var(--surface2); color: var(--text); font: inherit; }
+.ov2-checklist-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+.ov2-checklist-items li { display: flex; align-items: center; min-width: 0; min-height: 34px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface2); }
+.ov2-checklist-items input { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0 8px; accent-color: var(--accent); cursor: pointer; }
+.ov2-checklist-items a { flex: 1; padding: 7px 7px 7px 0; color: var(--text); font-size: 13px; text-decoration: none; }
+.ov2-checklist-items a:hover { color: var(--accent); text-decoration: underline; }
+.ov2-checklist-items input:checked + a { color: var(--soft); }
+.ov2-checklist-items input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* Mini Intelligent Portal: recovered shortcuts, shared portal for all categories. */
 .ov2-mini-portal { margin-bottom: 24px; scroll-margin-top: 24px; }
 .ov2-portal-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 12px; }
