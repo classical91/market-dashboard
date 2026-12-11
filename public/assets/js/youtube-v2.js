@@ -750,6 +750,31 @@
       return res.json();
     }
 
+    function renderFeedHealth(meta) {
+      var health = meta?.feedHealth;
+      var panel = document.getElementById("ytFeedHealth");
+      panel.hidden = !health;
+      if (!health) return;
+      var rows = [
+        ["Tracked sources", meta.trackedSources],
+        ["Sources in this view", health.requested],
+        ["Available", health.available],
+        ["Showing cached uploads", health.cached],
+        ["Unavailable", health.failed],
+        ["Estimated API units today (Pacific time)", health.quota.used.toLocaleString() + " / " + health.quota.budget.toLocaleString()],
+        ["Live status", meta.quotaCoolingDown ? "API cooling down" : meta.liveDetection],
+      ];
+      var metrics = document.getElementById("ytFeedHealthMetrics");
+      metrics.replaceChildren();
+      rows.forEach(function (row) {
+        var label = document.createElement("dt");
+        var value = document.createElement("dd");
+        label.textContent = row[0];
+        value.textContent = row[1];
+        metrics.append(label, value);
+      });
+    }
+
     function describeFeed(data) {
       var checked = new Date(data.meta?.generatedAt);
       var note = isNaN(checked.getTime()) ? "Feed loaded." : "Feed checked at " + checked.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".";
@@ -1244,6 +1269,7 @@
       try {
         var data = await fetchJson("/api/youtube/channels?categoryId=" + encodeURIComponent(categoryId), signal);
         if (signal.aborted) return;
+        renderFeedHealth(data?.meta);
         if (!data || !data.channels || !data.channels.length) {
           var name = data?.selectedCategory?.name;
           var message = categoryId === "all"

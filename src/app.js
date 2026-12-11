@@ -341,6 +341,8 @@ function createApp() {
     ttls: config.youtube.ttls,
     maxVideosPerChannel: config.youtube.maxVideosPerChannel,
     requestTimeoutMs: config.youtube.requestTimeoutMs,
+    dailyBudget: config.youtube.dailyBudget,
+    liveReserve: config.youtube.liveReserve,
     quotaCooldownMs: config.youtube.quotaCooldownMs,
     liveSearchEnabled: config.youtube.liveSearchEnabled,
   });
