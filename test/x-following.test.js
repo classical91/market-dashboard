@@ -186,3 +186,22 @@ test("CSV export neutralises spreadsheet formulas in display names", () => {
   const line = csv.split("\n")[1];
   assert.match(line, /^a,"'=HYPERLINK\(""x""\)",never,,3,no,https:\/\/x\.com\/a$/);
 });
+
+test("browser filter supports multi-year windows", () => {
+  const { inactiveRows } = require("../public/assets/js/x-following.js");
+  const follows = [
+    { handle: "two", lastPostAt: new Date(NOW - 800 * DAY).toISOString() },
+    { handle: "six", lastPostAt: new Date(NOW - 6 * 365 * DAY).toISOString() },
+  ];
+  assert.deepStrictEqual(inactiveRows(follows, { now: NOW, minDays: 1825 }).map((r) => r.handle), ["six"]);
+  // Out-of-range input is clamped, not reset to the 90-day default.
+  assert.deepStrictEqual(inactiveRows(follows, { now: NOW, minDays: 99999 }).map((r) => r.handle), []);
+});
+
+test("window label reads whole years as years", () => {
+  const { windowLabel } = require("../public/assets/js/x-following.js");
+  assert.strictEqual(windowLabel(1825), "5 years");
+  assert.strictEqual(windowLabel(365), "1 year");
+  assert.strictEqual(windowLabel(90), "90 days");
+  assert.strictEqual(windowLabel(400), "400 days");
+});
