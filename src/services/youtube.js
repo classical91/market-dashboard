@@ -447,7 +447,7 @@ class YouTubeIntelligenceService {
             title: item.snippet?.title || "Untitled",
             // videoPublishedAt is the video's own date; snippet.publishedAt is
             // when it was added to the playlist, which drifts on re-uploads.
-            publishedAt: toIso(item.contentDetails?.videoPublishedAt || item.snippet?.publishedAt),
+            publishedAt: toIso(item.contentDetails?.videoPublishedAt),
             url: `https://www.youtube.com/watch?v=${videoId}`,
             thumbnail: bestThumbnail(item.snippet?.thumbnails, videoId),
           };

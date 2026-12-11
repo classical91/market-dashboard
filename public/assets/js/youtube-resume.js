@@ -59,21 +59,21 @@
       }
     }
 
-    function writeLocal(id, seconds, duration) {
+    function writeLocal(id, seconds, duration, sampledAt) {
       if (!storage) return;
       var all = readLocal();
       delete all[id];
-      if (resumable(seconds, duration)) all[id] = { s: seconds, d: duration, t: Date.now() };
+      if (resumable(seconds, duration)) all[id] = { s: seconds, d: duration, t: sampledAt };
       var ids = Object.keys(all);
       ids.slice(0, Math.max(0, ids.length - LOCAL_LIMIT)).forEach(function (old) { delete all[old]; });
       try { storage.setItem(LOCAL_KEY, JSON.stringify(all)); } catch (err) { /* best effort */ }
     }
 
-    function sendServer(id, seconds, duration) {
+    function sendServer(id, seconds, duration, sampledAt) {
       if (!fetchImpl || !enabled()) return;
       var h = Object.assign({ "Content-Type": "application/json" }, headers());
       var payload = { seconds: seconds, duration: duration };
-      if (options.metadata) Object.assign(payload, options.metadata(id));
+      if (options.metadata) Object.assign(payload, options.metadata(id, sampledAt));
       try {
         // keepalive lets the save finish while the tab is closing.
         var sent = fetchImpl(url(id), {
@@ -99,8 +99,8 @@
       // jumps there; that is not the viewer rewinding to the start.
       if (current.from && seconds < MIN_RESUME_SECONDS && !current.ended) return;
       current.saved = seconds;
-      writeLocal(current.id, seconds, Math.floor(current.duration || 0));
-      sendServer(current.id, seconds, Math.floor(current.duration || 0));
+      writeLocal(current.id, seconds, Math.floor(current.duration || 0), current.sampledAt);
+      sendServer(current.id, seconds, Math.floor(current.duration || 0), current.sampledAt);
     }
 
     /** Seconds to start `id` from: the newer of the server and local copies, or 0. */
@@ -144,11 +144,18 @@
       if (data.event === "onStateChange") state = info;
       if (data.event === "infoDelivery" && info && typeof info === "object") {
         if (typeof info.duration === "number" && info.duration > 0) current.duration = info.duration;
-        if (typeof info.currentTime === "number") current.seconds = info.currentTime;
+        if (typeof info.currentTime === "number" && info.currentTime !== current.seconds) {
+          current.seconds = info.currentTime;
+          current.sampledAt = Date.now();
+        }
         if (typeof info.playerState === "number") state = info.playerState;
       }
       if (state === 1) { current.started = true; current.ended = false; }
-      if (state === 0 && current.duration) { current.started = current.ended = true; current.seconds = current.duration; }
+      if (state === 0 && current.duration) {
+        current.started = current.ended = true;
+        current.seconds = current.duration;
+        current.sampledAt = Date.now();
+      }
       if (state === 2 || state === 0) { save(); return; } // paused or ended
       if (current.seconds >= 0 && Math.abs(current.seconds - current.saved) >= SAVE_EVERY_SECONDS) save();
     }
