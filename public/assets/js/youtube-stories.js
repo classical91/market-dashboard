@@ -51,15 +51,15 @@
       var options = (candidates.get(item.channelCategory) || []).filter(function (option) {
         return row.time >= option.rows[0].time - MAX_GAP;
       });
-      var group = isolated[id] ? null : options.find(function (option) {
-        return option.rows.every(function (other) { return !isolated[other.item.video.id] && related(row, other); });
+      var group = isolated[id] === true ? null : options.find(function (option) {
+        return option.rows.every(function (other) { return isolated[other.item.video.id] !== true && related(row, other); });
       });
       candidates.set(item.channelCategory, options);
       if (group) group.rows.push(row);
       else {
         group = { rows: [row] };
         groups.push(group);
-        if (!isolated[id]) candidates.set(item.channelCategory, options.concat(group));
+        if (isolated[id] !== true) candidates.set(item.channelCategory, options.concat(group));
       }
     });
 
@@ -68,7 +68,7 @@
       var rows = group.rows;
       var members = rows.map(function (row) { return row.item; });
       var ids = members.map(function (item) { return item.video.id; });
-      var known = ids.slice().reverse().map(function (id) { return membership[id]; }).filter(Boolean);
+      var known = ids.slice().reverse().map(function (id) { return Object.hasOwn(membership, id) ? membership[id] : null; }).filter(Boolean);
       var id = known.find(function (key) { return !allocated.has(key); }) || "story-" + ids.at(-1);
       if (allocated.has(id)) id = "separate-" + ids[0];
       allocated.add(id);

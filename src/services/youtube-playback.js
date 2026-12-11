@@ -60,7 +60,10 @@ class YoutubePlaybackStore {
 
   _read() {
     const stored = readJsonStore(this._file, this._logger, "[YoutubePlayback]");
-    return { positions: stored?.positions || {}, viewing: stored?.viewing || {} };
+    return {
+      positions: Object.assign(Object.create(null), stored?.positions),
+      viewing: Object.assign(Object.create(null), stored?.viewing),
+    };
   }
 
   _write(update) {
@@ -137,7 +140,10 @@ class YoutubePlaybackStore {
       const entry = data.viewing[videoId] ||= {};
       entry.updatedAt = at;
       this._remember(entry, video);
-      if (action === "save" || action === "unsave") entry.saved = action === "save";
+      if (action === "save" || action === "unsave") {
+        entry.saved = action === "save";
+        entry.savedAt = entry.saved ? at : null;
+      }
       if (action === "summary-read") entry.summaryRead = true;
       if (action === "watched" || action === "unwatched") {
         const watched = action === "watched";
