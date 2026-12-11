@@ -203,3 +203,11 @@ test("summary routes: GET reads the cache, POST is admin-gated and generates", a
   res = await originalFetch(`${base}/api/youtube/summary/not-an-id`);
   assert.equal(res.status, 400);
 });
+
+test("enforces an on-demand generation budget while allowing cached reads", async () => {
+  const service = makeService(async () => geminiOk("TL;DR: Test"), { dailyLimit: 1 });
+  await service.summarize(VIDEO);
+  assert.equal((await service.summarize(VIDEO)).cached, true);
+  await assert.rejects(service.summarize(VIDEO, { refresh: true }), { code: "daily-limit" });
+  assert.ok(service.getCached(VIDEO));
+});
