@@ -61,6 +61,31 @@ test("the store rejects bad input and keeps only the most recent videos", () => 
   assert.equal(store.get("ccccccccccc").seconds, 100);
 });
 
+test("migrates resume data and imports legacy opens independently of completion and saves", () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "md-viewing-migration-"));
+  const updatedAt = new Date(Date.now() - 1000).toISOString();
+  fs.writeFileSync(path.join(dataDir, "youtube-playback.json"), JSON.stringify({
+    version: 1, positions: { [VIDEO]: { seconds: 300, duration: 1000, updatedAt } },
+  }));
+  const store = newStore({ dataDir });
+  store.importLegacy([VIDEO, OTHER]);
+  assert.equal(store.list().find((item) => item.videoId === OTHER).viewingStatus, "unwatched");
+  assert.equal(store.list().find((item) => item.videoId === VIDEO).completionPercent, 30);
+  store.update(VIDEO, { action: "save", video: { title: "Example" } });
+  store.update(VIDEO, { action: "summary-read" });
+  assert.equal(store.get(VIDEO).seconds, 300);
+  store.update(VIDEO, { action: "watched" });
+  store.save(VIDEO, { seconds: 12, duration: 1000, sampledAt: updatedAt });
+  const [entry] = newStore({ dataDir }).list();
+  assert.equal(entry.viewingStatus, "completed");
+  assert.equal(entry.saved, true);
+  assert.equal(entry.summaryRead, true);
+  assert.equal(entry.completionPercent, 100);
+  store.update(VIDEO, { action: "unwatched" });
+  assert.equal(store.list()[0].saved, true);
+  assert.equal(store.list()[0].viewingStatus, "unwatched");
+});
+
 let server;
 let base;
 let cookie;

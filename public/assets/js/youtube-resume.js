@@ -26,7 +26,7 @@
   var FINISHED_FRACTION = 0.97;
 
   function finished(seconds, duration) {
-    return duration > 0 && (seconds >= duration - FINISHED_TAIL_SECONDS || seconds >= duration * FINISHED_FRACTION);
+    return duration > 0 && (seconds >= duration - Math.min(FINISHED_TAIL_SECONDS, duration * 0.1) || seconds >= duration * FINISHED_FRACTION);
   }
 
   function resumable(seconds, duration) {
@@ -72,16 +72,20 @@
     function sendServer(id, seconds, duration) {
       if (!fetchImpl || !enabled()) return;
       var h = Object.assign({ "Content-Type": "application/json" }, headers());
+      var payload = { seconds: seconds, duration: duration };
+      if (options.metadata) Object.assign(payload, options.metadata(id));
       try {
         // keepalive lets the save finish while the tab is closing.
         var sent = fetchImpl(url(id), {
           method: "POST",
           headers: h,
-          body: JSON.stringify({ seconds: seconds, duration: duration }),
+          body: JSON.stringify(payload),
           keepalive: true,
           credentials: options.credentials || "same-origin",
         });
-        if (sent && sent.catch) sent.catch(function () { /* the local copy still has it */ });
+        if (sent && sent.then) sent.then(function (response) {
+          if (response.ok && options.onSaved) options.onSaved();
+        }).catch(function () { /* the local copy still has it */ });
       } catch (err) { /* the local copy still has it */ }
     }
 

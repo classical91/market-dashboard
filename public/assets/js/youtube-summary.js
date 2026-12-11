@@ -147,6 +147,19 @@
     regenButton.type = "button";
     var doneButton = el("button", "yts-button yts-primary", "Close");
     doneButton.type = "button";
+    var readButton = el("button", "yts-button", "Mark summary read");
+    readButton.type = "button";
+    readButton.hidden = true;
+    actions.appendChild(readButton);
+    readButton.addEventListener("click", function () {
+      readButton.disabled = true;
+      options.onRead().then(function () {
+        readButton.textContent = "Summary marked read";
+      }).catch(function (error) {
+        readButton.disabled = false;
+        meta.textContent = error.message;
+      });
+    });
     actions.appendChild(copyButton);
     actions.appendChild(regenButton);
     actions.appendChild(doneButton);
@@ -160,6 +173,7 @@
 
     function showActions(ready) {
       copyButton.hidden = !ready;
+      readButton.hidden = !ready || !options.onRead;
       regenButton.hidden = !ready;
     }
 
