@@ -22,12 +22,17 @@
   var DAYS_KEY = "xFollowingDays";
   var NEVER_KEY = "xFollowingNever";
   var DAY_MS = 24 * 60 * 60 * 1000;
+  // X launched in 2006, so twenty years covers every possible silence.
+  var MAX_DAYS = 7300;
   var HANDLE_PATTERN = /^[A-Za-z0-9_]{1,15}$/;
   var PRESETS = [
     { days: 30, label: "30d" },
     { days: 90, label: "90d" },
     { days: 180, label: "6m" },
     { days: 365, label: "1y" },
+    { days: 730, label: "2y" },
+    { days: 1095, label: "3y" },
+    { days: 1825, label: "5y" },
   ];
 
   // Survives the dialog closing; reset only by a new scan.
@@ -42,7 +47,7 @@
 
   function clampDays(value) {
     var days = Math.floor(Number(value));
-    return days >= 1 ? Math.min(days, 3650) : 90;
+    return days >= 1 ? Math.min(days, MAX_DAYS) : 90;
   }
 
   function daysSilent(row, now) {
@@ -79,6 +84,15 @@
     if (value >= 1e6) return (value / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
     if (value >= 1e4) return Math.round(value / 1e3) + "K";
     return value.toLocaleString();
+  }
+
+  /** "730" reads as "2 years", "90" as "90 days". */
+  function windowLabel(days) {
+    if (days >= 365 && days % 365 === 0) {
+      var years = days / 365;
+      return years + (years === 1 ? " year" : " years");
+    }
+    return days + (days === 1 ? " day" : " days");
   }
 
   function silentLabel(row) {
@@ -130,7 +144,7 @@
         "</div>" +
         '<div class="x-following-row x-following-row--filters">' +
           '<label class="x-following-days"><span>Silent</span>' +
-            '<input type="number" class="manage-input" min="1" max="3650" step="1" aria-label="Minimum days silent" />' +
+            '<input type="number" class="manage-input" min="1" max="' + MAX_DAYS + '" step="1" aria-label="Minimum days silent" />' +
             "<span>days+</span></label>" +
           '<div class="x-following-presets" role="group" aria-label="Preset inactivity windows">' +
             PRESETS.map(function (p) {
@@ -200,7 +214,7 @@
 
       var summary =
         "<strong>" + rows.length.toLocaleString() + "</strong> of " + scan.scannedCount.toLocaleString() +
-        " follows (" + pct + "%) silent " + days + "+ days" + (neverInput.checked ? " or never posted" : "") +
+        " follows (" + pct + "%) silent " + windowLabel(days) + "+" + (neverInput.checked ? " or never posted" : "") +
         ". @" + esc(scan.handle) + ", scanned " + esc(new Date(scan.fetchedAt).toLocaleString()) +
         (scan.cached ? " (cached)" : "") + ".";
       if (scan.truncated) {
@@ -215,7 +229,7 @@
       if (!rows.length) {
         resultsEl.innerHTML = UI.emptyState(
           "Everyone you follow is active",
-          "No account has been silent for " + days + " days or more. Try a shorter window."
+          "No account has been silent for " + windowLabel(days) + " or more. Try a shorter window."
         );
         return;
       }
@@ -336,5 +350,5 @@
     };
   }
 
-  return { mount: mount, inactiveRows: inactiveRows, toCsv: toCsv, csvCell: csvCell };
+  return { mount: mount, windowLabel: windowLabel, inactiveRows: inactiveRows, toCsv: toCsv, csvCell: csvCell };
 });
