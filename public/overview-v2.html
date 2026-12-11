@@ -50,6 +50,33 @@
       </div>
     </header>
 
+    <section class="ov2-checklist" id="market-checklist" aria-labelledby="market-checklist-title">
+      <div class="ov2-checklist-head">
+        <div class="ov2-checklist-heading">
+          <h2 id="market-checklist-title">Market checklist</h2>
+          <span class="ov2-checklist-count" id="market-checklist-count" role="status">0 of 6 reviewed</span>
+        </div>
+        <div class="ov2-checklist-settings">
+          <span id="market-checklist-next"></span>
+          <label for="market-checklist-cadence">Reset</label>
+          <select id="market-checklist-cadence" aria-describedby="market-checklist-next">
+            <option value="1">Daily</option>
+            <option value="2">Every 2 days</option>
+            <option value="7">Weekly</option>
+            <option value="14">Every 2 weeks</option>
+          </select>
+        </div>
+      </div>
+      <ul class="ov2-checklist-items">
+        <li><input type="checkbox" value="matrix" aria-label="Mark Market matrix reviewed" /><a href="#market-matrix">Market matrix</a></li>
+        <li><input type="checkbox" value="macro" aria-label="Mark Macro indicators reviewed" /><a href="/market-intel.html#macro-indicators">Macro indicators</a></li>
+        <li><input type="checkbox" value="crypto" aria-label="Mark Crypto markets reviewed" /><a href="/crypto.html">Crypto markets</a></li>
+        <li><input type="checkbox" value="news" aria-label="Mark News desks reviewed" /><a href="#ov2-news">News desks</a></li>
+        <li><input type="checkbox" value="screeners" aria-label="Mark Screeners reviewed" /><a href="#ov2-grid">Screeners</a></li>
+        <li><input type="checkbox" value="open-interest" aria-label="Mark Open interest reviewed" /><a href="#cross-market-oi">Open interest</a></li>
+      </ul>
+    </section>
+
     <!-- System status: Active Trades and Potential Trades (same data as the Generation Log lists), My Layouts, My Presets. -->
     <div class="ov2-system" id="ov2-system" aria-label="System status"></div>
 
@@ -513,6 +540,7 @@
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/screener-ui.js"></script>
 <script src="/assets/js/overview-v2-model.js"></script>
+<script src="/assets/js/overview-v2-checklist.js"></script>
 <script src="/assets/js/overview-v2.js"></script>
 <script src="/assets/js/briefing-freshness.js"></script>
 <script src="/assets/js/briefing-markdown.js"></script>
