@@ -44,10 +44,11 @@
 
   var THEME_SCOPE = "theme";
   var ALL_SCOPE = "all";
-  // Not a list of tracked accounts: who among the accounts *you* follow on X
-  // has gone quiet (x-following.js). Lives here because pruning follows is
-  // account housekeeping, and the dialog is where that already happens.
-  var INACTIVE_SCOPE = "inactive";
+  // Not a list of tracked accounts: analysis of the accounts *you* follow on X
+  // (x-following.js: who has gone quiet, and a ranking by follower count).
+  // Lives here because pruning follows is account housekeeping, and the
+  // dialog is where that already happens.
+  var FOLLOWING_SCOPE = "following";
 
   function normalizeHandle(value) {
     return String(value == null ? "" : value).trim().replace(/^@+/, "").trim();
@@ -251,10 +252,10 @@
     var scopeAll = el(doc, "button", "manage-scope-tab", "");
     scopeAll.type = "button";
     scopeAll.setAttribute("role", "tab");
-    var scopeInactive = el(doc, "button", "manage-scope-tab", "Inactive follows");
+    var scopeInactive = el(doc, "button", "manage-scope-tab", "Following");
     scopeInactive.type = "button";
     scopeInactive.setAttribute("role", "tab");
-    scopeInactive.title = "Accounts you follow on X that haven't posted recently";
+    scopeInactive.title = "Analyze the accounts you follow on X: who has gone quiet, and who has the fewest followers";
     scopeBar.appendChild(scopeTheme);
     scopeBar.appendChild(scopeAll);
     scopeBar.appendChild(scopeInactive);
@@ -364,12 +365,12 @@
     }
 
     function syncHead() {
-      var inactive = scope === INACTIVE_SCOPE;
+      var inactive = scope === FOLLOWING_SCOPE;
       box.classList.toggle("manage-box--wide", inactive);
       markTab(scopeInactive, inactive);
       if (!template) {
         headSubtitle.textContent = inactive
-          ? "Accounts you follow on X that haven't posted recently."
+          ? "The accounts you follow on X: who has gone quiet, and who has the fewest followers."
           : "Accounts the dashboard tracks and fetches.";
         // Without a theme there is one tracked list, so one tab stands for it.
         scopeTheme.hidden = true;
@@ -379,7 +380,7 @@
       }
       scopeTheme.hidden = false;
       headSubtitle.textContent = inactive
-        ? "Accounts you follow on X that haven't posted recently."
+        ? "The accounts you follow on X: who has gone quiet, and who has the fewest followers."
         : "Editing " + template.name + " — the theme selected on the page.";
       var inTheme = accountsInTemplate(accounts, template).length;
       scopeTheme.textContent = "In " + template.name + " (" + inTheme + ")";
@@ -605,7 +606,7 @@
 
     function setScope(next) {
       scope = next;
-      var inactive = scope === INACTIVE_SCOPE;
+      var inactive = scope === FOLLOWING_SCOPE;
       form.hidden = inactive;
       status.hidden = inactive;
       listBar.hidden = inactive;
@@ -622,7 +623,7 @@
 
     scopeTheme.addEventListener("click", function () { setScope(THEME_SCOPE); });
     scopeAll.addEventListener("click", function () { setScope(ALL_SCOPE); });
-    scopeInactive.addEventListener("click", function () { setScope(INACTIVE_SCOPE); });
+    scopeInactive.addEventListener("click", function () { setScope(FOLLOWING_SCOPE); });
 
     function readJson(res) {
       return res.json().then(

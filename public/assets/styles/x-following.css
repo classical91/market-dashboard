@@ -76,3 +76,21 @@
   .x-following-tag { margin: 2px 0 0; }
   .x-following-table th, .x-following-table td { padding: 7px 8px; }
 }
+
+/* Inactive / By followers view switch. */
+.x-following-views {
+  display: inline-flex; gap: 2px; padding: 2px; justify-self: start;
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.x-following-views button {
+  min-height: 30px; padding: 4px 14px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.x-following-views button:hover { color: var(--text); background: rgba(255,255,255,.05); }
+.x-following-views button[aria-pressed="true"] {
+  color: var(--text); background: rgba(255,255,255,.08);
+  box-shadow: inset 0 0 0 1px var(--x-hl, var(--accent, var(--blue)));
+}
+.x-following-views button:focus-visible { outline: 2px solid var(--x-hl, var(--blue)); outline-offset: 1px; }
+.x-following-filters { display: grid; gap: 8px; }
+.x-following-table td.x-following-rank { width: 1%; color: var(--muted); }
