@@ -120,6 +120,20 @@ test("YouTube Intelligence's playback route needs the owner session", async () =
   assert.equal(bad.status, 400);
 });
 
+test("viewing library and updates require the owner session and are shared across requests", async () => {
+  const endpoint = `${base}/api/youtube/playback`;
+  const headers = { Accept: "application/json", "Content-Type": "application/json" };
+  const action = { method: "PATCH", headers, body: JSON.stringify({ action: "save", video: { title: "Library item" } }) };
+  assert.equal((await fetch(endpoint, { headers })).status, 401);
+  assert.equal((await fetch(`${endpoint}/${OTHER}`, action)).status, 401);
+  assert.equal((await fetch(`${endpoint}/${OTHER}`, { ...action, headers: { ...headers, Cookie: cookie } })).status, 200);
+  const { videos } = await (await fetch(endpoint, { headers: { ...headers, Cookie: cookie } })).json();
+  const item = videos.find((row) => row.videoId === OTHER);
+  assert.equal(item.saved, true);
+  assert.equal(item.viewingStatus, "unwatched");
+  assert.equal(item.title, "Library item");
+});
+
 test("Archaeo's route shares the same positions, behind the sync key", async () => {
   const origin = { Origin: "https://archaeo.example" };
   const noKey = await fetch(`${base}/api/public-playback/${VIDEO}`, { headers: origin });

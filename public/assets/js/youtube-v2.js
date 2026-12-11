@@ -685,8 +685,8 @@
     var resume = window.YoutubeResume ? window.YoutubeResume.create({
       url: function (id) { return "/api/youtube/playback/" + encodeURIComponent(id); },
       headers: viewingHeaders,
-      metadata: function (id) { return { sampledAt: new Date().toISOString(), video: videoMetadata.get(id) }; },
-      onSaved: function () { loadViewing(false); },
+      metadata: function (id, sampledAt) { return { sampledAt: new Date(sampledAt).toISOString(), video: videoMetadata.get(id) }; },
+      onSaved: function () { if (!playingId) loadViewing(false); },
     }) : null;
     var playToken = 0;
     var endedFor = null;
@@ -732,6 +732,7 @@
       document.getElementById("ytCatchUpLink").toggleAttribute("aria-current", catchUp);
       document.getElementById("ytAllVideos").toggleAttribute("aria-current", !catchUp);
       renderBriefing();
+      if (catchUp && window.location.hash === "#" + briefingPanel.id) briefingPanel.scrollIntoView({ block: "start" });
     }
 
     function briefingElement(tag, label) {
@@ -890,7 +891,11 @@
         };
         if (details.open) fill();
         function fill() {
-          var list = entries.filter(section[1]).map(function (entry) {
+          var selected = entries.filter(section[1]);
+          if (section[0] === "ytSavedVideos") {
+            selected.sort(function (a, b) { return (b.savedAt || "").localeCompare(a.savedAt || ""); });
+          }
+          var list = selected.map(function (entry) {
             return available.get(entry.videoId) || toItem({
               ...entry, id: entry.videoId, title: entry.title || "YouTube video", state: "video",
             });
@@ -1062,7 +1067,6 @@
       syncMenu();
       renderQueue();
       if (restoreFocus) (card || search).focus();
-      loadViewing(false);
     }
 
     /* ---- Movie mode menu ----
