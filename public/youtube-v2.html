@@ -46,6 +46,16 @@
           <option value="30">30 days</option>
         </select>
       </label>
+      <label class="yt-filter-label" id="ytViewingFilter" hidden>
+        Viewing status
+        <select id="ytViewingStatus">
+          <option value="all">All</option>
+          <option value="unwatched">Unwatched</option>
+          <option value="in_progress">In progress</option>
+          <option value="completed">Completed</option>
+          <option value="saved">Saved</option>
+        </select>
+      </label>
       <label class="yt-filter-label">
         Sort uploads
         <select id="ytUploadSort">
@@ -119,6 +129,21 @@
         <ol class="yt-queue-list" id="ytQueueList" aria-label="Queued videos"></ol>
       </section>
     </div>
+
+    <section class="yt-section" id="ytLibrary" aria-label="Viewing library" hidden>
+      <details>
+        <summary>Continue Watching</summary>
+        <div id="ytContinueWatching"></div>
+      </details>
+      <details>
+        <summary>Saved Videos</summary>
+        <div id="ytSavedVideos"></div>
+      </details>
+      <details>
+        <summary>Watch History</summary>
+        <div id="ytWatchHistory"></div>
+      </details>
+    </section>
 
     <div class="yt-streams">
       <section class="yt-section" id="yt-live" aria-labelledby="ytLiveHeading">
