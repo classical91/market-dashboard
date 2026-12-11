@@ -67,9 +67,16 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     await page.locator("#ytSearch").fill("@marketdesk outlook");
     assert.equal(await page.locator(".yt-feed-card").count(), 1);
     assert.match(await page.locator("#ytFeedStatus").textContent(), /1 matching video/);
+    await page.evaluate(() => localStorage.setItem("yt:resume", JSON.stringify({ clip1234567: { s: 131, d: 1800, t: Date.now() } })));
     await page.locator(".yt-feed-card").click();
-    assert.match(await page.locator("#ytPlayer").getAttribute("src"), /embed\/clip1234567/);
+    await page.locator('#ytPlayer[src*="embed/clip1234567"][src*="start=131"]').waitFor();
+    const cast = page.getByRole("link", { name: "Cast on YouTube" });
+    assert.equal(await cast.getAttribute("href"), "https://www.youtube.com/watch?v=clip1234567");
+    assert.equal(await cast.getAttribute("target"), "_blank");
     assert.equal(await page.locator("#ytWatchTitle").evaluate((node) => node === document.activeElement), true);
+    await cast.evaluate((link) => link.addEventListener("click", (event) => event.preventDefault(), { once: true }));
+    await cast.click();
+    assert.equal(await cast.getAttribute("href"), "https://www.youtube.com/watch?v=clip1234567&t=131");
     await page.getByRole("button", { name: "Close player" }).click();
     assert.equal(await page.locator("#ytPlayer").getAttribute("src"), null);
     assert.equal(await page.locator(".yt-feed-card").evaluate((node) => node === document.activeElement), true);
