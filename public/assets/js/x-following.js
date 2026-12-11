@@ -1,6 +1,8 @@
 /*
- * Inactive follows: the "Inactive follows" tab of Manage Accounts on
- * X Intelligence (mounted by x-accounts-admin.js).
+ * Following: the "Following" tab of Manage Accounts on X Intelligence
+ * (mounted by x-accounts-admin.js). Two views of one scan of the accounts a
+ * handle follows: "Inactive" (silent for N days or never posted) and
+ * "By followers" (every follow ranked by follower count, fewest first).
  *
  * Scans the accounts a handle follows once (GET /api/x/following, admin-gated
  * because it spends X API credits) and then filters entirely in the browser:
@@ -21,6 +23,14 @@
   var HANDLE_KEY = "xFollowingHandle";
   var DAYS_KEY = "xFollowingDays";
   var NEVER_KEY = "xFollowingNever";
+  var VIEW_KEY = "xFollowingView";
+  var VIEW_INACTIVE = "inactive";
+  var VIEW_FOLLOWERS = "followers";
+  var DEFAULT_SORTS = {
+    inactive: { key: "silent", dir: "desc" },
+    // Smallest accounts first: the point of the ranking is spotting them.
+    followers: { key: "followers", dir: "asc" },
+  };
   var DAY_MS = 24 * 60 * 60 * 1000;
   // X launched in 2006, so twenty years covers every possible silence.
   var MAX_DAYS = 7300;
@@ -36,7 +46,11 @@
   ];
 
   // Survives the dialog closing; reset only by a new scan.
-  var state = { scan: null, sort: { key: "silent", dir: "desc" } };
+  var state = {
+    scan: null,
+    view: VIEW_INACTIVE,
+    sorts: { inactive: DEFAULT_SORTS.inactive, followers: DEFAULT_SORTS.followers },
+  };
 
   function store(key, value) {
     try { localStorage.setItem(key, value); } catch (e) { /* private mode */ }
@@ -61,22 +75,50 @@
     return row.silent === null ? Infinity : row.silent;
   }
 
+  function sortRows(rows, sort) {
+    var dir = sort.dir === "asc" ? 1 : -1;
+    return rows.sort(function (a, b) {
+      var av = sortValue(a, sort.key), bv = sortValue(b, sort.key);
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return a.handle.localeCompare(b.handle);
+    });
+  }
+
+  function withSilence(follows, now) {
+    return (follows || []).map(function (row) { return Object.assign({ silent: daysSilent(row, now) }, row); });
+  }
+
+  /** Every followed account, ranked by follower count (fewest first by default). */
+  function rankedRows(follows, options) {
+    var opts = options || {};
+    return sortRows(withSilence(follows, opts.now || Date.now()), opts.sort || DEFAULT_SORTS.followers);
+  }
+
+  /** Median and small-account counts for the ranking summary. */
+  function followerStats(follows) {
+    var counts = (follows || [])
+      .map(function (row) { return row.followers; })
+      .filter(function (n) { return typeof n === "number"; })
+      .sort(function (a, b) { return a - b; });
+    if (!counts.length) return { median: null, under1k: 0, under100: 0 };
+    var mid = Math.floor(counts.length / 2);
+    return {
+      median: counts.length % 2 ? counts[mid] : Math.round((counts[mid - 1] + counts[mid]) / 2),
+      under1k: counts.filter(function (n) { return n < 1000; }).length,
+      under100: counts.filter(function (n) { return n < 100; }).length,
+    };
+  }
+
   /** Accounts silent for at least `minDays` (plus never-posted if asked), sorted. */
   function inactiveRows(follows, options) {
     var opts = options || {};
     var now = opts.now || Date.now();
     var minDays = clampDays(opts.minDays);
-    var sort = opts.sort || { key: "silent", dir: "desc" };
-    var dir = sort.dir === "asc" ? 1 : -1;
-    return (follows || [])
-      .map(function (row) { return Object.assign({ silent: daysSilent(row, now) }, row); })
-      .filter(function (row) { return row.silent === null ? Boolean(opts.includeNever) : row.silent >= minDays; })
-      .sort(function (a, b) {
-        var av = sortValue(a, sort.key), bv = sortValue(b, sort.key);
-        if (av < bv) return -1 * dir;
-        if (av > bv) return 1 * dir;
-        return a.handle.localeCompare(b.handle);
-      });
+    var rows = withSilence(follows, now).filter(function (row) {
+      return row.silent === null ? Boolean(opts.includeNever) : row.silent >= minDays;
+    });
+    return sortRows(rows, opts.sort || DEFAULT_SORTS.inactive);
   }
 
   function formatNumber(value) {
@@ -99,7 +141,8 @@
     if (row.silent === null) return "Never posted";
     if (row.silent >= 730) return Math.floor(row.silent / 365) + " years";
     if (row.silent >= 60) return Math.floor(row.silent / 30) + " months";
-    return row.silent + " days";
+    if (row.silent === 0) return "Today";
+    return row.silent + (row.silent === 1 ? " day" : " days");
   }
 
   function silentClass(row) {
@@ -142,6 +185,11 @@
             'aria-label="Your X handle" spellcheck="false" maxlength="16" />' +
           '<button type="submit" class="manage-add x-following-scan">Scan</button>' +
         "</div>" +
+        '<div class="x-following-views" role="group" aria-label="View">' +
+          '<button type="button" data-view="inactive" aria-pressed="true">Inactive</button>' +
+          '<button type="button" data-view="followers" aria-pressed="false">By followers</button>' +
+        "</div>" +
+        '<div class="x-following-filters">' +
         '<div class="x-following-row x-following-row--filters">' +
           '<label class="x-following-days"><span>Silent</span>' +
             '<input type="number" class="manage-input" min="1" max="' + MAX_DAYS + '" step="1" aria-label="Minimum days silent" />' +
@@ -153,6 +201,7 @@
           "</div>" +
         "</div>" +
         '<label class="x-following-check"><input type="checkbox" class="x-following-never" /> Include accounts that never posted</label>' +
+        "</div>" +
       "</form>" +
       '<div class="manage-status x-following-status" role="status"></div>' +
       '<div class="manage-list-bar x-following-bar" hidden>' +
@@ -167,6 +216,8 @@
     var daysInput = q(".x-following-days input");
     var presets = q(".x-following-presets");
     var neverInput = q(".x-following-never");
+    var views = q(".x-following-views");
+    var filters = q(".x-following-filters");
     var scanButton = q(".x-following-scan");
     var bar = q(".x-following-bar");
     var rescanButton = q(".x-following-rescan");
@@ -177,6 +228,7 @@
     handleInput.value = load(HANDLE_KEY) ? "@" + load(HANDLE_KEY) : "";
     daysInput.value = String(clampDays(load(DAYS_KEY) || 90));
     neverInput.checked = load(NEVER_KEY) !== "0";
+    if (load(VIEW_KEY) === VIEW_FOLLOWERS) state.view = VIEW_FOLLOWERS;
 
     function currentDays() { return clampDays(daysInput.value); }
 
@@ -188,20 +240,31 @@
     }
 
     function header(key, label, extraClass) {
-      var sort = state.sort;
+      var sort = state.sorts[state.view];
       var ariaSort = sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
       return '<th scope="col" class="' + (extraClass || "") + '" aria-sort="' + ariaSort + '">' +
         '<button type="button" data-sort="' + key + '">' + esc(label) + "</button></th>";
     }
 
     function currentRows() {
-      return state.scan
-        ? inactiveRows(state.scan.follows, { minDays: currentDays(), includeNever: neverInput.checked, sort: state.sort })
-        : [];
+      if (!state.scan) return [];
+      var sort = state.sorts[state.view];
+      return state.view === VIEW_FOLLOWERS
+        ? rankedRows(state.scan.follows, { sort: sort })
+        : inactiveRows(state.scan.follows, { minDays: currentDays(), includeNever: neverInput.checked, sort: sort });
+    }
+
+    function syncView() {
+      var ranking = state.view === VIEW_FOLLOWERS;
+      filters.hidden = ranking;
+      views.querySelectorAll("button").forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
+      });
     }
 
     function render() {
       syncPresets();
+      syncView();
       var scan = state.scan;
       if (!scan) {
         bar.hidden = true;
@@ -210,13 +273,26 @@
       }
       var rows = currentRows();
       var days = currentDays();
+      var ranking = state.view === VIEW_FOLLOWERS;
       var pct = scan.scannedCount ? Math.round((rows.length / scan.scannedCount) * 100) : 0;
-
-      var summary =
-        "<strong>" + rows.length.toLocaleString() + "</strong> of " + scan.scannedCount.toLocaleString() +
-        " follows (" + pct + "%) silent " + windowLabel(days) + "+" + (neverInput.checked ? " or never posted" : "") +
-        ". @" + esc(scan.handle) + ", scanned " + esc(new Date(scan.fetchedAt).toLocaleString()) +
+      var scanned = " @" + esc(scan.handle) + ", scanned " + esc(new Date(scan.fetchedAt).toLocaleString()) +
         (scan.cached ? " (cached)" : "") + ".";
+
+      var summary;
+      if (ranking) {
+        var stats = followerStats(scan.follows);
+        var sort = state.sorts.followers;
+        summary =
+          "<strong>" + rows.length.toLocaleString() + "</strong> follows ranked by " +
+          (sort.key === "followers" ? "followers, " + (sort.dir === "asc" ? "fewest" : "most") + " first" : "your chosen column") +
+          ". Median " + esc(formatNumber(stats.median)) + " followers; " +
+          stats.under1k.toLocaleString() + " under 1K, " + stats.under100.toLocaleString() + " under 100." + scanned;
+      } else {
+        summary =
+          "<strong>" + rows.length.toLocaleString() + "</strong> of " + scan.scannedCount.toLocaleString() +
+          " follows (" + pct + "%) silent " + windowLabel(days) + "+" + (neverInput.checked ? " or never posted" : "") +
+          "." + scanned;
+      }
       if (scan.truncated) {
         summary += ' <span class="is-warn">Only the first ' + scan.scannedCount.toLocaleString() + " of " +
           Number(scan.followingCount).toLocaleString() + " follows were scanned.</span>";
@@ -226,6 +302,10 @@
       bar.hidden = false;
       exportButton.disabled = rows.length === 0;
 
+      if (!rows.length && ranking) {
+        resultsEl.innerHTML = UI.emptyState("No follows found", "@" + scan.handle + " doesn't follow any accounts X returned.");
+        return;
+      }
       if (!rows.length) {
         resultsEl.innerHTML = UI.emptyState(
           "Everyone you follow is active",
@@ -234,9 +314,10 @@
         return;
       }
 
-      var body = rows.map(function (row) {
+      var body = rows.map(function (row, index) {
         var url = "https://x.com/" + encodeURIComponent(row.handle);
         return "<tr>" +
+          (ranking ? '<td class="num x-following-rank">' + (index + 1) + "</td>" : "") +
           '<td><a href="' + url + '" target="_blank" rel="noopener">@' + esc(row.handle) + "</a>" +
             (row.protected ? '<span class="x-following-tag">protected</span>' : "") +
             '<span class="x-following-sub">' + esc(row.name) + "</span></td>" +
@@ -248,7 +329,8 @@
 
       resultsEl.innerHTML =
         '<div class="x-following-table-wrap"><table class="x-following-table">' +
-        "<thead><tr>" + header("handle", "Account") + header("silent", "Silent for", "num") +
+        "<thead><tr>" + (ranking ? '<th scope="col" class="num">#</th>' : "") +
+        header("handle", "Account") + header("silent", ranking ? "Last post" : "Silent for", "num") +
         header("followers", "Followers", "num") + "</tr></thead><tbody>" + body + "</tbody></table></div>";
     }
 
@@ -305,7 +387,9 @@
       var blob = new Blob([toCsv(rows)], { type: "text/csv" });
       var link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = "inactive-follows-" + state.scan.handle + "-" + currentDays() + "d.csv";
+      link.download = state.view === VIEW_FOLLOWERS
+        ? "following-by-followers-" + state.scan.handle + ".csv"
+        : "inactive-follows-" + state.scan.handle + "-" + currentDays() + "d.csv";
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -337,9 +421,17 @@
       var button = event.target.closest("button[data-sort]");
       if (!button) return;
       var key = button.dataset.sort;
-      state.sort = state.sort.key === key
-        ? { key: key, dir: state.sort.dir === "asc" ? "desc" : "asc" }
-        : { key: key, dir: key === "handle" ? "asc" : "desc" };
+      var sort = state.sorts[state.view];
+      state.sorts[state.view] = sort.key === key
+        ? { key: key, dir: sort.dir === "asc" ? "desc" : "asc" }
+        : { key: key, dir: key === "handle" || (key === "followers" && state.view === VIEW_FOLLOWERS) ? "asc" : "desc" };
+      render();
+    });
+    views.addEventListener("click", function (event) {
+      var button = event.target.closest("button[data-view]");
+      if (!button || button.dataset.view === state.view) return;
+      state.view = button.dataset.view === VIEW_FOLLOWERS ? VIEW_FOLLOWERS : VIEW_INACTIVE;
+      store(VIEW_KEY, state.view);
       render();
     });
 
@@ -350,5 +442,13 @@
     };
   }
 
-  return { mount: mount, windowLabel: windowLabel, inactiveRows: inactiveRows, toCsv: toCsv, csvCell: csvCell };
+  return {
+    mount: mount,
+    windowLabel: windowLabel,
+    inactiveRows: inactiveRows,
+    rankedRows: rankedRows,
+    followerStats: followerStats,
+    toCsv: toCsv,
+    csvCell: csvCell,
+  };
 });

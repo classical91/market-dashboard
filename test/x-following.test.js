@@ -205,3 +205,20 @@ test("window label reads whole years as years", () => {
   assert.strictEqual(windowLabel(90), "90 days");
   assert.strictEqual(windowLabel(400), "400 days");
 });
+
+test("ranking view lists every follow by follower count, fewest first", () => {
+  const { rankedRows, followerStats } = require("../public/assets/js/x-following.js");
+  const follows = [
+    { handle: "big", followers: 450000, lastPostAt: new Date(NOW - DAY).toISOString() },
+    { handle: "tiny", followers: 12, lastPostAt: null },
+    { handle: "mid", followers: 2300, lastPostAt: new Date(NOW - 400 * DAY).toISOString() },
+  ];
+  // Active and inactive accounts alike: the ranking is not filtered by silence.
+  assert.deepStrictEqual(rankedRows(follows, { now: NOW }).map((r) => r.handle), ["tiny", "mid", "big"]);
+  assert.deepStrictEqual(
+    rankedRows(follows, { now: NOW, sort: { key: "followers", dir: "desc" } }).map((r) => r.handle),
+    ["big", "mid", "tiny"],
+  );
+  assert.deepStrictEqual(followerStats(follows), { median: 2300, under1k: 1, under100: 1 });
+  assert.deepStrictEqual(followerStats([]), { median: null, under1k: 0, under100: 0 });
+});
