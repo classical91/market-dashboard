@@ -379,6 +379,19 @@
     }
   }
 
+  function filterUploads(items, days, sort, now) {
+    var cutoff = now - Number(days) * 86400000;
+    return items.map(function (item) {
+      return { item: item, time: Date.parse(item.video.publishedAt) };
+    }).filter(function (entry) {
+      return days === "all" || (entry.time >= cutoff && entry.time <= now);
+    }).sort(function (a, b) {
+      if (!Number.isFinite(a.time)) return Number.isFinite(b.time) ? 1 : 0;
+      if (!Number.isFinite(b.time)) return -1;
+      return sort === "oldest" ? a.time - b.time : b.time - a.time;
+    }).map(function (entry) { return entry.item; });
+  }
+
   function render(roots, data, ctx, query) {
     var meta = data.meta || {};
     var failed = data.failedFeeds || [];
@@ -405,12 +418,13 @@
       return item.video.state !== "live" && item.video.state !== "upcoming";
     });
 
+    uploads = filterUploads(uploads, ctx.days, ctx.sort, Date.now());
     var searchTerms = query.toLowerCase().split(/\s+/).map(function (term) {
       return term.replace(/^@+/, "");
     }).filter(Boolean);
     var count = renderGrid(roots.live, live, emptyLiveText(meta, "live"), ctx, searchTerms);
     count += renderGrid(roots.upcoming, upcoming, emptyLiveText(meta, "upcoming"), ctx, searchTerms);
-    count += renderGrid(roots.uploads, uploads, "No videos found yet.", ctx, searchTerms);
+    count += renderGrid(roots.uploads, uploads, ctx.days === "all" ? "No videos found yet." : "No loaded uploads in this time range.", ctx, searchTerms);
     renderFailures(roots.uploads, failed);
     return count;
   }
@@ -531,6 +545,19 @@
     var copyLinkLabel = copyLinkButton ? copyLinkButton.innerHTML : "";
     var copyLinkTimer = null;
     var search = document.getElementById("ytSearch");
+    var publishedWithin = document.getElementById("ytPublishedWithin");
+    var uploadSort = document.getElementById("ytUploadSort");
+    [publishedWithin, uploadSort].forEach(function (control) {
+      var key = "yt:filter:" + control.id;
+      try {
+        var stored = safeStorage()?.getItem(key);
+        if (Array.from(control.options).some(function (option) { return option.value === stored; })) control.value = stored;
+      } catch (error) { /* best effort */ }
+      control.addEventListener("change", function () {
+        try { safeStorage()?.setItem(key, control.value); } catch (error) { /* best effort */ }
+        renderFeed();
+      });
+    });
     var select = document.getElementById("ytCategoryFilter");
     var refresh = document.getElementById("ytRefresh");
     var status = document.getElementById("ytFeedStatus");
@@ -588,9 +615,9 @@
 
     function renderFeed() {
       if (!payload) return;
-      var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, watched: watchedStore, onWatched: markWatched, summaryPreviews: payload.summaryPreviews };
+      var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, watched: watchedStore, onWatched: markWatched, summaryPreviews: payload.summaryPreviews, days: publishedWithin.value, sort: uploadSort.value };
       var count = render(roots, payload, ctx, search.value);
-      status.textContent = (search.value.trim() ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote;
+      status.textContent = (search.value.trim() ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote + " Uploads are limited to the recent videos available from each source.";
     }
 
     function setFeedMessage(message) {

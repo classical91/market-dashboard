@@ -77,6 +77,35 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.match(await page.locator("#ytFeedStatus").textContent(), /0 matching videos/);
   });
 
+  await t.test("publication filters include the cutoff, exclude missing dates and persist across categories", async (t) => {
+    const now = Date.parse("2026-11-15T12:00:00Z");
+    const fixture = { ...feed, videos: [
+      { ...videos[2], title: "Market at cutoff", publishedAt: new Date(now - 86400000).toISOString() },
+      { ...videos[2], id: "past1234567", title: "Market before cutoff", publishedAt: new Date(now - 86400001).toISOString() },
+      { ...videos[2], id: "none1234567", title: "Market without date", publishedAt: null },
+      { ...videos[2], id: "news1234567", title: "Market latest", publishedAt: new Date(now).toISOString() },
+    ] };
+    const page = await open(t, (url) => url.pathname === "/api/youtube/channels" ? { body: fixture } : undefined);
+    await page.clock.setFixedTime(now);
+    await ready(page);
+    await page.locator("#ytPublishedWithin").selectOption("1");
+    await page.locator("#ytUploadSort").selectOption("oldest");
+    await page.locator("#ytSearch").fill("market");
+    const titles = page.locator("#ytChannelFeeds .yt-feed-title");
+    assert.deepEqual(await titles.allTextContents(), ["Market at cutoff", "Market latest"]);
+    await page.locator("#ytSearch").fill("without date");
+    assert.equal(await titles.count(), 0);
+    await Promise.all([
+      page.waitForURL(/\/youtube\/markets$/),
+      page.locator("#ytCategoryPages").getByRole("link", { name: /Markets/ }).click(),
+    ]);
+    await page.locator("#ytRefresh").waitFor();
+    await ready(page);
+    assert.equal(await page.locator("#ytPublishedWithin").inputValue(), "1");
+    assert.equal(await page.locator("#ytUploadSort").inputValue(), "oldest");
+    assert.deepEqual(await titles.allTextContents(), ["Market at cutoff", "Market latest"]);
+  });
+
   await t.test("played videos are marked watched and stay marked after a reload", async (t) => {
     const page = await open(t);
     await ready(page);
