@@ -1053,3 +1053,7 @@ body.yts-open { overflow: hidden; }
 .yt-briefing-item h4 { margin: 0; }
 .yt-catch-up .yt-briefing-empty { display: none; }
 .yt-catch-up .yt-streams .yt-channel-videos { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+
+.yt-briefing-item summary { cursor: pointer; font-weight: 600; }
+.yt-briefing-item article { padding: 0.6rem 0; }
+.yt-briefing-item article button { margin-inline-end: 0.45rem; }
