@@ -255,6 +255,7 @@ const config = {
       apiKey: process.env.GEMINI_API_KEY || "",
       model: process.env.GEMINI_MODEL || "gemini-flash-latest",
       timeoutMs: parseNumber(process.env.GEMINI_SUMMARY_TIMEOUT_MS, 180000),
+      dailyLimit: parseNumber(process.env.GEMINI_SUMMARY_DAILY_LIMIT, 20),
       cacheTtlMs: parseNumber(process.env.GEMINI_SUMMARY_CACHE_MS, 30 * 24 * 60 * 60 * 1000),
     },
   },
