@@ -232,16 +232,24 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
   await t.test("Gemini summary popup renders, seeks the player and closes", async (t) => {
     const posts = [];
     const page = await open(t, (url, request) => {
+      if (url.pathname === "/api/youtube/channels") {
+        return { body: { ...feed, summaryPreviews: { clip1234567: "Cached takeaway." } } };
+      }
       if (!url.pathname.startsWith("/api/youtube/summary/")) return;
-      if (request.method() === "GET") return { body: { provider: "gemini", configured: true, summary: null } };
-      posts.push(url.pathname);
+      if (request.method() === "GET" && !posts.length) return { body: { provider: "gemini", configured: true, summary: null } };
+      if (request.method() === "POST") posts.push(url.pathname);
       return { body: { configured: true, summary: { videoId: "clip1234567", summary: "TL;DR: Rates matter.\n\n## Key points\n- [01:05] Fed holds <b>steady</b>\n\n## Market calls\n- None", model: "gemini-test", generatedAt: "2026-11-15T12:00:00Z", cached: false } } };
     });
     await ready(page);
     // Only finished uploads can be summarized: not the live or upcoming stream.
     assert.equal(await page.locator(".yt-summary-chip").count(), 1);
+    assert.match(await page.locator(".yt-summary-preview").textContent(), /Cached takeaway/);
     await page.getByRole("button", { name: "Summarize Weekly market outlook with Gemini" }).click();
     const dialog = page.getByRole("dialog", { name: "Weekly market outlook" });
+    const generate = dialog.getByRole("button", { name: "Generate summary" });
+    await generate.waitFor();
+    assert.deepEqual(posts, []);
+    await generate.click();
     await dialog.getByRole("heading", { name: "Key points" }).waitFor();
     assert.deepEqual(posts, ["/api/youtube/summary/clip1234567"]);
     assert.match(await dialog.locator(".yts-tldr").textContent(), /Rates matter/);

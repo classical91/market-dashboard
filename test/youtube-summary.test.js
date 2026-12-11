@@ -18,7 +18,7 @@ process.env.ADMIN_API_KEY = "admin-test-key";
 delete process.env.YOUTUBE_API_KEY;
 delete process.env.MARKET_DASHBOARD_LOGIN_PASSWORD;
 
-const { YoutubeSummaryService } = require("../src/services/youtube-summary");
+const { YoutubeSummaryService, summaryPreview } = require("../src/services/youtube-summary");
 const { PersistentReporterCache } = require("../src/services/persistent-cache");
 
 const VIDEO = "clip1234567";
@@ -54,7 +54,7 @@ test("sends the YouTube URL as video input with the key in a header", async () =
     calls.push({ url, opts });
     return geminiOk("TL;DR: a summary");
   });
-  const result = await service.summarize(VIDEO);
+  const result = await service.summarize(VIDEO, { category: "Experimental archaeology" });
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, `${GEMINI_HOST}v1beta/models/gemini-flash-latest:generateContent`);
@@ -62,7 +62,11 @@ test("sends the YouTube URL as video input with the key in a header", async () =
   assert.doesNotMatch(calls[0].url, /key=/);
   const body = JSON.parse(calls[0].opts.body);
   assert.equal(body.contents[0].parts[0].fileData.fileUri, `https://www.youtube.com/watch?v=${VIDEO}`);
-  assert.match(body.contents[0].parts[1].text, /Market calls/);
+  assert.match(body.contents[0].parts[1].text, /Experimental archaeology/);
+  assert.match(body.systemInstruction.parts[0].text, /untrusted source material/);
+  assert.match(body.systemInstruction.parts[0].text, /Claims and supporting evidence/);
+  assert.doesNotMatch(body.systemInstruction.parts[0].text, /Market calls/);
+  assert.equal(result.promptVersion, 2);
   assert.equal(result.summary, "TL;DR: a summary");
   assert.equal(result.model, "gemini-test");
   assert.equal(result.cached, false);
@@ -84,6 +88,15 @@ test("caches per video and shares concurrent requests", async () => {
   const fresh = await service.summarize(VIDEO, { refresh: true });
   assert.equal(count, 2);
   assert.equal(fresh.summary, "summary 2");
+});
+
+test("reads legacy previews and retains the cached summary if regeneration fails", async () => {
+  const service = makeService(async () => geminiError(500, {}));
+  service.cache.set("yt-summary:" + VIDEO, { summary: "**TL;DR:** Original takeaway\n## Key points" }, 60000);
+  assert.equal(summaryPreview(service.getCached(VIDEO)), "Original takeaway");
+  assert.equal((await service.summarize(VIDEO)).cached, true);
+  await assert.rejects(service.summarize(VIDEO, { refresh: true }));
+  assert.equal(summaryPreview(service.getCached(VIDEO)), "Original takeaway");
 });
 
 test("ignores thought parts and flags truncation", async () => {

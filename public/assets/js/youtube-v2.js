@@ -191,6 +191,13 @@
     }
 
     copy.appendChild(meta);
+    var preview = ctx.summaryPreviews && ctx.summaryPreviews[video.id];
+    if (preview) {
+      var previewText = document.createElement("p");
+      previewText.className = "yt-summary-preview";
+      previewText.textContent = "TL;DR · " + preview;
+      copy.appendChild(previewText);
+    }
     body.appendChild(copy);
     card.appendChild(thumb);
     card.appendChild(body);
@@ -581,7 +588,7 @@
 
     function renderFeed() {
       if (!payload) return;
-      var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, watched: watchedStore, onWatched: markWatched };
+      var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, watched: watchedStore, onWatched: markWatched, summaryPreviews: payload.summaryPreviews };
       var count = render(roots, payload, ctx, search.value);
       status.textContent = (search.value.trim() ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote;
     }
@@ -1252,6 +1259,14 @@
         window.YoutubeSummary.open({
           video: item.video,
           channelLabel: item.channelLabel,
+          category: item.channelCategory,
+          onGenerated: function (entry) {
+            if (!payload) return;
+            var previews = payload.summaryPreviews || (payload.summaryPreviews = {});
+            if (entry.preview) previews[item.video.id] = entry.preview;
+            else delete previews[item.video.id];
+            renderFeed();
+          },
           onTimestamp: function (seconds) { return seekTo(item, seconds); },
         });
       };

@@ -986,3 +986,14 @@ body.yts-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .yts-spinner { animation-duration: 3s; }
 }
+
+.yt-summary-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: inherit;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  margin: 0.35rem 0 0;
+}
