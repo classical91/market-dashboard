@@ -169,6 +169,28 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.equal(await page.getByRole("button", { name: "Briefing read" }).isDisabled(), true);
   });
 
+  await t.test("story coverage expands to its sources and remembers a manual split", async (t) => {
+    const now = Date.now();
+    const title = "Apple releases Vision Pro headset software";
+    const coverage = ["alpha", "beta"].map((channelHandle, i) => ({
+      ...videos[2], title, channelHandle, channelLabel: channelHandle, channelCategory: "Technology",
+      id: i ? "beta1234567" : "alph1234567", publishedAt: new Date(now - 60000 - i).toISOString(),
+    }));
+    const page = await open(t, (url) => url.pathname === "/api/youtube/channels"
+      ? { body: { ...feed, videos: coverage } } : undefined, "#catch-me-up");
+    await ready(page);
+    const grouped = page.locator("#ytBriefingVideos summary", { hasText: "2 channels" });
+    await grouped.click();
+    const originals = page.locator("#ytBriefingVideos article a", { hasText: title });
+    assert.equal(await originals.count(), 2);
+    await page.getByRole("button", { name: "Separate video" }).first().click();
+    assert.equal(await grouped.count(), 0);
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.locator("#ytBriefingVideos summary").count(), 2);
+    assert.equal(await grouped.count(), 0);
+  });
+
   await t.test("queue: add, reorder, persist, play and auto-advance", async (t) => {
     const page = await open(t);
     // A stand-in embed that speaks just enough of the iframe API protocol.
