@@ -20,9 +20,11 @@
  * view — everything below is cached server-side:
  *   channels.list       1 unit per channel   (24h TTL; uploads playlist ID is permanent)
  *   playlistItems.list  1 unit per channel   (10min TTL)
- *   videos.list         1 unit per 50 videos (2min TTL, batched across channels)
- * Four channels therefore cost ~5 units per 2-10 minutes, a few thousand units
- * a day even under constant refreshing. search.list is 100 units per call and
+ *   videos.list         1 unit per 50 videos, batched across channels, and only
+ *                       for new uploads and live/upcoming streams: a finished
+ *                       video's status is kept a week (see statusTtl)
+ * So at hundreds of channels a refresh costs about one videos.list call plus
+ * the playlistItems calls whose cache has expired. search.list is 100 units per call and
  * is never used on the request path — see `liveSearchEnabled` below.
  */
 
@@ -56,7 +58,11 @@ const FEED_CONCURRENCY = 12;
 const QUOTA_KEY = "yt:quota-usage";
 const QUOTA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" });
 const HOUR = 60 * 60 * 1000;
-const VIDEO_STATUS_CACHE_KEY = "yt:status";
+const DAY = 24 * HOUR;
+// A finished upload's status never changes; keep it a week.
+const FINAL_STATUS_TTL = 7 * DAY;
+// Far above 300+ channels x 8 videos, so pruning only drops long-gone videos.
+const MAX_KNOWN_STATUSES = 20000;
 
 /**
  * Coarse, safe-to-render failure reasons. The frontend gets one of these plus
@@ -228,6 +234,8 @@ class YouTubeIntelligenceService {
     // re-hit on every single refresh for the rest of the day.
     this.quotaCooldownUntil = 0;
     this.pendingStatusLookup = null;
+    // Per-video live/upcoming status: id -> { status | null, expiresAt }.
+    this.videoStatuses = new Map();
     this.pendingFeeds = new Map();
   }
 
@@ -486,71 +494,117 @@ class YouTubeIntelligenceService {
   }
 
   /**
-   * videos.list for live/upcoming state and start times. 1 unit per 50 IDs,
-   * batched across every channel, cached 2min. Returns {} rather than throwing
-   * — losing live state should degrade the page, not fail it.
+   * How long one video's looked-up status stays good. Only live and upcoming
+   * streams can change state, so they are re-checked on the short live TTL;
+   * a finished upload or replay never becomes live again and is kept for a
+   * week. An upcoming stream far from its start is checked less often, and
+   * a video the API did not return (private, deleted) is not asked about
+   * again for a day.
+   */
+  statusTtl(status) {
+    if (!status) return DAY;
+    if (status.state === "live") return this.ttls.videoStatus;
+    if (status.state === "upcoming") {
+      const start = Date.parse(status.scheduledStartTime);
+      const untilStart = Number.isFinite(start) ? start - Date.now() : 0;
+      return untilStart > 6 * HOUR ? Math.max(this.ttls.videoStatus, 30 * 60 * 1000) : this.ttls.videoStatus;
+    }
+    return FINAL_STATUS_TTL;
+  }
+
+  /**
+   * videos.list for live/upcoming state and start times, 1 unit per 50 IDs.
+   *
+   * Statuses are cached per video with statusTtl(), so a refresh asks only
+   * about new uploads and the few live or upcoming streams. Re-checking every
+   * tracked video every two minutes (the old single-entry cache, which every
+   * category, the "all" view and the public feeds also evicted from each
+   * other) costs ~50 units a refresh at 300+ channels and spent the whole
+   * live reserve within the hour, which is what left live detection
+   * "degraded".
+   *
+   * Returns the statuses it knows (fresh or, when a lookup fails, the last
+   * ones seen) rather than throwing: losing live state should degrade the
+   * page, not fail it.
    */
   async getVideoStatuses(videoIds) {
     const ids = Array.from(new Set(videoIds.filter(Boolean))).sort();
     if (!ids.length || !this.apiConfigured) return {};
 
-    // One fixed cache key holding {ids, statuses}, rather than a key derived
-    // from the ID list: that set changes every time any channel publishes, and
-    // MemoryCache only evicts on read, so a per-ID-set key would accumulate
-    // dead entries for the life of the process. Comparing the covered IDs
-    // gives the same hit rate for one entry. IDs are compared, not statuses,
-    // because videos.list silently omits private or deleted videos.
-    const cached = this.cache.get(VIDEO_STATUS_CACHE_KEY);
-    if (cached && ids.every((id) => cached.ids.includes(id))) {
-      return cached.statuses;
-    }
+    const now = Date.now();
+    const known = this.videoStatuses;
+    const stale = ids.filter((id) => {
+      const entry = known.get(id);
+      return !entry || entry.expiresAt <= now;
+    });
 
-    // Cheap inflight dedup so two concurrent page loads share one lookup.
-    if (this.pendingStatusLookup) {
-      const pending = this.pendingStatusLookup;
-      const result = await pending.promise.catch(() => ({}));
-      if (ids.every((id) => pending.ids.has(id))) return result;
-      return this.getVideoStatuses(ids);
-    }
-
-    const promise = (async () => {
-      const statuses = {};
-
-      for (const batch of chunk(ids, MAX_VIDEO_IDS_PER_LOOKUP)) {
-        const data = await this.apiRequest("videos", {
-          part: "snippet,liveStreamingDetails",
-          id: batch.join(","),
-        });
-
-        (data?.items || []).forEach((item) => {
-          const live = item.liveStreamingDetails;
-          statuses[item.id] = {
-            state: classifyVideo(item.snippet, live),
-            title: item.snippet?.title || null,
-            thumbnail: bestThumbnail(item.snippet?.thumbnails, item.id),
-            publishedAt: toIso(item.snippet?.publishedAt),
-            scheduledStartTime: toIso(live?.scheduledStartTime),
-            actualStartTime: toIso(live?.actualStartTime),
-            actualEndTime: toIso(live?.actualEndTime),
-            concurrentViewers: live?.concurrentViewers ? Number(live.concurrentViewers) : null,
-          };
-        });
+    if (stale.length) {
+      try {
+        await this.lookupStatuses(stale);
+      } catch (error) {
+        this.log(`live/upcoming status lookup failed: ${error.detail || error.message}`);
+        if (!ids.some((id) => known.get(id)?.status)) return {};
       }
-
-      this.cache.set(VIDEO_STATUS_CACHE_KEY, { ids, statuses }, this.ttls.videoStatus);
-      return statuses;
-    })();
-
-    this.pendingStatusLookup = { ids: new Set(ids), promise };
-    try {
-      return await promise;
-    } catch (error) {
-      // Losing live state should degrade the page, not fail it.
-      this.log(`live/upcoming status lookup failed: ${error.detail || error.message}`);
-      return {};
-    } finally {
-      this.pendingStatusLookup = null;
     }
+
+    const statuses = {};
+    ids.forEach((id) => {
+      const status = known.get(id)?.status;
+      if (status) statuses[id] = status;
+    });
+    return statuses;
+  }
+
+  /** Looks up `ids` (batched), sharing an in-flight lookup for the same IDs. */
+  async lookupStatuses(ids) {
+    const pending = this.pendingStatusLookup;
+    const missing = pending ? ids.filter((id) => !pending.ids.has(id)) : ids;
+    const waits = pending ? [pending.promise] : [];
+    if (missing.length) {
+      const promise = (async () => {
+        for (const batch of chunk(missing, MAX_VIDEO_IDS_PER_LOOKUP)) {
+          const data = await this.apiRequest("videos", {
+            part: "snippet,liveStreamingDetails",
+            id: batch.join(","),
+          });
+          const returned = new Set();
+          (data?.items || []).forEach((item) => {
+            const live = item.liveStreamingDetails;
+            const status = {
+              state: classifyVideo(item.snippet, live),
+              title: item.snippet?.title || null,
+              thumbnail: bestThumbnail(item.snippet?.thumbnails, item.id),
+              publishedAt: toIso(item.snippet?.publishedAt),
+              scheduledStartTime: toIso(live?.scheduledStartTime),
+              actualStartTime: toIso(live?.actualStartTime),
+              actualEndTime: toIso(live?.actualEndTime),
+              concurrentViewers: live?.concurrentViewers ? Number(live.concurrentViewers) : null,
+            };
+            returned.add(item.id);
+            this.rememberStatus(item.id, status);
+          });
+          // videos.list silently omits private or deleted videos.
+          batch.filter((id) => !returned.has(id)).forEach((id) => this.rememberStatus(id, null));
+        }
+      })();
+      const entry = { ids: new Set(missing), promise };
+      this.pendingStatusLookup = entry;
+      promise.finally(() => {
+        if (this.pendingStatusLookup === entry) this.pendingStatusLookup = null;
+      }).catch(() => {});
+      waits.push(promise);
+    }
+    const results = await Promise.allSettled(waits);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+  }
+
+  rememberStatus(id, status) {
+    const known = this.videoStatuses;
+    // Re-inserting keeps the Map in least-recently-checked order for pruning.
+    known.delete(id);
+    known.set(id, { status, expiresAt: Date.now() + this.statusTtl(status) });
+    while (known.size > MAX_KNOWN_STATUSES) known.delete(known.keys().next().value);
   }
 
   /**

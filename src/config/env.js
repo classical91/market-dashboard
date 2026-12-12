@@ -231,6 +231,11 @@ const config = {
     youtubeCategories: parseList(process.env.PUBLIC_FEED_YOUTUBE_CATEGORIES ?? "category:underworld"),
     xTemplates: parseList(process.env.PUBLIC_FEED_X_TEMPLATES ?? "conspiracy"),
     allowedOrigins: parseList(process.env.PUBLIC_FEED_ORIGINS ?? "*"),
+    // Background Gemini summaries for new videos in the public YouTube feeds,
+    // per day; 0 turns it off. Comes out of GEMINI_SUMMARY_DAILY_LIMIT and
+    // always leaves PUBLIC_FEED_SUMMARY_RESERVE of it for manual Summarize.
+    autoSummariesPerDay: parseNumber(process.env.PUBLIC_FEED_AUTO_SUMMARIES, 8),
+    summaryReserve: parseNumber(process.env.PUBLIC_FEED_SUMMARY_RESERVE, 5),
   },
   youtube: {
     // YouTube Data API v3 key. Server-side only — it is never sent to the

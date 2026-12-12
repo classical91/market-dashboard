@@ -127,6 +127,14 @@ class YoutubeSummaryService {
     return { provider: "gemini", configured: this.isConfigured(), model: this.model, promptVersion: PROMPT_VERSION };
   }
 
+  /** Summaries generated today (UTC) against the daily limit. */
+  usage() {
+    const day = new Date().toISOString().slice(0, 10);
+    const usage = this.cache.get("yt-summary:usage");
+    const used = usage?.day === day ? usage.used : 0;
+    return { day, used, limit: this.dailyLimit, remaining: Math.max(0, this.dailyLimit - used) };
+  }
+
   /** The cached summary for a video, or null. Never calls Gemini. */
   getCached(videoId) {
     const id = normalizeVideoId(videoId);
