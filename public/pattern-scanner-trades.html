@@ -229,7 +229,7 @@
         rows += '<div class="tc-row"><span class="tc-pattern tc-pattern--' + escapeHtml(patterns.patternBias || 'neutral') + '">' +
           escapeHtml(patterns.pattern) + '</span>' +
           '<span class="tc-meta">' + escapeHtml(patterns.status || '—') +
-          (patterns.patternScore != null ? ' · ' + clampScore(patterns.patternScore) : '') + '</span></div>';
+          (patterns.patternScore != null ? ' · <span title="Shape score: how cleanly the pattern fits. Not a probability; the backtest found no link to the outcome.">shape ' + clampScore(patterns.patternScore) + '</span>' : '') + '</span></div>';
       }
       return rows;
     }

@@ -11,7 +11,8 @@
 //
 //   node scripts/pattern-backtest.js [options]
 //
-//   --symbols BTCUSDT,ETHUSDT,...   Binance spot pairs (default: a BTC + alt mix)
+//   --symbols BTCUSDT,ETHUSDT,...   Binance spot pairs (default: the scanner's TOP_TOKENS)
+//   --cost 0.003                    round-trip cost for the net-return column (fees + slippage)
 //   --intervals 1h,4h,1D            timeframes (default: the live SCAN_INTERVALS)
 //   --days 1h=730,4h=1460,1D=2920   history per timeframe, in days
 //   --split 0.7                     in-sample share per series (tune), rest is out-of-sample
@@ -50,10 +51,11 @@ const BINANCE_INTERVAL = { "1h": "1h", "4h": "4h", "1D": "1d" };
 const INTERVAL_MS = { "1h": 3_600_000, "4h": 14_400_000, "1D": 86_400_000 };
 const DAY_MS = 86_400_000;
 
-const DEFAULT_SYMBOLS = [
-  "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT",
-  "AVAXUSDT", "LINKUSDT", "INJUSDT", "WIFUSDT", "PEPEUSDT",
-];
+// The live scanner's own universe, so the report covers every token it alerts on.
+const { TOP_TOKENS: DEFAULT_SYMBOLS } = require("../src/config/market-symbols");
+// Round-trip trading cost charged to every event in the "net" column: Binance
+// spot taker fee 0.10% per side plus an assumed 0.05% slippage per side.
+const DEFAULT_COST = 0.003;
 const DEFAULT_DAYS = { "1h": 730, "4h": 1460, "1D": 2920 };
 const ATR_LENGTH = 14;
 
@@ -521,7 +523,7 @@ async function loadCandles({ symbol, interval, days, cacheDir, offline = false, 
  * Runs the full study on already-loaded series and returns everything the
  * report needs. `series` is [{ symbol, interval, candles }].
  */
-function runStudy(series, { variants = makeVariants(), split = 0.7, minSamples = 30, opts = DEFAULTS } = {}) {
+function runStudy(series, { variants = makeVariants(), split = 0.7, minSamples = 30, opts = DEFAULTS, cost = DEFAULT_COST } = {}) {
   const scored = [];
   const baseline = [];
   const seriesInfo = [];
@@ -576,7 +578,7 @@ function runStudy(series, { variants = makeVariants(), split = 0.7, minSamples =
     for (const e of inSample) byVariant[e.variant].push(e);
     selected[interval] = selectVariant(byVariant, minSamples);
   }
-  return { scored, breakouts, divergences, baseline, seriesInfo, selected, checks, variants, split, minSamples, intervals, opts };
+  return { scored, breakouts, divergences, baseline, seriesInfo, selected, checks, variants, split, minSamples, intervals, opts, cost };
 }
 
 /* -------------------------------------------------------------- report -- */
@@ -628,6 +630,7 @@ function intervalOrder(a, b) {
 
 function buildReport(study, { generatedAt = new Date() } = {}) {
   const { breakouts, divergences, baseline, seriesInfo, selected, checks, variants, split, minSamples, opts } = study;
+  const cost = Number.isFinite(study.cost) ? study.cost : DEFAULT_COST;
   const intervals = study.intervals.slice().sort(intervalOrder);
   const symbols = [...new Set(seriesInfo.map((s) => s.symbol))];
   const patterns = ["Bull Flag", "Bear Flag", "Rising Wedge", "Falling Wedge"];
@@ -652,7 +655,7 @@ function buildReport(study, { generatedAt = new Date() } = {}) {
   push(`- **Scoring:** same as \`pattern-tracker.js\`. Entry at the detection close; exit at the candle closing exactly ${Object.entries(RESOLVE_HORIZON_MS).map(([k, v]) => `${v / 3_600_000}h after (${k})`).join(", ")}; hit ≥ +${MOVE_THRESHOLD_PCT * 100}%, miss ≤ −${MOVE_THRESHOLD_PCT * 100}% in the bias direction, otherwise flat. **Hit rate = hits / (hits + misses)**, as on the tracker page. MFE/MAE come from candle highs and lows over the horizon, signed in the bias direction and clamped at 0. An event whose horizon candle is missing from the data is left unscored, as the tracker leaves it pending.`);
   push(`- **Variants:** \`default\` is the live set (impulseMin ${opts.impulseMin}, breakoutBuffer ${opts.breakoutBuffer}). ATR variants set impulseMin = k × ATR${ATR_LENGTH}% and/or breakoutBuffer = k × ATR${ATR_LENGTH}% at each bar; \`fixed\` keeps that one parameter at its live value. Divergence ignores both parameters, so it has no variants.`);
   push(`- **Out-of-sample:** each series is split by bar at ${Math.round(split * 100)}%. The ATR variant is picked per timeframe (all symbols pooled) by the best in-sample average directional return with at least ${minSamples} in-sample events. In-sample events must also resolve before the split. All tables report the last ${Math.round((1 - split) * 100)}% unless they say otherwise.`);
-  push(`- **Caveats:** cells marked ⚠ have fewer than ${minSamples} samples and are **inconclusive**. Events close together share forward bars, so samples are not independent and the effective sample size is lower than \`n\`. No fees or slippage.`);
+  push(`- **Caveats:** cells marked ⚠ have fewer than ${minSamples} samples and are **inconclusive**. Events close together share forward bars, so samples are not independent and the effective sample size is lower than \`n\`. Returns are gross except the **Net** column in "What predicts the outcome?", which charges ${pct(cost)} per round trip (Binance spot taker fee plus assumed slippage, both sides).`);
   push();
 
   push("## Data coverage");
@@ -696,11 +699,19 @@ function buildReport(study, { generatedAt = new Date() } = {}) {
   push("### Overall");
   push();
   const edgeRows = [];
+  const net = (list) => {
+    const avg = summarize(list).avgDirReturn;
+    return avg == null ? "–" : signedPct(avg - cost);
+  };
   for (const interval of intervals) {
-    edgeRows.push([interval, "breakouts (all patterns)", ...evidenceCells(oos(ofVariant(breakouts, "default").filter((e) => e.interval === interval)), minSamples)]);
-    edgeRows.push([interval, "divergence (all types)", ...evidenceCells(oos(divergences.filter((e) => e.interval === interval)), minSamples, { falseBreaks: false }), "n/a"]);
+    const b = oos(ofVariant(breakouts, "default").filter((e) => e.interval === interval));
+    const d = oos(divergences.filter((e) => e.interval === interval));
+    edgeRows.push([interval, "breakouts (all patterns)", ...evidenceCells(b, minSamples), net(b)]);
+    edgeRows.push([interval, "divergence (all types)", ...evidenceCells(d, minSamples, { falseBreaks: false }), "n/a", net(d)]);
   }
-  push(table(["TF", "Events", ...EVIDENCE_HEAD], edgeRows));
+  push(table(["TF", "Events", ...EVIDENCE_HEAD, `Net avg return (after ${pct(cost)} costs)`], edgeRows));
+  push("Net return is what trading every event in its direction, entry at the detection close and exit at the horizon close, would have kept after costs. It is not compared with drift, so it also contains the market's direction over the period.");
+  push();
 
   push("### Does a higher scanner score mean a better outcome?");
   push();
@@ -871,6 +882,8 @@ async function main() {
   const split = args.split ? Number(args.split) : 0.7;
   if (!(split > 0 && split < 1)) throw new Error("--split must be between 0 and 1");
   const minSamples = args["min-samples"] ? Number(args["min-samples"]) : 30;
+  const cost = args.cost != null && args.cost !== true ? Number(args.cost) : DEFAULT_COST;
+  if (!(cost >= 0 && cost < 0.1)) throw new Error("--cost must be a fraction between 0 and 0.1, e.g. 0.003");
   const cacheDir = path.resolve(root, typeof args["cache-dir"] === "string" ? args["cache-dir"] : "data/pattern-backtest/klines");
   const outFile = path.resolve(root, typeof args.out === "string" ? args.out : "docs/pattern-backtest-report.md");
   const log = (msg) => console.error(`[pattern-backtest] ${msg}`);
@@ -893,7 +906,7 @@ async function main() {
 
   log(`walking ${series.length} series...`);
   const started = Date.now();
-  const study = runStudy(series, { split, minSamples });
+  const study = runStudy(series, { split, minSamples, cost });
   log(`walk done in ${((Date.now() - started) / 1000).toFixed(1)}s, ${study.scored.length} scored events`);
 
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
