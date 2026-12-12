@@ -608,3 +608,77 @@ test("application quota reserves units for live video checks across service inst
   assert.equal(calls, 3);
   assert.equal(first.quotaHealth().used, 3);
 });
+
+/* ── Per-video status cache: finished videos are not re-checked ─────────── */
+
+function statusService(handler) {
+  const calls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url) => {
+    const ids = new URL(String(url)).searchParams.get("id").split(",");
+    calls.push(ids);
+    return handler(ids);
+  };
+  const service = new YouTubeIntelligenceService({
+    cache: new MemoryCache(),
+    apiKey: "KEY",
+    channels: [],
+    logger: SILENT_LOGGER,
+  });
+  return { service, calls, restore: () => { global.fetch = realFetch; } };
+}
+
+function statusItem(id, flag, live) {
+  return { id, snippet: { title: id, liveBroadcastContent: flag, thumbnails: {} }, liveStreamingDetails: live };
+}
+
+test("statuses: a finished upload is looked up once; live streams are re-checked", async (t) => {
+  const { service, calls, restore } = statusService((ids) =>
+    jsonResponse({ items: ids.filter((id) => id !== "gone").map((id) => statusItem(id, id === "liveone" ? "live" : "none", id === "liveone" ? { concurrentViewers: "12" } : undefined)) }));
+  t.after(restore);
+
+  const first = await service.getVideoStatuses(["done1", "done2", "liveone", "gone"]);
+  assert.equal(first.liveone.state, "live");
+  assert.equal(first.done1.state, "video");
+  assert.equal("gone" in first, false);
+  assert.deepEqual(calls, [["done1", "done2", "gone", "liveone"]]);
+
+  // A different view asking for a subset costs nothing.
+  await service.getVideoStatuses(["done1"]);
+  assert.equal(calls.length, 1);
+
+  // After the live TTL only the live stream is asked about again.
+  for (const entry of service.videoStatuses.values()) {
+    if (entry.status?.state === "live") entry.expiresAt = 0;
+  }
+  const again = await service.getVideoStatuses(["done1", "done2", "liveone", "gone", "newone"]);
+  assert.deepEqual(calls[1], ["liveone", "newone"]);
+  assert.equal(again.newone.state, "video");
+  assert.equal(service.statusTtl(again.done1) >= 7 * 24 * 3600e3, true);
+  assert.equal(service.statusTtl(again.liveone), 2 * 60 * 1000);
+});
+
+test("statuses: a failed lookup keeps serving the statuses already known", async (t) => {
+  let fail = false;
+  const { service, restore } = statusService((ids) =>
+    fail
+      ? jsonResponse({ error: { message: "boom", errors: [{ reason: "backendError" }] } }, 500)
+      : jsonResponse({ items: ids.map((id) => statusItem(id, id === "liveone" ? "live" : "none")) }));
+  t.after(restore);
+
+  await service.getVideoStatuses(["done1", "liveone"]);
+  fail = true;
+  for (const entry of service.videoStatuses.values()) entry.expiresAt = 0;
+  const statuses = await service.getVideoStatuses(["done1", "liveone"]);
+  assert.equal(statuses.done1.state, "video");
+  assert.equal(statuses.liveone.state, "live");
+});
+
+test("statuses: an upcoming stream far from its start is checked less often", () => {
+  const service = new YouTubeIntelligenceService({ cache: new MemoryCache(), apiKey: "KEY", channels: [], logger: SILENT_LOGGER });
+  const soon = { state: "upcoming", scheduledStartTime: new Date(Date.now() + 30 * 60e3).toISOString() };
+  const later = { state: "upcoming", scheduledStartTime: new Date(Date.now() + 2 * 24 * 3600e3).toISOString() };
+  assert.equal(service.statusTtl(soon), 2 * 60 * 1000);
+  assert.equal(service.statusTtl(later), 30 * 60 * 1000);
+  assert.equal(service.statusTtl(null), 24 * 3600e3);
+});

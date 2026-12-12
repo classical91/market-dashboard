@@ -32,6 +32,9 @@ const server = app.listen(config.port, () => {
   // The RSI Matrix samples CoinGecko /global to build the dominance and TOTAL
   // history no free API serves. A timer, so it starts here too.
   if (app.locals.rsiMatrix) app.locals.rsiMatrix.startSampler();
+  // Background summaries for the public YouTube feeds (Archaeo). Logs and
+  // returns when GEMINI_API_KEY is unset or PUBLIC_FEED_AUTO_SUMMARIES=0.
+  if (app.locals.publicFeedSummarizer) app.locals.publicFeedSummarizer.start();
   // The FarmClaw push sweep (handoffs queued before the hook was set, or
   // left mid-push by a restart) is a timer as well.
   if (app.locals.farmclawPusher?.enabled) {

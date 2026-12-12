@@ -815,6 +815,12 @@ Underworld videos and X Intelligence's Conspiracy posts.
   video's cached Gemini summary (text, date, truncated flag) or `null`. Only
   videos in that public feed are answered, and Gemini is never called:
   generating summaries stays admin-gated on `/api/youtube/summary`.
+- New finished videos in those feeds are summarized in the background (newest
+  first, one at a time, every 30 minutes) so Archaeo can show them:
+  `PUBLIC_FEED_AUTO_SUMMARIES` a day (default 8, `0` turns it off), taken from
+  `GEMINI_SUMMARY_DAILY_LIMIT` while always leaving
+  `PUBLIC_FEED_SUMMARY_RESERVE` (default 5) for manual Summarize clicks. A
+  video Gemini can't open is skipped for a day. Needs `GEMINI_API_KEY`.
 - Same caches as the dashboard pages, served with `Cache-Control: max-age=300`.
 
 ## Resume videos on another device
