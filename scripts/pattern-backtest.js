@@ -18,7 +18,8 @@
 //   --split 0.7                     in-sample share per series (tune), rest is out-of-sample
 //   --min-samples 30                cells below this are flagged inconclusive
 //   --out docs/pattern-backtest-report.md
-//   --market spot                   spot (default) or futures (USDT-margined perps, fapi.binance.com)
+//   --market spot                   spot (default); futures = USDT-margined perps from the
+//                                   data.binance.vision archive; futures-api = the same from fapi.binance.com
 //   --cache-dir data/pattern-backtest/klines   (futures default: klines-futures)
 //   --events-json <file>            also dump every scored event
 //   --offline                       use the kline cache only, never the network
@@ -42,20 +43,26 @@
 
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 
-const { classifyWindow, detectDivergence, DEFAULTS, SCAN_INTERVALS } = require("../src/services/pattern-scanner");
+const { classifyWindow, detectDivergence, createLimiter, DEFAULTS, SCAN_INTERVALS } = require("../src/services/pattern-scanner");
 const { MOVE_THRESHOLD_PCT, RESOLVE_HORIZON_MS } = require("../src/services/pattern-tracker");
 const { BREAKOUT_COOLDOWN_BARS } = require("../src/services/signal-bot");
 
 const BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines";
 // USDT-margined perpetual futures, for comparing the scanner on perp candles.
+// The live API (fapi) is region-blocked (HTTP 451) in some hosting regions,
+// so the default futures source is Binance's public kline archive, which
+// serves the same candles as monthly / daily zipped CSVs and is not.
 const BINANCE_FUTURES_KLINES_URL = "https://fapi.binance.com/fapi/v1/klines";
+const BINANCE_FUTURES_ARCHIVE_URL = "https://data.binance.vision/data/futures/um";
 // Perps list some low-priced coins per 1000 units. Returns are relative, so
 // the price scale does not change any result; reports keep the spot name.
 const FUTURES_SYMBOL = { PEPEUSDT: "1000PEPEUSDT", SHIBUSDT: "1000SHIBUSDT" };
 const MARKETS = {
   spot: { url: BINANCE_KLINES_URL, symbol: (s) => s, cacheSuffix: "" },
-  futures: { url: BINANCE_FUTURES_KLINES_URL, symbol: (s) => FUTURES_SYMBOL[s] || s, cacheSuffix: "-futures" },
+  futures: { archive: BINANCE_FUTURES_ARCHIVE_URL, symbol: (s) => FUTURES_SYMBOL[s] || s, cacheSuffix: "-futures" },
+  "futures-api": { url: BINANCE_FUTURES_KLINES_URL, symbol: (s) => FUTURES_SYMBOL[s] || s, cacheSuffix: "-futures" },
 };
 const BINANCE_INTERVAL = { "1h": "1h", "4h": "4h", "1D": "1d" };
 const INTERVAL_MS = { "1h": 3_600_000, "4h": 14_400_000, "1D": 86_400_000 };
@@ -471,11 +478,108 @@ async function fetchKlinesRange({ symbol, interval, startTime, endTime, fetchImp
   return rows;
 }
 
+/* ------------------------------------------------- kline archive (zip) -- */
+
+// The first file in a zip archive. Reads sizes from the central directory,
+// so entries written with a trailing data descriptor work too.
+function unzipFirstFile(buf) {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("zip: end of central directory not found");
+  const cd = buf.readUInt32LE(eocd + 16);
+  if (buf.readUInt32LE(cd) !== 0x02014b50) throw new Error("zip: bad central directory");
+  const method = buf.readUInt16LE(cd + 10);
+  const compressedSize = buf.readUInt32LE(cd + 20);
+  const local = buf.readUInt32LE(cd + 42);
+  if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error("zip: bad local header");
+  const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+  const data = buf.subarray(start, start + compressedSize);
+  if (method === 0) return Buffer.from(data);
+  if (method === 8) return zlib.inflateRawSync(data);
+  throw new Error(`zip: unsupported compression method ${method}`);
+}
+
+// Kline CSV rows as the REST API's arrays. Skips a header line; normalises
+// microsecond timestamps (which some newer archive files use) to ms.
+function parseKlineCsv(text) {
+  const rows = [];
+  for (const line of text.split("\n")) {
+    if (!/^\d/.test(line)) continue;
+    const cols = line.trim().split(",");
+    let open = Number(cols[0]);
+    let close = Number(cols[6]);
+    if (open > 1e14) { open = Math.floor(open / 1000); close = Math.floor(close / 1000); }
+    rows.push([open, cols[1], cols[2], cols[3], cols[4], cols[5], close]);
+  }
+  return rows;
+}
+
+async function fetchZipRows(url, fetchImpl, attempts = 4) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+      if (res.status === 404) return null; // not published (before listing, or not yet)
+      if (res.ok) return parseKlineCsv(unzipFirstFile(Buffer.from(await res.arrayBuffer())).toString("utf8"));
+      lastError = new Error(`HTTP ${res.status} for ${url}`);
+      if (res.status !== 429 && res.status !== 418 && res.status < 500) throw lastError;
+    } catch (err) {
+      lastError = err;
+      if (/^HTTP 4/.test(err.message) || /^zip:/.test(err.message)) throw err;
+    }
+    if (attempt < attempts - 1) await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+  }
+  throw lastError;
+}
+
+/**
+ * Same contract as fetchKlinesRange, from the Binance kline archive: monthly
+ * files for whole past months, daily files for the current month (and for
+ * a month whose monthly file is not published yet). Missing files mean no
+ * data for that period.
+ */
+async function fetchArchiveRange({ symbol, interval, startTime, endTime, fetchImpl = fetch, baseUrl = BINANCE_FUTURES_ARCHIVE_URL, concurrency = 8 }) {
+  const iv = BINANCE_INTERVAL[interval];
+  const ym = (ms) => new Date(ms).toISOString().slice(0, 7);
+  const thisMonth = ym(Date.now());
+  const monthUrl = (m) => `${baseUrl}/monthly/klines/${symbol}/${iv}/${symbol}-${iv}-${m}.zip`;
+  const dayUrl = (d) => `${baseUrl}/daily/klines/${symbol}/${iv}/${symbol}-${iv}-${d}.zip`;
+  const months = [];
+  const cursor = new Date(Date.UTC(new Date(startTime).getUTCFullYear(), new Date(startTime).getUTCMonth(), 1));
+  while (cursor.getTime() <= endTime) {
+    months.push(cursor.toISOString().slice(0, 7));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  const daysOf = (m) => {
+    const out = [];
+    const d = new Date(`${m}-01T00:00:00Z`);
+    while (d.toISOString().slice(0, 7) === m && d.getTime() <= endTime) {
+      if (d.getTime() + DAY_MS > startTime) out.push(d.toISOString().slice(0, 10));
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+    return out;
+  };
+  const limiter = createLimiter(concurrency);
+  const loadDays = async (m) => (await Promise.all(daysOf(m).map((d) => limiter.run(() => fetchZipRows(dayUrl(d), fetchImpl)))))
+    .flatMap((rows) => rows || []);
+  const chunks = await Promise.all(months.map(async (m) => {
+    if (m >= thisMonth) return loadDays(m);
+    const rows = await limiter.run(() => fetchZipRows(monthUrl(m), fetchImpl));
+    return rows || loadDays(m);
+  }));
+  const seen = new Set();
+  return chunks.flat()
+    .filter((r) => r[0] >= startTime && r[0] <= endTime && !seen.has(r[0]) && seen.add(r[0]))
+    .sort((a, b) => a[0] - b[0]);
+}
+
 /**
  * Loads closed candles for one series, from the on-disk cache where it
  * covers the requested range and from Binance for the rest.
  */
-async function loadCandles({ symbol, interval, days, cacheDir, offline = false, refresh = false, now = Date.now(), fetchImpl = fetch, log = () => {}, baseUrl = BINANCE_KLINES_URL }) {
+async function loadCandles({ symbol, interval, days, cacheDir, offline = false, refresh = false, now = Date.now(), fetchImpl = fetch, log = () => {}, baseUrl = BINANCE_KLINES_URL, fetchRange = fetchKlinesRange }) {
   const file = path.join(cacheDir, `${symbol}-${BINANCE_INTERVAL[interval]}.json`);
   let cache = null;
   if (!refresh && fs.existsSync(file)) {
@@ -498,16 +602,16 @@ async function loadCandles({ symbol, interval, days, cacheDir, offline = false, 
     let requestedStart = cache ? cache.requestedStart : desiredStart;
     if (!cache) {
       log(`fetch ${symbol} ${interval} (${days}d)`);
-      rows = await fetchKlinesRange({ symbol, interval, startTime: desiredStart, endTime: now, fetchImpl, baseUrl });
+      rows = await fetchRange({ symbol, interval, startTime: desiredStart, endTime: now, fetchImpl, baseUrl });
     } else {
       if (cache.requestedStart > desiredStart) {
         const firstOpen = rows.length ? rows[0][0] : now;
         log(`fetch ${symbol} ${interval} head`);
-        rows = (await fetchKlinesRange({ symbol, interval, startTime: desiredStart, endTime: firstOpen - 1, fetchImpl, baseUrl })).concat(rows);
+        rows = (await fetchRange({ symbol, interval, startTime: desiredStart, endTime: firstOpen - 1, fetchImpl, baseUrl })).concat(rows);
         requestedStart = desiredStart;
       }
       const lastOpen = rows.length ? rows[rows.length - 1][0] : desiredStart - 1;
-      const tail = (await fetchKlinesRange({ symbol, interval, startTime: lastOpen + 1, endTime: now, fetchImpl, baseUrl }))
+      const tail = (await fetchRange({ symbol, interval, startTime: lastOpen + 1, endTime: now, fetchImpl, baseUrl }))
         .filter((row) => Number(row[6]) < now);
       if (tail.length) log(`fetch ${symbol} ${interval} +${tail.length} closed bars`);
       rows = rows.concat(tail);
@@ -652,20 +756,20 @@ function buildReport(study, { generatedAt = new Date(), market = "spot" } = {}) 
   const out = [];
   const push = (text = "") => out.push(text);
 
-  push(market === "futures" ? "# Pattern Scanner backtest (perpetual futures)" : "# Pattern Scanner backtest");
+  push(market.startsWith("futures") ? "# Pattern Scanner backtest (perpetual futures)" : "# Pattern Scanner backtest");
   push();
   push(`Generated ${generatedAt.toISOString()} by \`node scripts/pattern-backtest.js\`. Evidence only: the live \`DEFAULTS\` in \`src/services/pattern-scanner.js\` are unchanged.`);
   push();
   push("## Method");
   push();
-  push(`- **Data:** ${market === "futures" ? "Binance USDT-margined perpetual futures klines (\`fapi.binance.com\`)" : "Binance spot klines (\`data-api.binance.vision\`)"}, closed candles only. ${symbols.length} symbols × ${intervals.join(" / ")}.`);
+  push(`- **Data:** ${market === "futures" ? "Binance USDT-margined perpetual futures klines (\`data.binance.vision\` archive)" : market === "futures-api" ? "Binance USDT-margined perpetual futures klines (\`fapi.binance.com\`)" : "Binance spot klines (\`data-api.binance.vision\`)"}, closed candles only. ${symbols.length} symbols × ${intervals.join(" / ")}.`);
   push(`- **Walk-forward:** at every bar the detectors get the same ${liveLookback(opts)} closed candles the live scanner would have had at that close, and nothing later. Pattern window ${opts.window}, impulse window ${opts.impulseWindow}, pivot order ${opts.pivotOrder}, minR2 ${opts.minR2}.`);
   push(`- **Look-ahead checks:** ${checks.viewsChecked.toLocaleString("en-US")} bar views were checked to end on the current bar with ${liveLookback(opts)} ordered bars, and ${checks.pivotsChecked.toLocaleString("en-US")} divergence detections were checked to have a second pivot at least ${opts.pivotOrder} bars old (fully confirmed). None failed. The unit tests also check that changing future bars never changes past events.`);
   push(`- **Events:** what \`signal-bot.js\` logs into the pattern tracker: a flag/wedge on the bar its close first crosses the trendline (\`breakoutCrossed\`), scored in the breakout direction, with a repeat of the same pattern and direction within ${BREAKOUT_COOLDOWN_BARS} bars skipped as the same setup; an RSI divergence the first time its second pivot is newer than the last one seen for that type.`);
   push(`- **Scoring:** same as \`pattern-tracker.js\`. Entry at the detection close; exit at the candle closing exactly ${Object.entries(RESOLVE_HORIZON_MS).map(([k, v]) => `${v / 3_600_000}h after (${k})`).join(", ")}; hit ≥ +${MOVE_THRESHOLD_PCT * 100}%, miss ≤ −${MOVE_THRESHOLD_PCT * 100}% in the bias direction, otherwise flat. **Hit rate = hits / (hits + misses)**, as on the tracker page. MFE/MAE come from candle highs and lows over the horizon, signed in the bias direction and clamped at 0. An event whose horizon candle is missing from the data is left unscored, as the tracker leaves it pending.`);
   push(`- **Variants:** \`default\` is the live set (impulseMin ${opts.impulseMin}, breakoutBuffer ${opts.breakoutBuffer}). ATR variants set impulseMin = k × ATR${ATR_LENGTH}% and/or breakoutBuffer = k × ATR${ATR_LENGTH}% at each bar; \`fixed\` keeps that one parameter at its live value. Divergence ignores both parameters, so it has no variants.`);
   push(`- **Out-of-sample:** each series is split by bar at ${Math.round(split * 100)}%. The ATR variant is picked per timeframe (all symbols pooled) by the best in-sample average directional return with at least ${minSamples} in-sample events. In-sample events must also resolve before the split. All tables report the last ${Math.round((1 - split) * 100)}% unless they say otherwise.`);
-  push(`- **Caveats:** cells marked ⚠ have fewer than ${minSamples} samples and are **inconclusive**. Events close together share forward bars, so samples are not independent and the effective sample size is lower than \`n\`. Returns are gross except the **Net** column in "What predicts the outcome?", which charges ${pct(cost)} per round trip (Binance spot taker fee plus assumed slippage, both sides).`);
+  push(`- **Caveats:** cells marked ⚠ have fewer than ${minSamples} samples and are **inconclusive**. Events close together share forward bars, so samples are not independent and the effective sample size is lower than \`n\`. Returns are gross except the **Net** column in "What predicts the outcome?", which charges ${pct(cost)} per round trip (${market.startsWith("futures") ? "the spot figure, kept for comparison: above the usual perp taker fee, and funding payments are not included" : "Binance spot taker fee plus assumed slippage, both sides"}).`);
   push();
 
   push("## Data coverage");
@@ -907,7 +1011,8 @@ async function main() {
     for (const interval of intervals) {
       try {
         const candles = await loadCandles({
-          symbol: market.symbol(symbol), interval, days: days[interval], cacheDir, offline: Boolean(args.offline), refresh: Boolean(args.refresh), now, log, baseUrl: market.url,
+          symbol: market.symbol(symbol), interval, days: days[interval], cacheDir, offline: Boolean(args.offline), refresh: Boolean(args.refresh), now, log,
+          ...(market.archive ? { baseUrl: market.archive, fetchRange: fetchArchiveRange } : { baseUrl: market.url }),
         });
         series.push({ symbol, interval, candles });
       } catch (err) {
@@ -950,6 +1055,9 @@ module.exports = {
   summarize,
   selectVariant,
   loadCandles,
+  unzipFirstFile,
+  parseKlineCsv,
+  fetchArchiveRange,
   fetchKlinesRange,
   runStudy,
   buildReport,
