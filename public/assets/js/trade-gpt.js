@@ -62,7 +62,7 @@
     }
     if (p.pattern) {
       lines.push("- " + p.pattern + " (" + (p.patternBias || "neutral") + ") · status " + (p.status || "—") +
-        (p.patternScore != null ? " · score " + p.patternScore : ""));
+        (p.patternScore != null ? " · shape score " + p.patternScore + "/100 (geometry fit only; backtests show no link to outcome)" : ""));
     }
     return lines.length ? lines : ["- No pattern or divergence detected"];
   }

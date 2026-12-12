@@ -98,14 +98,23 @@ function linearRegression(points) {
 }
 
 // A candle is a pivot high/low if its high/low is the extreme within `order`
-// bars on each side — the standard "fractal" pivot definition.
+// bars on each side — the standard "fractal" pivot definition. Bars to the
+// left must be strictly lower (higher for lows), so a flat top or bottom of
+// equal prices yields one pivot, its first bar, not one per bar. Duplicates
+// would double-weight one level in the trendline fit, and could become the
+// "last two pivots" a divergence compares, hiding the real earlier swing.
 function findPivots(candles, order) {
   const highs = [];
   const lows = [];
   for (let i = order; i < candles.length - order; i++) {
-    const windowSlice = candles.slice(i - order, i + order + 1);
-    const isHigh = windowSlice.every((c) => c.high <= candles[i].high);
-    const isLow = windowSlice.every((c) => c.low >= candles[i].low);
+    let isHigh = true;
+    let isLow = true;
+    for (let j = i - order; j <= i + order && (isHigh || isLow); j++) {
+      if (j === i) continue;
+      const c = candles[j];
+      if (j < i ? c.high >= candles[i].high : c.high > candles[i].high) isHigh = false;
+      if (j < i ? c.low <= candles[i].low : c.low < candles[i].low) isLow = false;
+    }
     if (isHigh) highs.push([i, candles[i].high]);
     if (isLow) lows.push([i, candles[i].low]);
   }

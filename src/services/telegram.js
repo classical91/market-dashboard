@@ -324,7 +324,9 @@ function formatPatternAlert(event) {
     const boundary = bullish ? "above the upper" : "below the lower";
     return [
       `${header} breakout`,
-      `Bias: ${bullish ? "Bullish" : "Bearish"} watch (${escapeHtml(String(event.score ?? "n/a"))})`,
+      // The score grades the shape's geometry; the backtest found it does not
+      // predict the outcome, so it must not read like a confidence figure.
+      `Bias: ${bullish ? "Bullish" : "Bearish"} watch${Number.isFinite(event.score) ? ` (shape score ${event.score}/100, not a probability)` : ""}`,
       `Evidence: candle closed ${boundary} trendline`,
       closeTime,
       "Verdict: watch for confirmation",
