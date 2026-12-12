@@ -51,14 +51,24 @@
     var rows = data.results || [], usable = rows.filter(function (r) { return !r.error; });
     var hits = usable.filter(function (r) { return r.pattern || r.divergence; });
     function bias(r) { return (r.pattern && r.pattern.bias) || (r.divergence && r.divergence.bias); }
+    function rank(r) { return r.pattern ? (r.pattern.status === "breakout" ? 0 : 1) : 2; }
     var bull = count(hits, function (r) { return bias(r) === "bullish"; });
     var bear = count(hits, function (r) { return bias(r) === "bearish"; });
     return {
       lead: usable.length ? lean(bull, bear) : "UNAVAILABLE", tone: tone(bull - bear), total: usable.length,
       health: { unavailable: rows.length - usable.length }, subtitle: hits.length + " patterns or divergences · " + rows.length + " token/timeframe scans",
       metrics: [metric("▲ Bullish hits", bull, "bull"), metric("▼ Bearish hits", bear, "bear"), metric("Neutral hits", hits.length - bull - bear)],
-      readings: hits.slice(0, 3).map(function (r) { return reading(r.symbol + " · " + r.interval, (r.pattern && r.pattern.label) || (r.divergence && r.divergence.label) || "Divergence"); }),
-      empty: "No patterns or divergences detected.", note: "Multi-timeframe structure scan. A token can appear on more than one timeframe; open the scanner for candle timestamps.",
+      // The scanner names a pattern in pattern.pattern and a divergence in
+      // divergence.type. Breakouts first, then forming patterns, then
+      // divergences, so the three rows shown are the most recent structure.
+      readings: hits.slice().sort(function (a, b) { return rank(a) - rank(b); }).slice(0, 3).map(function (r) {
+        var b = bias(r);
+        var text = r.pattern
+          ? r.pattern.pattern + " · " + (r.pattern.status === "breakout" ? "breakout" : "forming")
+          : r.divergence.type + " divergence";
+        return reading(r.symbol + " · " + r.interval, text, b === "bullish" ? "bull" : b === "bearish" ? "bear" : "flat");
+      }),
+      empty: "No patterns or divergences detected.", note: "Counts of detected shapes, not a forecast: the backtest found no edge over the market's own drift. A token can appear on more than one timeframe; open the scanner for candle timestamps.",
     };
   }
   function cryptoOi(data) {

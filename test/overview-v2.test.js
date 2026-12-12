@@ -25,14 +25,19 @@ test("extremes preserve both scores independently of trend direction", () => {
 
 test("pattern breadth uses the pattern bias before divergence just as the scanner does", () => {
   const summary = model.patterns({ results: [
-    { symbol: "BTC", interval: "4h", pattern: { bias: "bearish", label: "Wedge" }, divergence: { bias: "bullish" } },
-    { symbol: "ETH", interval: "1h", divergence: { bias: "bullish", label: "RSI divergence" } },
+    { symbol: "ETH", interval: "1h", pattern: null, divergence: { type: "Hidden Bullish", bias: "bullish" } },
+    { symbol: "BTC", interval: "4h", pattern: { pattern: "Rising Wedge", bias: "bearish", status: "breakout" }, divergence: { type: "Regular Bullish", bias: "bullish" } },
     { symbol: "SOL", interval: "1D", error: "offline" },
     { symbol: "XRP", interval: "1D" },
   ] });
   assert.equal(summary.lead, "BALANCED");
   assert.deepEqual(summary.metrics.map((m) => m.value), [1, 1, 0]);
   assert.equal(summary.health.unavailable, 1);
+  // Readings name what the scanner actually returns, breakouts first.
+  assert.deepEqual(summary.readings.map((r) => [r.label, r.value, r.tone]), [
+    ["BTC · 4h", "Rising Wedge · breakout", "bear"],
+    ["ETH · 1h", "Hidden Bullish divergence", "bull"],
+  ]);
   assert.equal(model.patterns({ results: [{ error: "offline" }] }).lead, "UNAVAILABLE");
 });
 
