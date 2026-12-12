@@ -46,6 +46,16 @@
           <option value="30">30 days</option>
         </select>
       </label>
+      <label class="yt-filter-label" id="ytViewingFilter" hidden>
+        Viewing status
+        <select id="ytViewingStatus">
+          <option value="all">All</option>
+          <option value="unwatched">Unwatched</option>
+          <option value="in_progress">In progress</option>
+          <option value="completed">Completed</option>
+          <option value="saved">Saved</option>
+        </select>
+      </label>
       <label class="yt-filter-label">
         Sort uploads
         <select id="ytUploadSort">
@@ -60,6 +70,10 @@
       </nav>
       <button type="button" class="yt-refresh" id="ytRefresh">Refresh feeds</button>
     </div>
+    <nav class="yt-view-switch" aria-label="YouTube Intelligence views">
+      <a href="#yt-rss" id="ytAllVideos" aria-current="page">All Videos</a>
+      <a href="#catch-me-up" id="ytCatchUpLink">Catch Me Up</a>
+    </nav>
     <nav class="yt-category-pages" id="ytCategoryPages" aria-label="Category pages" hidden></nav>
     <div class="yt-feed-status">
       <p id="ytFeedStatus" role="status" aria-live="polite">Loading YouTube sources…</p>
@@ -124,6 +138,59 @@
       </section>
     </div>
 
+    <section class="yt-section" id="catch-me-up" aria-labelledby="ytBriefingHeading" hidden>
+      <div class="yt-briefing-header">
+        <div>
+          <h2 id="ytBriefingHeading">Catch Me Up</h2>
+          <p id="ytBriefingWindow"></p>
+        </div>
+        <label class="yt-filter-label">
+          Briefing
+          <select id="ytBriefingPeriod">
+            <option value="visit">Since last visit</option>
+            <option value="day">Daily</option>
+            <option value="week">Weekly</option>
+          </select>
+        </label>
+        <button class="yt-refresh" type="button" id="ytBriefingRead">Mark briefing read</button>
+      </div>
+      <dl class="yt-briefing-counts" id="ytBriefingCounts"></dl>
+      <ul class="yt-briefing-categories" id="ytBriefingCategories" aria-label="New videos by category"></ul>
+      <div class="yt-briefing-header">
+        <h3>Latest developments</h3>
+        <label class="yt-filter-label">
+          Rank stories
+          <select id="ytStoryRank">
+            <option value="newest">Newest</option>
+            <option value="covered">Most Covered</option>
+            <option value="unconsumed">Unconsumed</option>
+            <option value="updated">Recently Updated</option>
+          </select>
+        </label>
+      </div>
+      <div id="ytBriefingVideos"></div>
+    </section>
+
+    <details class="yt-section" id="ytFeedHealth" hidden>
+      <summary>Feed Health</summary>
+      <dl id="ytFeedHealthMetrics"></dl>
+    </details>
+
+    <section class="yt-section" id="ytLibrary" aria-label="Viewing library" hidden>
+      <details>
+        <summary>Continue Watching</summary>
+        <div id="ytContinueWatching"></div>
+      </details>
+      <details>
+        <summary>Saved Videos</summary>
+        <div id="ytSavedVideos"></div>
+      </details>
+      <details>
+        <summary>Watch History</summary>
+        <div id="ytWatchHistory"></div>
+      </details>
+    </section>
+
     <div class="yt-streams">
       <section class="yt-section" id="yt-live" aria-labelledby="ytLiveHeading">
         <h2 id="ytLiveHeading"><span class="yt-live-dot" aria-hidden="true"></span>Live Now</h2>
@@ -156,6 +223,8 @@
 <script src="/assets/js/youtube-queue.js"></script>
 <script src="/assets/js/youtube-summary.js"></script>
 <script src="/assets/js/youtube-resume.js"></script>
+<script src="/assets/js/youtube-stories.js"></script>
+<script src="/assets/js/youtube-briefing.js"></script>
 <script src="/assets/js/youtube-v2.js"></script>
 </body>
 </html>

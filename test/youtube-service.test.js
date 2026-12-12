@@ -589,3 +589,22 @@ test("settleWithLimit keeps order, isolates failures and caps calls in flight", 
   assert.equal(results[7].status, "rejected");
   assert.deepEqual(await settleWithLimit([], 5, async () => 1), []);
 });
+
+test("application quota reserves units for live video checks across service instances", async () => {
+  const cache = new MemoryCache();
+  const options = { cache, apiKey: "test-key", dailyBudget: 3, liveReserve: 1 };
+  const first = new YouTubeIntelligenceService(options);
+  const second = new YouTubeIntelligenceService(options);
+  let calls = 0;
+  first.fetchWithTimeout = second.fetchWithTimeout = async () => {
+    calls++;
+    return { ok: true, json: async () => ({ items: [] }) };
+  };
+  await first.apiRequest("channels", {});
+  await first.apiRequest("playlistItems", {});
+  await assert.rejects(second.apiRequest("playlistItems", {}), /YouTube API quota exhausted/);
+  await second.apiRequest("videos", {});
+  await assert.rejects(second.apiRequest("videos", {}), /YouTube API quota exhausted/);
+  assert.equal(calls, 3);
+  assert.equal(first.quotaHealth().used, 3);
+});

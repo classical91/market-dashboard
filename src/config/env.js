@@ -250,6 +250,8 @@ const config = {
     requestTimeoutMs: parseNumber(process.env.YOUTUBE_REQUEST_TIMEOUT_MS, 10000),
     // How long to stop calling the API after it reports the daily quota is
     // gone, so an exhausted key isn't re-hit on every refresh.
+    dailyBudget: parseNumber(process.env.YOUTUBE_DAILY_API_BUDGET, 10000),
+    liveReserve: parseNumber(process.env.YOUTUBE_LIVE_API_RESERVE, 1000),
     quotaCooldownMs: parseNumber(process.env.YOUTUBE_QUOTA_COOLDOWN_MS, 30 * 60 * 1000),
     ttls: {
       channelId: parseNumber(process.env.YOUTUBE_CHANNEL_ID_CACHE_MS, 30 * 24 * 60 * 60 * 1000),
@@ -268,6 +270,7 @@ const config = {
       apiKey: process.env.GEMINI_API_KEY || "",
       model: process.env.GEMINI_MODEL || "gemini-flash-latest",
       timeoutMs: parseNumber(process.env.GEMINI_SUMMARY_TIMEOUT_MS, 180000),
+      dailyLimit: parseNumber(process.env.GEMINI_SUMMARY_DAILY_LIMIT, 20),
       cacheTtlMs: parseNumber(process.env.GEMINI_SUMMARY_CACHE_MS, 30 * 24 * 60 * 60 * 1000),
     },
   },
