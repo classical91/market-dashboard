@@ -407,3 +407,57 @@ test("loadCandles fetches from the given market's klines endpoint", async () => 
   assert.ok(urls.length > 0);
   assert.ok(urls.every((u) => u.startsWith("https://fapi.binance.com/fapi/v1/klines?symbol=1000PEPEUSDT&")));
 });
+
+const { unzipFirstFile, parseKlineCsv, fetchArchiveRange } = require("../scripts/pattern-backtest");
+
+// A one-entry zip (deflate, sizes in the central directory), built in-process.
+function makeZip(name, text) {
+  const zlib = require("zlib");
+  const data = zlib.deflateRawSync(Buffer.from(text));
+  const nameBuf = Buffer.from(name);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt16LE(nameBuf.length, 26);
+  const cd = Buffer.alloc(46);
+  cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(data.length, 20);
+  cd.writeUInt32LE(text.length, 24); cd.writeUInt16LE(nameBuf.length, 28); cd.writeUInt32LE(0, 42);
+  const cdOffset = 30 + nameBuf.length + data.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(46 + nameBuf.length, 12); eocd.writeUInt32LE(cdOffset, 16);
+  return Buffer.concat([local, nameBuf, data, cd, nameBuf, eocd]);
+}
+
+test("archive zips unpack to kline rows; headers skipped, microseconds normalised", () => {
+  const csv = "open_time,open,high,low,close,volume,close_time\n1700000000000,1,2,0.5,1.5,10,1700003599999\n1700003600000000,1.5,2,1,1.8,12,1700007199999999\n";
+  const rows = parseKlineCsv(unzipFirstFile(makeZip("X-1h-2023-11.csv", csv)).toString("utf8"));
+  assert.deepEqual(rows, [
+    [1700000000000, "1", "2", "0.5", "1.5", "10", 1700003599999],
+    [1700003600000, "1.5", "2", "1", "1.8", "12", 1700007199999],
+  ]);
+});
+
+test("fetchArchiveRange uses monthly files for past months and falls back to daily ones", async () => {
+  const H = 3_600_000;
+  const row = (t) => `${t},1,1,1,1,1,${t + H - 1}`;
+  const jan = Date.UTC(2024, 0, 31, 23);
+  const feb1 = Date.UTC(2024, 1, 1, 0);
+  const files = {
+    "monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2024-01.zip": makeZip("a.csv", `${row(jan - H)}\n${row(jan)}\n`),
+    // February's monthly file is "not published yet": daily files cover it.
+    "daily/klines/BTCUSDT/1h/BTCUSDT-1h-2024-02-01.zip": makeZip("b.csv", `${row(feb1)}\n`),
+  };
+  const asked = [];
+  const fakeFetch = async (url) => {
+    const key = url.replace("https://archive.test/", "");
+    asked.push(key);
+    const buf = files[key];
+    return buf
+      ? { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) }
+      : { ok: false, status: 404 };
+  };
+  const rows = await fetchArchiveRange({ symbol: "BTCUSDT", interval: "1h", startTime: jan, endTime: Date.UTC(2024, 1, 2) - 1, fetchImpl: fakeFetch, baseUrl: "https://archive.test" });
+  assert.deepEqual(rows.map((r) => r[0]), [jan, feb1], "range-filtered, de-duplicated and ordered");
+  assert.ok(asked.includes("monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2024-02.zip"));
+  assert.ok(asked.includes("daily/klines/BTCUSDT/1h/BTCUSDT-1h-2024-02-01.zip"));
+  assert.ok(!asked.some((k) => k.startsWith("daily/klines/BTCUSDT/1h/BTCUSDT-1h-2024-01")), "January came from its monthly file");
+});
