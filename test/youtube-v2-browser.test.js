@@ -113,6 +113,33 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.deepEqual(await titles.allTextContents(), ["Market at cutoff", "Market latest"]);
   });
 
+  await t.test("the Crypto & Stocks entry can Cast a video resumed from the shared library", async (t) => {
+    const videoId = videos[2].id;
+    const mix = { id: "markets-mix", name: "Crypto & Stocks", channelCount: channels.length };
+    const page = await open(t, (url) => {
+      if (url.pathname === "/api/youtube/channels/config") return { body: { categories, channels, mixes: [mix] } };
+      if (url.pathname === "/api/youtube/channels" && url.searchParams.get("categoryId") === mix.id) {
+        return { body: { ...feed, selectedCategory: mix } };
+      }
+      if (url.pathname === "/api/youtube/playback") {
+        return { body: { videos: [{ videoId, title: videos[2].title, viewingStatus: "in_progress", positionSeconds: 246 }] } };
+      }
+      if (url.pathname === `/api/youtube/playback/${videoId}`) {
+        return { body: { videoId, seconds: 246, duration: 1800, updatedAt: new Date().toISOString() } };
+      }
+    }, "?category=crypto-stocks");
+    await ready(page);
+    assert.equal(await page.locator("#ytCategoryFilter").inputValue(), mix.id);
+    const library = page.locator("#ytLibrary");
+    await library.getByText("Continue Watching", { exact: true }).click();
+    await page.locator("#ytContinueWatching .yt-feed-card").click();
+    await page.locator(`#ytPlayer[src*="embed/${videoId}"][src*="start=246"]`).waitFor();
+    const cast = page.getByRole("link", { name: "Cast on YouTube" });
+    await cast.evaluate((link) => link.addEventListener("click", (event) => event.preventDefault(), { once: true }));
+    await cast.click();
+    assert.equal(await cast.getAttribute("href"), `https://www.youtube.com/watch?v=${videoId}&t=246`);
+  });
+
   await t.test("opening a video leaves completion unchanged and saved state survives reload", async (t) => {
     const state = {};
     const page = await open(t, (url, request) => {
