@@ -42,7 +42,7 @@
       '<div class="ps-pattern-name">' + escapeHtml(pattern.pattern) + "</div>" +
       '<div class="ps-status ps-status--' + escapeHtml(pattern.status) + '">' + (pattern.status === "breakout" ? "&#9889; Breakout" : "&#8987; Forming") + "</div>" +
       '<div class="ps-metrics">' +
-        '<div class="ps-metric"><span>Score</span><b>' + pattern.score + "</b></div>" +
+        '<div class="ps-metric"><span title="How cleanly the shape fits: trendline fit, compression, impulse size and volume drying up. Not a probability: the backtest found no link between this score and the outcome.">Shape score</span><b>' + pattern.score + "</b></div>" +
         '<div class="ps-metric"><span>Width ratio</span><b>' + pattern.widthRatio + "</b></div>" +
         '<div class="ps-metric"><span>Impulse</span><b>' + pattern.impulseReturnPct + "%</b></div>" +
         '<div class="ps-metric"><span>Vol ratio</span><b>' + pattern.volumeRatio + "</b></div>" +

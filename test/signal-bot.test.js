@@ -387,3 +387,35 @@ test("no bridge configured leaves the scan exactly as it was", async () => {
   assert.equal(second.screenerTransitions.length, 1);
   assert.deepEqual(second.tradeActions, []);
 });
+
+test("a breakout re-crossing within the cooldown is the same setup: one alert, one tracker entry", async (t) => {
+  let clock = Date.UTC(2026, 0, 1, 12);
+  t.mock.method(Date, "now", () => clock);
+  const HOUR = 3_600_000;
+  const breakout = { pattern: "Falling Wedge", bias: "bullish", breakoutCrossed: true, score: 60 };
+  const rows = (close, pattern) => [{ symbol: "BTCUSDT", interval: "1h", candleCloseTime: close, pattern, divergence: null, chart: makeChart(100) }];
+  const steps = [
+    [0, null], // baseline cycle: recorded silently
+    [1, breakout], // first break: alert
+    [3, breakout], // refit re-cross 2 bars later: suppressed
+    [5, { ...breakout, bias: "bearish" }], // a different direction is a different setup
+    [8, breakout], // more than 6 bars after the first alert: alert again
+  ];
+  let i = -1;
+  const patternSent = [];
+  const logged = [];
+  const bot = new SignalBotService({
+    signalScreenerService: { async scanAll() { return []; } },
+    patternScannerService: { async scanAll() { i += 1; const [h, p] = steps[i]; return rows(Date.UTC(2026, 0, 1, 0) + h * HOUR - 1, p); } },
+    patternTrackerService: { async resolveDue() { return []; }, log(entry) { logged.push(entry); } },
+    telegramService: recordingTelegram((kind, events) => { if (kind === "pattern") patternSent.push(...events); }),
+    stateCache: new MemoryCache(),
+    timeframes: ["4h"],
+  });
+  for (const [h] of steps) {
+    clock = Date.UTC(2026, 0, 1, 0) + h * HOUR + 60_000;
+    await bot.runOnce();
+  }
+  assert.deepEqual(logged.map((e) => e.bias), ["bullish", "bearish", "bullish"]);
+  assert.equal(patternSent.length, 3);
+});

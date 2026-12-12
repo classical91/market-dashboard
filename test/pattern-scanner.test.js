@@ -399,3 +399,18 @@ test("a long 418 ban fails fast per job and stops further requests", async (t) =
   assert.equal(global.fetch.mock.calls.length, 1, "no request is sent during the ban");
   assert.deepEqual(sleeps, [], "a ban longer than maxRetryWaitMs is never waited out");
 });
+
+test("a flat top or bottom of equal prices is one pivot, at its first bar", () => {
+  const { findPivots } = require("../src/services/pattern-scanner");
+  const bar = (high, low) => ({ high, low, close: (high + low) / 2 });
+  // Highs: 1 2 3 [5 5 5] 3 2 1 — lows mirror it with a flat bottom.
+  const highs = [1, 2, 3, 5, 5, 5, 3, 2, 1];
+  const lows = [9, 8, 7, 4, 4, 4, 7, 8, 9];
+  const candles = highs.map((h, i) => bar(h, lows[i]));
+  const pivots = findPivots(candles, 3);
+  assert.deepEqual(pivots.highs, [[3, 5]]);
+  assert.deepEqual(pivots.lows, [[3, 4]]);
+  // A distinct, strictly higher bar still wins over its neighbours.
+  const peak = findPivots([1, 2, 3, 6, 5, 4, 3].map((h) => bar(h, 0.5)), 3);
+  assert.deepEqual(peak.highs, [[3, 6]]);
+});

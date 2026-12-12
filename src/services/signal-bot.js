@@ -12,12 +12,19 @@
 // Every newly-detected pattern/divergence instance is also logged to the
 // PatternTrackerService with its entry price, so their real-world hit rate
 // can be measured later instead of trusting the heuristics blind.
-const { candleToleranceMs } = require("./data-freshness");
+const { candleToleranceMs, intervalMs } = require("./data-freshness");
 
 const STATE_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 const STATE_KEY = "signal-bot:last-signals";
 const DELIVERY_KEY = "pendingTelegram";
 const DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
+// A trendline is refitted every bar, so one setup can "cross" again a bar or
+// two later (break, slip back inside, break again). The walk-forward
+// backtest (scripts/pattern-backtest.js) found about 15% of breakouts repeat
+// the same pattern and direction within 6 bars, mostly 2 bars later.
+// Within this many bars a repeat is the same setup: no second alert or
+// tracker entry.
+const BREAKOUT_COOLDOWN_BARS = 6;
 
 class SignalBotService {
   constructor({
@@ -143,11 +150,20 @@ class SignalBotService {
       next[patternKey] = candleCloseTime;
 
       const lastClose = result.chart?.candles.at(-1)?.[4] ?? null;
-      if (seenBefore && pattern?.breakoutCrossed && priorCandle !== `${pattern.pattern}:breakout`) {
-        events.push({
-          symbol, interval, kind: "breakout", name: pattern.pattern, bias: pattern.bias,
-          score: pattern.score, entryPrice: lastClose, candleCloseTime,
-        });
+      if (seenBefore && pattern?.breakoutCrossed) {
+        const breakoutKey = `breakout:${symbol}:${interval}`;
+        const prior = known[breakoutKey];
+        const barMs = intervalMs(interval);
+        const repeat = prior && prior.name === pattern.pattern && prior.bias === pattern.bias
+          && Number.isFinite(prior.candleCloseTime) && barMs
+          && candleCloseTime - prior.candleCloseTime <= BREAKOUT_COOLDOWN_BARS * barMs;
+        if (!repeat) {
+          next[breakoutKey] = { name: pattern.pattern, bias: pattern.bias, candleCloseTime };
+          events.push({
+            symbol, interval, kind: "breakout", name: pattern.pattern, bias: pattern.bias,
+            score: pattern.score, entryPrice: lastClose, candleCloseTime,
+          });
+        }
       }
 
       if (!divergence?.pivotTimes?.every(Number.isFinite) || divergence.pivotTimes.length !== 2) continue;
@@ -278,4 +294,4 @@ class SignalBotService {
   }
 }
 
-module.exports = { SignalBotService };
+module.exports = { SignalBotService, BREAKOUT_COOLDOWN_BARS };

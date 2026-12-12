@@ -334,3 +334,63 @@ test("parseArgs handles both --key value and --key=value", () => {
     offline: true,
   });
 });
+
+// ── Phase 5 evidence: drift, false breakouts, volume, higher timeframe ──────
+
+const { emaSeries, higherTimeframeTrend, annotateEvidence, driftBySample, edgeStats } = require("../scripts/pattern-backtest");
+
+test("higher-timeframe trend only reads HTF candles closed by the bar's close", () => {
+  const H4 = 4 * HOUR;
+  const start = Date.UTC(2024, 0, 1);
+  const htf = Array.from({ length: 60 }, (_, i) => ({ openTime: start + i * H4, closeTime: start + (i + 1) * H4 - 1, close: i < 55 ? 100 : 50 }));
+  const ltf = Array.from({ length: 60 * 4 }, (_, i) => ({ openTime: start + i * HOUR, closeTime: start + (i + 1) * HOUR - 1, close: 1 }));
+  const trend = higherTimeframeTrend(ltf, htf, 50);
+  // HTF bar 49 is the first with an EMA50; it closes at the end of 1h bar 199.
+  assert.equal(trend[198], null);
+  assert.equal(trend[199], "up");
+  // HTF bar 55 (close 50) closes at the end of 1h bar 223, not before.
+  assert.equal(trend[222], "up");
+  assert.equal(trend[223], "down");
+  assert.equal(emaSeries([1, 2, 3], 3)[2], 2);
+});
+
+test("annotateEvidence flags false breakouts, breakout volume and edge vs the series' own drift", () => {
+  const candles = Array.from({ length: 30 }, (_, i) => ({ close: 100, volume: 10, high: 101, low: 99 }));
+  candles[25].volume = 30;
+  candles[27].close = 98; // back below a flat breakout line at 99
+  const bull = { kind: "breakout", bias: "bullish", index: 25, exitIndex: 29, dirReturn: 0.03, sample: "oos", breakLine: { at: 99, slope: 0 } };
+  const bear = { kind: "breakout", bias: "bearish", index: 25, exitIndex: 29, dirReturn: 0.03, sample: "oos", breakLine: { at: 90, slope: 0 } };
+  const drift = { oos: { avg: 0.01, longHit: 0.6, shortHit: 0.4 } };
+  annotateEvidence([bull, bear], candles, { htfTrend: Array(30).fill("up"), drift });
+  assert.equal(bull.falseBreak, true);
+  assert.equal(bear.falseBreak, true, "a bearish break is undone by a close back above its line");
+  assert.equal(bull.breakVolume, 3);
+  assert.equal(bull.htf, "with");
+  assert.equal(bear.htf, "against");
+  assert.ok(Math.abs(bull.edge - 0.02) < 1e-12, "bullish edge subtracts long drift");
+  assert.ok(Math.abs(bear.edge - 0.04) < 1e-12, "bearish edge adds back long drift");
+  assert.equal(bull.baseHit, 0.6);
+  assert.equal(bear.baseHit, 0.4);
+
+  const held = { kind: "breakout", bias: "bullish", index: 25, exitIndex: 29, dirReturn: 0, sample: "oos", breakLine: { at: 97, slope: 0 } };
+  annotateEvidence([held], candles, { htfTrend: null, drift });
+  assert.equal(held.falseBreak, false);
+  assert.equal(held.htf, null);
+});
+
+test("drift and edge statistics follow the tracker's hit definition", () => {
+  const base = [
+    { sample: "oos", outcome: "hit", dirReturn: 0.03 },
+    { sample: "oos", outcome: "miss", dirReturn: -0.03 },
+    { sample: "oos", outcome: "miss", dirReturn: -0.03 },
+    { sample: "oos", outcome: "flat", dirReturn: 0 },
+  ];
+  const d = driftBySample(base).oos;
+  assert.ok(Math.abs(d.avg + 0.0075) < 1e-12);
+  assert.equal(d.longHit, 1 / 3);
+  assert.equal(d.shortHit, 2 / 3);
+  const e = edgeStats([{ edge: 0.01, baseHit: 0.5 }, { edge: 0.03, baseHit: 0.7 }]);
+  assert.ok(Math.abs(e.edge - 0.02) < 1e-12);
+  assert.ok(Math.abs(e.baseHit - 0.6) < 1e-12);
+  assert.ok(e.ci > 0);
+});

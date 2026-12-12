@@ -27,8 +27,10 @@
 //   had at that bar's close (its kline request size minus the dropped open
 //   candle), and nothing after it.
 // - Events are what signal-bot.js logs into pattern-tracker.js: a pattern on
-//   the bar its breakout crosses the trendline, and a divergence the first
-//   time its second pivot is newer than the last one seen for that type.
+//   the bar its breakout crosses the trendline (a repeat of the same pattern
+//   and direction within BREAKOUT_COOLDOWN_BARS is the same setup and is not
+//   logged again), and a divergence the first time its second pivot is newer
+//   than the last one seen for that type.
 // - Scoring copies pattern-tracker.js: entry at the detection close, exit at
 //   the close exactly one horizon after it (24h / 4d / 10d), +/-2% hit /
 //   miss / flat, hit rate = hits / (hits + misses). MFE/MAE use candle
@@ -41,6 +43,7 @@ const path = require("path");
 
 const { classifyWindow, detectDivergence, DEFAULTS, SCAN_INTERVALS } = require("../src/services/pattern-scanner");
 const { MOVE_THRESHOLD_PCT, RESOLVE_HORIZON_MS } = require("../src/services/pattern-tracker");
+const { BREAKOUT_COOLDOWN_BARS } = require("../src/services/signal-bot");
 
 const BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines";
 const BINANCE_INTERVAL = { "1h": "1h", "4h": "4h", "1D": "1d" };
@@ -126,6 +129,8 @@ function walkForward(candles, { opts = DEFAULTS, variants = [{ id: "default", pa
   const needsAtr = variants.some((v) => v.paramsAt);
   const atr = needsAtr ? atrSeries(candles) : null;
   const divState = {};
+  // Last logged breakout per variant, for the bot's same-setup cooldown.
+  const lastBreak = {};
   const events = [];
   const checks = { bars: 0, viewsChecked: 0, pivotsChecked: 0 };
 
@@ -149,7 +154,14 @@ function walkForward(candles, { opts = DEFAULTS, variants = [{ id: "default", pa
         variantOpts = { ...opts, ...params };
       }
       const detection = classifyWindow(windowed, variantOpts, impulse);
-      if (detection && detection.breakoutCrossed) {
+      const prior = lastBreak[variant.id];
+      const repeat = detection && prior && prior.name === detection.pattern && prior.bias === detection.bias
+        && t - prior.index <= BREAKOUT_COOLDOWN_BARS;
+      if (detection && detection.breakoutCrossed && !repeat) {
+        lastBreak[variant.id] = { name: detection.pattern, bias: detection.bias, index: t };
+        // The trendline the close broke, as fitted at bar t (its value at t
+        // and its slope per bar), so later bars can test a return inside.
+        const side = detection.bias === "bullish" ? detection.lines.upper : detection.lines.lower;
         events.push({
           kind: "breakout",
           variant: variant.id,
@@ -157,6 +169,9 @@ function walkForward(candles, { opts = DEFAULTS, variants = [{ id: "default", pa
           bias: detection.bias,
           index: t,
           atrPct,
+          score: detection.score,
+          volumeRatio: detection.volumeRatio,
+          breakLine: { at: side.y1, slope: (side.y1 - side.y0) / (opts.window - 1) },
         });
       }
     }
@@ -238,6 +253,109 @@ function baselineSamples(candles, interval, fromIndex) {
     out.push(scored);
   }
   return out;
+}
+
+/* --------------------------------------------------- evidence (phase 5) -- */
+
+// The live scanner's own timeframes, one step up, for trend confluence.
+const HIGHER_TF = { "1h": "4h", "4h": "1D" };
+const HTF_EMA = 50;
+const FALSE_BREAK_BARS = 3;
+const VOLUME_LOOKBACK = 20;
+const VOLUME_CONFIRM = 1.5;
+const SCORE_BUCKETS = [[0, 40], [40, 55], [55, 70], [70, 101]];
+
+function emaSeries(values, length) {
+  const out = new Array(values.length).fill(null);
+  if (values.length < length) return out;
+  const k = 2 / (length + 1);
+  let prev = values.slice(0, length).reduce((a, b) => a + b, 0) / length;
+  out[length - 1] = prev;
+  for (let i = length; i < values.length; i++) {
+    prev = values[i] * k + prev * (1 - k);
+    out[i] = prev;
+  }
+  return out;
+}
+
+// For each bar of `candles`, the trend of the higher timeframe as known at
+// that bar's close: the last HTF candle that had closed by then, above
+// ("up") or below ("down") its EMA. Never reads an HTF bar still open.
+function higherTimeframeTrend(candles, htfCandles, length = HTF_EMA) {
+  const out = new Array(candles.length).fill(null);
+  if (!htfCandles || !htfCandles.length) return out;
+  const ema = emaSeries(htfCandles.map((c) => c.close), length);
+  let j = -1;
+  for (let i = 0; i < candles.length; i++) {
+    while (j + 1 < htfCandles.length && htfCandles[j + 1].closeTime <= candles[i].closeTime) j++;
+    if (j >= 0 && ema[j] != null) out[i] = htfCandles[j].close >= ema[j] ? "up" : "down";
+  }
+  return out;
+}
+
+/**
+ * Adds the evidence fields to scored events of one series:
+ *  - falseBreak: a breakout whose close returned inside the broken trendline
+ *    (extended at its fitted slope) within FALSE_BREAK_BARS bars.
+ *  - breakVolume: the breakout candle's volume over its prior 20-bar mean.
+ *  - htf: "with" / "against" the higher-timeframe trend, or null.
+ *  - edge: directional return minus the series' own drift in that direction
+ *    over the same sample, and baseHit: the hit rate that drift alone gave.
+ */
+function annotateEvidence(events, candles, { htfTrend, drift }) {
+  for (const e of events) {
+    if (e.kind === "breakout" && e.breakLine) {
+      let falseBreak = false;
+      for (let k = e.index + 1; k <= Math.min(e.index + FALSE_BREAK_BARS, e.exitIndex); k++) {
+        const line = e.breakLine.at + e.breakLine.slope * (k - e.index);
+        if (e.bias === "bullish" ? candles[k].close < line : candles[k].close > line) { falseBreak = true; break; }
+      }
+      e.falseBreak = falseBreak;
+      if (e.index >= VOLUME_LOOKBACK) {
+        const prior = mean(candles.slice(e.index - VOLUME_LOOKBACK, e.index).map((c) => c.volume));
+        e.breakVolume = prior > 0 ? candles[e.index].volume / prior : null;
+      }
+    }
+    const trend = htfTrend ? htfTrend[e.index] : null;
+    e.htf = trend == null ? null : (trend === "up") === (e.bias === "bullish") ? "with" : "against";
+    const d = drift[e.sample];
+    if (d) {
+      const bullish = e.bias === "bullish";
+      e.edge = e.dirReturn - (bullish ? d.avg : -d.avg);
+      e.baseHit = bullish ? d.longHit : d.shortHit;
+    }
+  }
+  return events;
+}
+
+// Long-every-bar drift of one series per sample, as the bar a pattern has to beat.
+function driftBySample(baseline) {
+  const out = {};
+  for (const [sample, list] of groupBy(baseline, (b) => b.sample)) {
+    const s = summarize(list);
+    const decisive = s.hits + s.misses;
+    out[sample] = {
+      avg: s.avgDirReturn,
+      longHit: decisive ? s.hits / decisive : null,
+      shortHit: decisive ? s.misses / decisive : null,
+    };
+  }
+  return out;
+}
+
+// Mean edge with a normal-approximation 95% interval. Overlapping events
+// share forward bars, so the true interval is wider than this.
+function edgeStats(list) {
+  const edges = list.map((e) => e.edge).filter(Number.isFinite);
+  if (!edges.length) return { n: 0, edge: null, ci: null, baseHit: null };
+  const m = mean(edges);
+  const sd = edges.length > 1 ? Math.sqrt(edges.reduce((s, v) => s + (v - m) ** 2, 0) / (edges.length - 1)) : null;
+  return {
+    n: edges.length,
+    edge: m,
+    ci: sd == null ? null : (1.96 * sd) / Math.sqrt(edges.length),
+    baseHit: mean(list.map((e) => e.baseHit).filter(Number.isFinite)),
+  };
 }
 
 function mean(values) {
@@ -409,6 +527,7 @@ function runStudy(series, { variants = makeVariants(), split = 0.7, minSamples =
   const seriesInfo = [];
   const checks = { bars: 0, viewsChecked: 0, pivotsChecked: 0 };
   const lookback = liveLookback(opts);
+  const bySymbol = groupBy(series, (s) => s.symbol);
 
   for (const { symbol, interval, candles } of series) {
     if (candles.length < lookback + 2) {
@@ -420,13 +539,20 @@ function runStudy(series, { variants = makeVariants(), split = 0.7, minSamples =
     checks.bars += c.bars;
     checks.viewsChecked += c.viewsChecked;
     checks.pivotsChecked += c.pivotsChecked;
+    const sampleOf = (e) => (e.index >= splitIndex ? "oos" : (e.exitIndex < splitIndex ? "is" : "purged"));
+    const seriesBaseline = baselineSamples(candles, interval, lookback - 1).map((b) => ({ ...b, symbol, interval, sample: sampleOf(b) }));
+    baseline.push(...seriesBaseline);
+    const seriesScored = [];
     for (const event of events) {
       const s = scoreEvent(candles, event, interval);
-      if (s) scored.push({ ...s, symbol, interval, sample: s.index >= splitIndex ? "oos" : (s.exitIndex < splitIndex ? "is" : "purged") });
+      if (s) seriesScored.push({ ...s, symbol, interval, sample: sampleOf(s) });
     }
-    for (const b of baselineSamples(candles, interval, lookback - 1)) {
-      baseline.push({ ...b, symbol, interval, sample: b.index >= splitIndex ? "oos" : (b.exitIndex < splitIndex ? "is" : "purged") });
-    }
+    const htf = (bySymbol.get(symbol) || []).find((x) => x.interval === HIGHER_TF[interval]);
+    annotateEvidence(seriesScored, candles, {
+      htfTrend: htf ? higherTimeframeTrend(candles, htf.candles) : null,
+      drift: driftBySample(seriesBaseline),
+    });
+    scored.push(...seriesScored);
     const atr = atrSeries(candles);
     const atrPcts = atr.map((a, i) => (a == null ? null : a / candles[i].close)).filter((v) => v != null);
     seriesInfo.push({
@@ -467,6 +593,25 @@ function statCells(list, minSamples) {
 
 const STAT_HEAD = ["n", "Hit rate", "Flat", "Avg dir. return", "Avg MFE", "Avg MAE"];
 
+function signedPct(value, digits = 2) {
+  return value == null || !Number.isFinite(value) ? "–" : `${value > 0 ? "+" : ""}${(value * 100).toFixed(digits)}%`;
+}
+
+function evidenceCells(list, minSamples, { falseBreaks = true } = {}) {
+  const s = summarize(list);
+  const e = edgeStats(list);
+  const n = s.n < minSamples ? `${s.n} ⚠` : String(s.n);
+  const edge = e.edge == null ? "–" : `${signedPct(e.edge)}${e.ci == null ? "" : ` ± ${(e.ci * 100).toFixed(2)}`}`;
+  const cells = [n, pct(s.hitRate, 1), pct(e.baseHit, 1), edge];
+  if (falseBreaks) {
+    const flagged = list.filter((x) => typeof x.falseBreak === "boolean");
+    cells.push(flagged.length ? pct(flagged.filter((x) => x.falseBreak).length / flagged.length, 0) : "–");
+  }
+  return cells;
+}
+
+const EVIDENCE_HEAD = ["n", "Hit rate", "Drift hit rate", "Edge vs drift (±95%)", "False breakouts"];
+
 function table(head, rows) {
   if (!rows.length) return "_No samples._\n";
   const line = (cells) => `| ${cells.join(" | ")} |`;
@@ -503,7 +648,7 @@ function buildReport(study, { generatedAt = new Date() } = {}) {
   push(`- **Data:** Binance spot klines (\`data-api.binance.vision\`), closed candles only. ${symbols.length} symbols × ${intervals.join(" / ")}.`);
   push(`- **Walk-forward:** at every bar the detectors get the same ${liveLookback(opts)} closed candles the live scanner would have had at that close, and nothing later. Pattern window ${opts.window}, impulse window ${opts.impulseWindow}, pivot order ${opts.pivotOrder}, minR2 ${opts.minR2}.`);
   push(`- **Look-ahead checks:** ${checks.viewsChecked.toLocaleString("en-US")} bar views were checked to end on the current bar with ${liveLookback(opts)} ordered bars, and ${checks.pivotsChecked.toLocaleString("en-US")} divergence detections were checked to have a second pivot at least ${opts.pivotOrder} bars old (fully confirmed). None failed. The unit tests also check that changing future bars never changes past events.`);
-  push("- **Events:** what `signal-bot.js` logs into the pattern tracker: a flag/wedge on the bar its close first crosses the trendline (`breakoutCrossed`), scored in the breakout direction; an RSI divergence the first time its second pivot is newer than the last one seen for that type.");
+  push(`- **Events:** what \`signal-bot.js\` logs into the pattern tracker: a flag/wedge on the bar its close first crosses the trendline (\`breakoutCrossed\`), scored in the breakout direction, with a repeat of the same pattern and direction within ${BREAKOUT_COOLDOWN_BARS} bars skipped as the same setup; an RSI divergence the first time its second pivot is newer than the last one seen for that type.`);
   push(`- **Scoring:** same as \`pattern-tracker.js\`. Entry at the detection close; exit at the candle closing exactly ${Object.entries(RESOLVE_HORIZON_MS).map(([k, v]) => `${v / 3_600_000}h after (${k})`).join(", ")}; hit ≥ +${MOVE_THRESHOLD_PCT * 100}%, miss ≤ −${MOVE_THRESHOLD_PCT * 100}% in the bias direction, otherwise flat. **Hit rate = hits / (hits + misses)**, as on the tracker page. MFE/MAE come from candle highs and lows over the horizon, signed in the bias direction and clamped at 0. An event whose horizon candle is missing from the data is left unscored, as the tracker leaves it pending.`);
   push(`- **Variants:** \`default\` is the live set (impulseMin ${opts.impulseMin}, breakoutBuffer ${opts.breakoutBuffer}). ATR variants set impulseMin = k × ATR${ATR_LENGTH}% and/or breakoutBuffer = k × ATR${ATR_LENGTH}% at each bar; \`fixed\` keeps that one parameter at its live value. Divergence ignores both parameters, so it has no variants.`);
   push(`- **Out-of-sample:** each series is split by bar at ${Math.round(split * 100)}%. The ATR variant is picked per timeframe (all symbols pooled) by the best in-sample average directional return with at least ${minSamples} in-sample events. In-sample events must also resolve before the split. All tables report the last ${Math.round((1 - split) * 100)}% unless they say otherwise.`);
@@ -543,6 +688,67 @@ function buildReport(study, { generatedAt = new Date() } = {}) {
   push();
   push("Breakout rows pool every pattern and symbol. The baseline is the forward return from going long at every bar. Short-side drift is its negative, so a pattern needs to beat it in its own direction to show an edge.");
   push();
+
+  push("## What predicts the outcome? (out-of-sample, live defaults)");
+  push();
+  push(`A hit rate only means something next to what the market gave anyway. **Drift hit rate** is the hit rate of calling the same direction on every bar of the same series over the same period (long for bullish events, short for bearish ones), averaged over the events. **Edge vs drift** is the event's directional return minus that series' average return in the same direction; the ± is a normal-approximation 95% interval and is too narrow, because overlapping events share forward bars. An interval that includes 0 is no evidence of edge. **False breakouts** are breakouts whose close came back inside the broken trendline (extended at its slope) within ${FALSE_BREAK_BARS} bars.`);
+  push();
+  push("### Overall");
+  push();
+  const edgeRows = [];
+  for (const interval of intervals) {
+    edgeRows.push([interval, "breakouts (all patterns)", ...evidenceCells(oos(ofVariant(breakouts, "default").filter((e) => e.interval === interval)), minSamples)]);
+    edgeRows.push([interval, "divergence (all types)", ...evidenceCells(oos(divergences.filter((e) => e.interval === interval)), minSamples, { falseBreaks: false }), "n/a"]);
+  }
+  push(table(["TF", "Events", ...EVIDENCE_HEAD], edgeRows));
+
+  push("### Does a higher scanner score mean a better outcome?");
+  push();
+  push("The score shown on the Pattern Scanner (0–100: trendline fit, compression, impulse size, volume drying up). If it were calibrated, edge would rise from the lowest bucket to the highest.");
+  push();
+  const scoreRows = [];
+  for (const interval of intervals) {
+    const tf = oos(ofVariant(breakouts, "default").filter((e) => e.interval === interval));
+    for (const [lo, hi] of SCORE_BUCKETS) {
+      scoreRows.push([interval, hi > 100 ? `${lo}+` : `${lo}–${hi - 1}`, ...evidenceCells(tf.filter((e) => e.score >= lo && e.score < hi), minSamples)]);
+    }
+  }
+  push(table(["TF", "Score", ...EVIDENCE_HEAD], scoreRows));
+
+  push("### Do confirmation filters help?");
+  push();
+  push(`Not applied by the live scanner; these slices test whether they would have helped. **Breakout volume**: the breakout candle's volume vs the mean of the ${VOLUME_LOOKBACK} bars before it (confirmed at ≥ ${VOLUME_CONFIRM}×). **Higher-timeframe trend**: the next timeframe up (${Object.entries(HIGHER_TF).map(([a, b]) => `${a} → ${b}`).join(", ")}) closed above or below its EMA${HTF_EMA}, using only HTF candles closed by the event's close; 1D has no higher timeframe here.`);
+  push();
+  const filterRows = [];
+  const filters = [
+    ["all breakouts", () => true],
+    [`volume ≥ ${VOLUME_CONFIRM}×`, (e) => e.breakVolume >= VOLUME_CONFIRM],
+    [`volume < ${VOLUME_CONFIRM}×`, (e) => Number.isFinite(e.breakVolume) && e.breakVolume < VOLUME_CONFIRM],
+    ["with HTF trend", (e) => e.htf === "with"],
+    ["against HTF trend", (e) => e.htf === "against"],
+    [`volume ≥ ${VOLUME_CONFIRM}× and with HTF`, (e) => e.breakVolume >= VOLUME_CONFIRM && e.htf === "with"],
+  ];
+  for (const interval of intervals) {
+    const tf = oos(ofVariant(breakouts, "default").filter((e) => e.interval === interval));
+    for (const [label, keep] of filters) {
+      if (!HIGHER_TF[interval] && /HTF/.test(label)) continue;
+      filterRows.push([interval, label, ...evidenceCells(tf.filter(keep), minSamples)]);
+    }
+  }
+  push(table(["TF", "Breakouts", ...EVIDENCE_HEAD], filterRows));
+
+  push("### RSI divergence against drift");
+  push();
+  const divEdgeRows = [];
+  for (const interval of intervals) {
+    const tf = oos(divergences.filter((e) => e.interval === interval));
+    for (const type of divTypes) divEdgeRows.push([interval, type, "all", ...evidenceCells(tf.filter((e) => e.name === type), minSamples, { falseBreaks: false })]);
+    if (HIGHER_TF[interval]) {
+      divEdgeRows.push([interval, "all types", "with HTF trend", ...evidenceCells(tf.filter((e) => e.htf === "with"), minSamples, { falseBreaks: false })]);
+      divEdgeRows.push([interval, "all types", "against HTF trend", ...evidenceCells(tf.filter((e) => e.htf === "against"), minSamples, { falseBreaks: false })]);
+    }
+  }
+  push(table(["TF", "Type", "Filter", ...EVIDENCE_HEAD.slice(0, 4)], divEdgeRows));
 
   push("## Variant grid (in-sample → out-of-sample)");
   push();
@@ -721,5 +927,10 @@ module.exports = {
   fetchKlinesRange,
   runStudy,
   buildReport,
+  emaSeries,
+  higherTimeframeTrend,
+  annotateEvidence,
+  driftBySample,
+  edgeStats,
   parseArgs,
 };

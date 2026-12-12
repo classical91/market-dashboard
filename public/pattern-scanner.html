@@ -75,11 +75,12 @@
       <div class="aia-how-body">
         <ol class="aia-how-steps">
           <li><strong>Rescan the market.</strong> The page checks the top Binance tokens on 1h, 4h, and 1D candles for flags, wedges, and RSI divergences.</li>
-          <li><strong>Open a result.</strong> Each card shows the detected setup and chart context; use the chart link to confirm breakout, volume, and higher-timeframe trend.</li>
+          <li><strong>Open a result.</strong> Each card shows the detected setup and chart context; use the chart link to check the breakout and the structure around it.</li>
           <li><strong>Star setups you follow.</strong> Starred symbol/timeframe pairs appear in Active Trades. Scanner findings are research prompts, not automatic trade signals.</li>
         </ol>
         <ul class="aia-how-notes">
           <li><strong>AI use: No.</strong> Pattern geometry and RSI-divergence checks are rules-based calculations over Binance candle data.</li>
+          <li><strong>What the backtest says.</strong> On 10 major tokens, out of sample, breakouts and divergences did no better than the market's own drift in the same direction. A higher shape score did not mean a better outcome, and neither a breakout-volume surge nor the higher-timeframe trend reliably improved results. Treat a detection as something to look at, not an edge. Details: <code>docs/pattern-backtest-report.md</code> and <code>docs/pattern-scanner-audit.md</code> in the repository.</li>
         </ul>
       </div>
     </details>
