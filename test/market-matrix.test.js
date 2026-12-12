@@ -216,6 +216,8 @@ test("Market Matrix chart tools follow candle data and restore saved levels", {
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/market-matrix.html`);
   await page.waitForFunction(() => window.MarketMatrix.panels[2]?.data?.symbol.id === "BTC");
+  // A workspace saved before NQ became the top-left default moves off TOTAL once.
+  assert.equal(await page.evaluate(() => window.MarketMatrix.panels[0].cfg().symbol), "NQ");
 
   const panel = page.getByRole("region", { name: "Chart 3" });
   const level = panel.getByRole("spinbutton", { name: "Price level" });

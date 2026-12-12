@@ -16,6 +16,12 @@
 
   var API = "/api/market-matrix";
   var STORAGE_KEY = "marketMatrixWorkspace.v1";
+  // Bumped when a default panel changes. A workspace saved under an older
+  // version still showing that panel's old default is moved to the new one
+  // once; anything the viewer picked themselves is kept. v2: top-left
+  // TOTAL → NQ. The Overview's Market Matrix card applies the same rule.
+  var DEFAULTS_VERSION = 2;
+  var LEGACY_DEFAULTS = { 0: "TOTAL" };
   var TICK_MS = 15 * 1000;
   var INITIAL_VISIBLE_BARS = 160;
 
@@ -165,6 +171,7 @@
       sync: false,
       lastTf: config.defaults.timeframe,
       priceLevels: Object.create(null),
+      defaultsVersion: DEFAULTS_VERSION,
     };
   }
 
@@ -173,6 +180,7 @@
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch (e) { saved = null; }
     if (!saved || !Array.isArray(saved.panels)) return fallback;
+    var outdated = saved.defaultsVersion !== DEFAULTS_VERSION;
     var savedLevels = saved.priceLevels || {};
     config.symbols.forEach(function (sym) {
       if (Number.isFinite(savedLevels[sym.id])) fallback.priceLevels[sym.id] = savedLevels[sym.id];
@@ -181,8 +189,9 @@
       panels: fallback.panels.map(function (def, i) {
         var p = saved.panels[i] || {};
         var emas = Array.isArray(p.emas) ? p.emas : [];
+        var keep = symbolById(p.symbol) && !(outdated && LEGACY_DEFAULTS[i] === p.symbol);
         return {
-          symbol: symbolById(p.symbol) ? p.symbol : def.symbol,
+          symbol: keep ? p.symbol : def.symbol,
           tf: isTimeframe(p.tf) ? p.tf : def.tf,
           emas: EMA_STUDIES.map(function (study) { return study.period; }).filter(function (period) { return emas.includes(period); }),
         };
@@ -190,6 +199,7 @@
       sync: saved.sync === true,
       lastTf: isTimeframe(saved.lastTf) ? saved.lastTf : fallback.lastTf,
       priceLevels: fallback.priceLevels,
+      defaultsVersion: DEFAULTS_VERSION,
     };
   }
 
