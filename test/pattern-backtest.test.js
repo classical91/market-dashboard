@@ -394,3 +394,16 @@ test("drift and edge statistics follow the tracker's hit definition", () => {
   assert.ok(Math.abs(e.baseHit - 0.6) < 1e-12);
   assert.ok(e.ci > 0);
 });
+
+test("loadCandles fetches from the given market's klines endpoint", async () => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "pattern-bt-fut-"));
+  const now = Date.UTC(2025, 0, 2);
+  const urls = [];
+  const fakeFetch = async (url) => {
+    urls.push(url);
+    return { ok: true, status: 200, json: async () => [] };
+  };
+  await loadCandles({ symbol: "1000PEPEUSDT", interval: "1h", days: 1, cacheDir, now, fetchImpl: fakeFetch, baseUrl: "https://fapi.binance.com/fapi/v1/klines" });
+  assert.ok(urls.length > 0);
+  assert.ok(urls.every((u) => u.startsWith("https://fapi.binance.com/fapi/v1/klines?symbol=1000PEPEUSDT&")));
+});

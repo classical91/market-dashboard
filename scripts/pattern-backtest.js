@@ -18,7 +18,8 @@
 //   --split 0.7                     in-sample share per series (tune), rest is out-of-sample
 //   --min-samples 30                cells below this are flagged inconclusive
 //   --out docs/pattern-backtest-report.md
-//   --cache-dir data/pattern-backtest/klines
+//   --market spot                   spot (default) or futures (USDT-margined perps, fapi.binance.com)
+//   --cache-dir data/pattern-backtest/klines   (futures default: klines-futures)
 //   --events-json <file>            also dump every scored event
 //   --offline                       use the kline cache only, never the network
 //   --refresh                       ignore the cache and refetch everything
@@ -47,6 +48,15 @@ const { MOVE_THRESHOLD_PCT, RESOLVE_HORIZON_MS } = require("../src/services/patt
 const { BREAKOUT_COOLDOWN_BARS } = require("../src/services/signal-bot");
 
 const BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines";
+// USDT-margined perpetual futures, for comparing the scanner on perp candles.
+const BINANCE_FUTURES_KLINES_URL = "https://fapi.binance.com/fapi/v1/klines";
+// Perps list some low-priced coins per 1000 units. Returns are relative, so
+// the price scale does not change any result; reports keep the spot name.
+const FUTURES_SYMBOL = { PEPEUSDT: "1000PEPEUSDT", SHIBUSDT: "1000SHIBUSDT" };
+const MARKETS = {
+  spot: { url: BINANCE_KLINES_URL, symbol: (s) => s, cacheSuffix: "" },
+  futures: { url: BINANCE_FUTURES_KLINES_URL, symbol: (s) => FUTURES_SYMBOL[s] || s, cacheSuffix: "-futures" },
+};
 const BINANCE_INTERVAL = { "1h": "1h", "4h": "4h", "1D": "1d" };
 const INTERVAL_MS = { "1h": 3_600_000, "4h": 14_400_000, "1D": 86_400_000 };
 const DAY_MS = 86_400_000;
@@ -446,11 +456,11 @@ async function fetchJsonWithRetry(url, fetchImpl, attempts = 5) {
   throw lastError;
 }
 
-async function fetchKlinesRange({ symbol, interval, startTime, endTime, fetchImpl = fetch }) {
+async function fetchKlinesRange({ symbol, interval, startTime, endTime, fetchImpl = fetch, baseUrl = BINANCE_KLINES_URL }) {
   const rows = [];
   let cursor = startTime;
   while (cursor <= endTime) {
-    const url = `${BINANCE_KLINES_URL}?symbol=${encodeURIComponent(symbol)}&interval=${BINANCE_INTERVAL[interval]}`
+    const url = `${baseUrl}?symbol=${encodeURIComponent(symbol)}&interval=${BINANCE_INTERVAL[interval]}`
       + `&startTime=${cursor}&endTime=${endTime}&limit=1000`;
     const page = await fetchJsonWithRetry(url, fetchImpl);
     if (!Array.isArray(page) || !page.length) break;
@@ -465,7 +475,7 @@ async function fetchKlinesRange({ symbol, interval, startTime, endTime, fetchImp
  * Loads closed candles for one series, from the on-disk cache where it
  * covers the requested range and from Binance for the rest.
  */
-async function loadCandles({ symbol, interval, days, cacheDir, offline = false, refresh = false, now = Date.now(), fetchImpl = fetch, log = () => {} }) {
+async function loadCandles({ symbol, interval, days, cacheDir, offline = false, refresh = false, now = Date.now(), fetchImpl = fetch, log = () => {}, baseUrl = BINANCE_KLINES_URL }) {
   const file = path.join(cacheDir, `${symbol}-${BINANCE_INTERVAL[interval]}.json`);
   let cache = null;
   if (!refresh && fs.existsSync(file)) {
@@ -488,16 +498,16 @@ async function loadCandles({ symbol, interval, days, cacheDir, offline = false, 
     let requestedStart = cache ? cache.requestedStart : desiredStart;
     if (!cache) {
       log(`fetch ${symbol} ${interval} (${days}d)`);
-      rows = await fetchKlinesRange({ symbol, interval, startTime: desiredStart, endTime: now, fetchImpl });
+      rows = await fetchKlinesRange({ symbol, interval, startTime: desiredStart, endTime: now, fetchImpl, baseUrl });
     } else {
       if (cache.requestedStart > desiredStart) {
         const firstOpen = rows.length ? rows[0][0] : now;
         log(`fetch ${symbol} ${interval} head`);
-        rows = (await fetchKlinesRange({ symbol, interval, startTime: desiredStart, endTime: firstOpen - 1, fetchImpl })).concat(rows);
+        rows = (await fetchKlinesRange({ symbol, interval, startTime: desiredStart, endTime: firstOpen - 1, fetchImpl, baseUrl })).concat(rows);
         requestedStart = desiredStart;
       }
       const lastOpen = rows.length ? rows[rows.length - 1][0] : desiredStart - 1;
-      const tail = (await fetchKlinesRange({ symbol, interval, startTime: lastOpen + 1, endTime: now, fetchImpl }))
+      const tail = (await fetchKlinesRange({ symbol, interval, startTime: lastOpen + 1, endTime: now, fetchImpl, baseUrl }))
         .filter((row) => Number(row[6]) < now);
       if (tail.length) log(`fetch ${symbol} ${interval} +${tail.length} closed bars`);
       rows = rows.concat(tail);
@@ -628,7 +638,7 @@ function intervalOrder(a, b) {
   return SCAN_INTERVALS.indexOf(a) - SCAN_INTERVALS.indexOf(b);
 }
 
-function buildReport(study, { generatedAt = new Date() } = {}) {
+function buildReport(study, { generatedAt = new Date(), market = "spot" } = {}) {
   const { breakouts, divergences, baseline, seriesInfo, selected, checks, variants, split, minSamples, opts } = study;
   const cost = Number.isFinite(study.cost) ? study.cost : DEFAULT_COST;
   const intervals = study.intervals.slice().sort(intervalOrder);
@@ -642,13 +652,13 @@ function buildReport(study, { generatedAt = new Date() } = {}) {
   const out = [];
   const push = (text = "") => out.push(text);
 
-  push("# Pattern Scanner backtest");
+  push(market === "futures" ? "# Pattern Scanner backtest (perpetual futures)" : "# Pattern Scanner backtest");
   push();
   push(`Generated ${generatedAt.toISOString()} by \`node scripts/pattern-backtest.js\`. Evidence only: the live \`DEFAULTS\` in \`src/services/pattern-scanner.js\` are unchanged.`);
   push();
   push("## Method");
   push();
-  push(`- **Data:** Binance spot klines (\`data-api.binance.vision\`), closed candles only. ${symbols.length} symbols × ${intervals.join(" / ")}.`);
+  push(`- **Data:** ${market === "futures" ? "Binance USDT-margined perpetual futures klines (\`fapi.binance.com\`)" : "Binance spot klines (\`data-api.binance.vision\`)"}, closed candles only. ${symbols.length} symbols × ${intervals.join(" / ")}.`);
   push(`- **Walk-forward:** at every bar the detectors get the same ${liveLookback(opts)} closed candles the live scanner would have had at that close, and nothing later. Pattern window ${opts.window}, impulse window ${opts.impulseWindow}, pivot order ${opts.pivotOrder}, minR2 ${opts.minR2}.`);
   push(`- **Look-ahead checks:** ${checks.viewsChecked.toLocaleString("en-US")} bar views were checked to end on the current bar with ${liveLookback(opts)} ordered bars, and ${checks.pivotsChecked.toLocaleString("en-US")} divergence detections were checked to have a second pivot at least ${opts.pivotOrder} bars old (fully confirmed). None failed. The unit tests also check that changing future bars never changes past events.`);
   push(`- **Events:** what \`signal-bot.js\` logs into the pattern tracker: a flag/wedge on the bar its close first crosses the trendline (\`breakoutCrossed\`), scored in the breakout direction, with a repeat of the same pattern and direction within ${BREAKOUT_COOLDOWN_BARS} bars skipped as the same setup; an RSI divergence the first time its second pivot is newer than the last one seen for that type.`);
@@ -884,7 +894,10 @@ async function main() {
   const minSamples = args["min-samples"] ? Number(args["min-samples"]) : 30;
   const cost = args.cost != null && args.cost !== true ? Number(args.cost) : DEFAULT_COST;
   if (!(cost >= 0 && cost < 0.1)) throw new Error("--cost must be a fraction between 0 and 0.1, e.g. 0.003");
-  const cacheDir = path.resolve(root, typeof args["cache-dir"] === "string" ? args["cache-dir"] : "data/pattern-backtest/klines");
+  const marketName = typeof args.market === "string" ? args.market : "spot";
+  const market = MARKETS[marketName];
+  if (!market) throw new Error(`--market must be one of ${Object.keys(MARKETS).join(", ")}`);
+  const cacheDir = path.resolve(root, typeof args["cache-dir"] === "string" ? args["cache-dir"] : `data/pattern-backtest/klines${market.cacheSuffix}`);
   const outFile = path.resolve(root, typeof args.out === "string" ? args.out : "docs/pattern-backtest-report.md");
   const log = (msg) => console.error(`[pattern-backtest] ${msg}`);
 
@@ -894,7 +907,7 @@ async function main() {
     for (const interval of intervals) {
       try {
         const candles = await loadCandles({
-          symbol, interval, days: days[interval], cacheDir, offline: Boolean(args.offline), refresh: Boolean(args.refresh), now, log,
+          symbol: market.symbol(symbol), interval, days: days[interval], cacheDir, offline: Boolean(args.offline), refresh: Boolean(args.refresh), now, log, baseUrl: market.url,
         });
         series.push({ symbol, interval, candles });
       } catch (err) {
@@ -910,7 +923,7 @@ async function main() {
   log(`walk done in ${((Date.now() - started) / 1000).toFixed(1)}s, ${study.scored.length} scored events`);
 
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
-  fs.writeFileSync(outFile, buildReport(study));
+  fs.writeFileSync(outFile, buildReport(study, { market: marketName }));
   log(`report written to ${path.relative(root, outFile)}`);
   if (typeof args["events-json"] === "string") {
     const eventsFile = path.resolve(root, args["events-json"]);
