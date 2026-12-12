@@ -827,16 +827,23 @@
     { symbol: "NQ", tf: "1h" }, { symbol: "DXY", tf: "1h" }, { symbol: "BTC", tf: "1h" }, { symbol: "USDT.D", tf: "1h" },
   ];
 
+  // Matches the Market Matrix page's DEFAULTS_VERSION / LEGACY_DEFAULTS: a
+  // workspace saved before TOTAL → NQ that still shows TOTAL top-left gets NQ.
+  var MATRIX_DEFAULTS_VERSION = 2;
+  var MATRIX_LEGACY_DEFAULTS = { 0: "TOTAL" };
+
   // Same panels as the Market Matrix page: its saved workspace when there is
   // one in this browser, the page defaults otherwise. The server rejects an
   // unknown symbol or timeframe, and that panel says so.
   function matrixPanels() {
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem("marketMatrixWorkspace.v1") || "null"); } catch (e) { saved = null; }
+    var outdated = !!saved && saved.defaultsVersion !== MATRIX_DEFAULTS_VERSION;
     return MATRIX_DEFAULTS.map(function (def, i) {
       var p = saved && Array.isArray(saved.panels) ? saved.panels[i] || {} : {};
+      var keep = typeof p.symbol === "string" && p.symbol && !(outdated && MATRIX_LEGACY_DEFAULTS[i] === p.symbol);
       return {
-        symbol: typeof p.symbol === "string" && p.symbol ? p.symbol : def.symbol,
+        symbol: keep ? p.symbol : def.symbol,
         tf: typeof p.tf === "string" && p.tf ? p.tf : def.tf,
       };
     });

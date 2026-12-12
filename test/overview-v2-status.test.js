@@ -26,12 +26,12 @@ function element() {
   return node;
 }
 
-async function run(responses, review) {
+async function run(responses, review, stored = null) {
   const nodes = {};
   const context = {
     Date: Clock,
     window: { ScreenerUI: { escapeHtml: escapeHtml }, OverviewNewsReview: review },
-    localStorage: { getItem() { return null; }, setItem() {} },
+    localStorage: { getItem(key) { return stored && key in stored ? stored[key] : null; }, setItem() {} },
     document: { hidden: false, getElementById: (id) => (nodes[id] ||= element()) },
     setInterval() {},
     fetch: async (url) => {
@@ -278,6 +278,18 @@ test("Market Matrix tickers open the same symbol and timeframe on TradingView", 
   assert.doesNotMatch(html, /Open USDT\.D on TradingView/);
   assert.match(html, /<strong>DXY<\/strong>/);
   assert.equal((html.match(/class="ov2-mm-tv"/g) || []).length, 1);
+});
+
+test("Market Matrix card moves an old saved TOTAL default to NQ, but keeps a newer choice", async () => {
+  const symbolsFor = async (workspace) => {
+    const nodes = await run({}, undefined, { "marketMatrixWorkspace.v1": JSON.stringify(workspace) });
+    return [...nodes["ov2-matrix"].innerHTML.matchAll(/<div class="ov2-mm-head"><strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
+  };
+  const old = { panels: [{ symbol: "TOTAL", tf: "1h" }, { symbol: "DXY", tf: "1h" }, { symbol: "ETH", tf: "4h" }, { symbol: "USDT.D", tf: "1h" }] };
+  assert.deepEqual(await symbolsFor(old), ["NQ", "DXY", "ETH", "USDT.D"]);
+  assert.deepEqual(await symbolsFor({ ...old, defaultsVersion: 2 }), ["TOTAL", "DXY", "ETH", "USDT.D"]);
+  // TOTAL elsewhere was the viewer's own pick, never a default.
+  assert.deepEqual(await symbolsFor({ panels: [{ symbol: "BTC", tf: "1h" }, { symbol: "TOTAL", tf: "1h" }] }), ["BTC", "TOTAL", "BTC", "USDT.D"]);
 });
 
 test("Overview v2 carries the news tab, status row and Market Matrix card", () => {
