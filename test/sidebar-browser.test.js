@@ -215,7 +215,7 @@ test("shared sidebar browser regressions", {
     }
   });
 
-  await t.test("Intelligent Portal has the accent border and platform toggles stay borderless", async (t) => {
+  await t.test("Intelligent Portal has the accent border and platform pages are plain links", async (t) => {
     const page = await open(t);
     const destinations = [
       ["/overview-v1", [".sidebar", ".mob-drawer"]],
@@ -229,14 +229,12 @@ test("shared sidebar browser regressions", {
         for (const root of roots) {
           const portal = page.locator(root).getByRole("link", { name: "Intelligent Portal", exact: true, includeHidden: true });
           assert.equal(await portal.evaluate((node) => getComputedStyle(node).borderTopWidth), "1px");
-          for (const [key, activeUrl] of [["youtube_links", "/youtube-v2.html"], ["x_links", "/x-intelligence.html"]]) {
-            const button = toggle(menu(page, key, root));
-            const appearance = await button.evaluate((node) => {
-              const style = getComputedStyle(node);
-              return [node.classList.contains("active"), style.borderTopWidth, style.borderLeftWidth, style.boxShadow];
-            });
-            assert.deepEqual(appearance, [url === activeUrl, "0px", "0px", "none"], `${theme} ${root} ${key}`);
+          for (const [label, activeUrl] of [["YouTube Intelligence", "/youtube-v2.html"], ["X Intelligence", "/x-intelligence.html"]]) {
+            const link = page.locator(root).getByRole("link", { name: label, exact: true, includeHidden: true });
+            const active = await link.evaluate((node) => node.classList.contains("active"));
+            assert.equal(active, url === activeUrl, `${theme} ${root} ${label}`);
           }
+          assert.equal(await page.locator(root).locator('[data-dropdown-key="sidebar_dropdown_youtube_links"], [data-dropdown-key="sidebar_dropdown_x_links"]').count(), 0);
         }
       }
     }

@@ -371,6 +371,25 @@
     }
   }
 
+  // The sidebar opens the page on the markets view: ?category=crypto-stocks.
+  // A feed shows one view, so prefer a mix or category named for both crypto
+  // and stocks (e.g. a "Crypto & Stocks" mix), then Crypto, then Stocks.
+  var MARKETS_VIEW = "crypto-stocks";
+
+  function resolveLinkedView(linked, categories, mixes) {
+    if (linked !== MARKETS_VIEW) return linked;
+    var views = mixes.concat(categories);
+    function named(test) {
+      var match = views.find(function (view) { return test(String(view.name || "").toLowerCase()); });
+      return match ? match.id : "";
+    }
+    return named(function (name) { return /crypto/.test(name) && /stock/.test(name); })
+      || named(function (name) { return name === "crypto"; })
+      || named(function (name) { return name === "stocks" || name === "stock"; })
+      || named(function (name) { return /crypto/.test(name); })
+      || "all";
+  }
+
   function storeCategory(id) {
     try {
       window.localStorage.setItem(CATEGORY_KEY, id);
@@ -1262,7 +1281,7 @@
         }
 
         // The Intelligence Portal's link wins over the remembered category on entry.
-        var linked = new URL(window.location.href).searchParams.get("category");
+        var linked = resolveLinkedView(new URL(window.location.href).searchParams.get("category"), categories, mixes);
         var stored = readStoredCategory();
         var activeId = hasCategory(linked) && !select.onchange ? linked : stored;
         if (!hasCategory(activeId)) activeId = "all";

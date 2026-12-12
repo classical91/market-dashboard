@@ -259,23 +259,9 @@
       ],
     },
     { href: "/intelligence-portal.html", label: "Intelligent Portal", featured: "portal" },
-    {
-      label: "YouTube Links",
-      children: [
-        { href: "/youtube-v2.html", label: "YouTube Intelligence" },
-        { href: "https://www.youtube.com/", label: "YouTube.com" },
-        {
-          href: "https://yt-summarizer-production-4521.up.railway.app/",
-          label: "YouTube Summarizer",
-        },
-      ],
-    },
-    {
-      label: "X Links",
-      children: [
-        { href: "/x-intelligence.html", label: "X Intelligence" },
-      ],
-    },
+    // Opens on the Crypto & Stocks view (see resolveLinkedView in youtube-v2.js).
+    { href: "/youtube-v2.html?category=crypto-stocks", label: "YouTube Intelligence" },
+    { href: "/x-intelligence.html", label: "X Intelligence" },
   ];
 
   var other = [
@@ -317,7 +303,7 @@
       href: "https://docs.google.com/document/d/1V-47R5Y-gQvwDZ9sDoY84-m6vy7SZ7U9f2pGpoUipoI/edit?usp=sharing",
       label: "Indicator Drafts",
     },
-    { href: "/settings.html", label: "Settings" },
+    { href: "/settings.html", label: "Settings", featured: "settings" },
   ];
 
   function currentPath() {
@@ -338,7 +324,7 @@
     if (!href || /^https?:\/\//.test(href)) return false;
 
     var parts = href.split("#");
-    var path = parts[0] || "/";
+    var path = (parts[0] || "/").split("?")[0] || "/";
     var hash = parts[1] ? "#" + parts[1] : "";
     var current = currentPath();
     var currentHash = window.location.hash;
