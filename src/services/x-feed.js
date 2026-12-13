@@ -996,12 +996,16 @@ class XFeedService {
       settled.forEach((result, index) => {
         if (result.status === "fulfilled") {
           for (const [handle, feed] of result.value.feeds) {
-            if (!cacheMerged(handle, feed.posts) && result.value.truncated) {
-              // A full page sorted by recency can be dominated by one
-              // high-volume account (e.g. Barchart), leaving quieter handles
-              // with zero posts even though they tweeted recently.
+            // A full page sorted by recency can be dominated by one
+            // high-volume account (e.g. Barchart), leaving quieter handles
+            // with zero posts even though they tweeted recently. That holds
+            // for a handle with prior posts too: merging those would confirm
+            // an old feed as current and hide what the page left out.
+            if (!feed.posts.length && result.value.truncated) {
               crowdedOut.push(handle);
+              continue;
             }
+            cacheMerged(handle, feed.posts);
           }
           return;
         }
