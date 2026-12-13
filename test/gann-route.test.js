@@ -147,3 +147,55 @@ test("TraderClaw observations are read-only, experimental and carry no order fie
     assert.equal(res.status, 404);
   });
 });
+
+// ---- audit regressions -------------------------------------------------
+
+function movingClockService(seed = 21) {
+  const clock = { now: Date.UTC(2026, 10, 26, 0, 10) };
+  const screener = {
+    async getCandles(symbol, tf) {
+      const barMs = BAR_MS[tf];
+      const lastOpen = Math.floor(clock.now / barMs) * barMs;
+      return syntheticCandles({ count: 500, seed, barMs, startTime: lastOpen - 499 * barMs });
+    },
+  };
+  return { clock, service: new GannService({ signalScreenerService: screener, now: () => clock.now, maxCachedResults: 10 }), screener };
+}
+
+test("a reused result on the current candle is not reported STALE", async () => {
+  const { clock, service } = movingClockService();
+  const first = await service.analyze({ symbol: "BTCUSDT", timeframe: "1D" });
+  clock.now += 3 * 3600 * 1000; // same daily candle, three hours later
+  const later = await service.analyze({ symbol: "BTCUSDT", timeframe: "1D" });
+  assert.equal(later.computedAt, first.computedAt, "result reused");
+  assert.equal(later.freshness.state, "FRESH");
+  assert.notEqual(later.checkedAt, first.checkedAt);
+});
+
+test("result cache replaces entries on each close and stays bounded", async () => {
+  const { clock, service } = movingClockService();
+  const a = await service.analyze({ symbol: "BTCUSDT", timeframe: "15m" });
+  for (let i = 0; i < 12; i += 1) {
+    clock.now += 15 * 60 * 1000;
+    await service.analyze({ symbol: "BTCUSDT", timeframe: "15m" });
+  }
+  assert.equal(service.cachedResultCount, 1, "one entry per symbol/timeframe/settings");
+  const b = await service.analyze({ symbol: "BTCUSDT", timeframe: "15m" });
+  assert.ok(b.lastClosed.openTime > a.lastClosed.openTime, "recomputed on the new close");
+  for (let step = 15; step < 60; step += 1) await service.analyze({ symbol: "BTCUSDT", timeframe: "15m", settings: { sq9Count: String(step % 20 + 2), lookback: String(step + 30) } });
+  assert.ok(service.cachedResultCount <= 10);
+});
+
+test("screener and multi-timeframe ignore one chart's manual anchor and scale", async () => {
+  const { service, screener } = movingClockService();
+  const c4 = await screener.getCandles("BTCUSDT", "4h");
+  const dayOpen = c4.find((c) => c.openTime % 86400000 === 0 && c.openTime < c4[c4.length - 1].openTime - 60 * 86400000);
+  const settings = { anchorMode: "manual", anchorTime: String(dayOpen.openTime), scaleMode: "manual", scaleValue: "5" };
+  const scan = await service.screener({ timeframe: "4h", symbols: ["ETHUSDT", "SHIBUSDT"], settings });
+  assert.ok(scan.rows.every((r) => r.anchor.source === "auto"));
+  const mtf = await service.multiTimeframe({ symbol: "BTCUSDT", settings });
+  assert.ok(mtf.rows.every((r) => r.anchor.source === "auto"));
+  const single = await service.analyze({ symbol: "BTCUSDT", timeframe: "4h", settings, includeCandles: false });
+  assert.equal(single.anchor.source, "manual", "the chart itself still honours it");
+  assert.equal(single.scale.mode, "manual");
+});
