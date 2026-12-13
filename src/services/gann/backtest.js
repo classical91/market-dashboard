@@ -73,15 +73,24 @@ function createStateAt(candles, pivots, settings) {
   };
 }
 
+/**
+ * Gann levels near `close` at bar `barIndex`, and the control set: the
+ * midpoints between neighbouring Gann levels (one fewer than the Gann set).
+ * Each level carries a stable `id` — a fan line's value moves every bar, so
+ * keying touches by price made one ride along a fan line count as a new
+ * touch on every bar and inflated the sample.
+ */
 function levelSets(state, barIndex, close) {
   const band = 8 * state.atr;
-  const gann = state.sq9
-    .concat(G.fanLevelsAt(state.fan, barIndex).map((l) => l.price))
-    .filter((p) => p > 0 && Math.abs(p - close) <= band)
-    .sort((a, b) => a - b);
-  const unique = gann.filter((p, i) => i === 0 || p - gann[i - 1] > 1e-12);
+  const gann = state.sq9.map((price) => ({ id: `sq9:${price}`, price }))
+    .concat(G.fanLevelsAt(state.fan, barIndex).map((l) => ({ id: `fan:${l.name}`, price: l.price })))
+    .filter((l) => l.price > 0 && Math.abs(l.price - close) <= band)
+    .sort((a, b) => a.price - b.price || (a.id < b.id ? -1 : 1));
+  const unique = gann.filter((l, i) => i === 0 || l.price - gann[i - 1].price > 1e-12);
   const control = [];
-  for (let i = 1; i < unique.length; i += 1) control.push((unique[i - 1] + unique[i]) / 2);
+  for (let i = 1; i < unique.length; i += 1) {
+    control.push({ id: `mid:${unique[i - 1].id}|${unique[i].id}`, price: (unique[i - 1].price + unique[i].price) / 2 });
+  }
   return { gann: unique, control };
 }
 
@@ -120,10 +129,10 @@ function levelReactionTest(candles, stateAt, settings, options, warmup, split) {
     const sets = levelSets(state, t + 1, prevClose);
     const dist = options.reactionAtr * state.atr;
     for (const kind of ["gann", "control"]) {
-      for (const level of sets[kind]) {
+      for (const { id, price: level } of sets[kind]) {
         if (!(next.low <= level && next.high >= level)) continue;
         // One touch episode per level until price has been away for a full window.
-        const key = `${state.anchor.index}:${level.toPrecision(10)}`;
+        const key = `${state.anchor.index}:${id}`;
         const prior = lastTouch[kind].get(key);
         lastTouch[kind].set(key, t + 1);
         if (prior != null && t + 1 - prior < options.reactionBars) continue;
@@ -312,7 +321,7 @@ function runBacktest(candles, { timeframe, barMs, settings: rawSettings, options
 
   const near = (kind) => (t, close, state) => {
     const tol = options.filterAtr * state.atr;
-    return levelSets(state, t, close)[kind].some((p) => Math.abs(p - close) <= tol);
+    return levelSets(state, t, close)[kind].some((l) => Math.abs(l.price - close) <= tol);
   };
   const variants = {
     rsiOnly: runStrategy(candles, rsiSeries, stateAt, () => true, options, costs, warmup),

@@ -18,12 +18,17 @@ agreement has done better than chance on the loaded history.
 
 ## Caching and recalculation
 
-Results are cached in the shared `MemoryCache` under
-`gann:<kind>:<symbol>:<timeframe>:<last closed openTime>:<normalised settings>`. A new closed
-candle changes the key, so automated results recalculate exactly on confirmed closes and never in
-between. Two viewers with the same settings share one computation. Freshness uses
-`src/services/data-freshness.js` (FRESH / STALE / UNAVAILABLE) on the last closed candle and the
-computation time.
+Results are cached inside `GannService`, one entry per
+`<kind>:<symbol>:<timeframe>:<normalised settings>`, tagged with the last closed candle's open time.
+When a new candle closes the entry is recomputed and replaced, so automated results recalculate
+exactly on confirmed closes and never in between; the cache holds at most 400 entries (least
+recently used evicted). Two viewers with the same settings share one computation. Freshness uses
+`src/services/data-freshness.js` (FRESH / STALE / UNAVAILABLE) on the age of the last closed candle
+and on `checkedAt`, the time the request confirmed the cached result still matches that candle.
+`computedAt` is when the result was first built.
+
+The multi-timeframe table and the multi-asset screener ignore a manual anchor and a manual scale:
+both belong to one chart. Those rows use the automatic anchor (same swing side) and ATR scale.
 
 ## Formulas
 
@@ -70,8 +75,10 @@ identical whether or not later candles exist.
 1. **Level reactions.** A touch is bar `t+1`'s range crossing a level from the state at `t`. The
    outcome is decided by closes within 10 bars: *reaction* if price closes 1 ATR away on the
    approach side first, *break* (a false signal) if it closes 1 ATR through first, otherwise
-   unresolved. Touches too close to the end of data are dropped (censored). **Baseline:** the
-   midpoints between the same Gann levels — same count and spacing, no Gann meaning.
+   unresolved. Touches too close to the end of data are dropped (censored). A level is tracked by
+   identity (a Square of Nine level, or a named fan line), so a price riding along one level is one
+   touch episode until it has been away for the full 10-bar window. **Baseline:** the midpoints
+   between neighbouring Gann levels — one fewer level, the same spacing, no Gann meaning.
 2. **Cycle reversals.** Share of confirmed swing pivots that fall inside a bar-cycle window
    projected from the anchor known at `pivot − tolerance − 1`. **Baseline:** the share of all bars
    those windows cover (what randomly timed pivots would score). `lift = hit rate / baseline`.
