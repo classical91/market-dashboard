@@ -354,6 +354,36 @@ function isTrackedMediaMachineReadRequest(req, adminKey) {
   return isAdminRequest(req, adminKey);
 }
 
+// Main Hub's Settings page manages the X accounts in its "AI on X" list: it
+// tracks an account and puts it into one X template, or takes it back out.
+// Its server makes these calls with the same header key as the feed reads
+// above; the key never reaches a browser.
+//
+// Exactly the four calls that needs, and nothing that removes an account from
+// tracking, edits a template wholesale, deletes one, or reads diagnostics:
+//
+//   GET    /api/x/templates                       which templates exist
+//   GET    /api/x/accounts/config                 which accounts are tracked
+//   POST   /api/x/accounts/config                 track an account
+//   POST   /api/x/templates                       create the AI template
+//   POST   /api/x/templates/<id>/accounts         add a tracked account to it
+//   DELETE /api/x/templates/<id>/accounts/<handle> take one out of it
+//
+// Header only, and fails closed without a configured admin key, like the
+// exemptions above. Each route still runs its own requireAdmin check.
+const X_TEMPLATE_MEMBER_PATH = /^\/api\/x\/templates\/[a-z0-9-]{1,40}\/accounts$/;
+const X_TEMPLATE_MEMBER_HANDLE_PATH = /^\/api\/x\/templates\/[a-z0-9-]{1,40}\/accounts\/@?[A-Za-z0-9_]{1,15}$/;
+
+function isMainHubXAccountsRequest(req, adminKey) {
+  const path = req.path.length > 1 && req.path.endsWith("/") ? req.path.slice(0, -1) : req.path;
+  const method = req.method;
+  const allowed =
+    ((method === "GET" || method === "HEAD") && (path === "/api/x/templates" || path === "/api/x/accounts/config")) ||
+    (method === "POST" && (path === "/api/x/accounts/config" || path === "/api/x/templates" || X_TEMPLATE_MEMBER_PATH.test(path))) ||
+    (method === "DELETE" && X_TEMPLATE_MEMBER_HANDLE_PATH.test(path));
+  return allowed && isAdminRequest(req, adminKey);
+}
+
 // Main Hub's News Reporter card ticks a desk off when that desk was written
 // today. The desk pages show two kinds of run: what the phone Shortcut pushed
 // (already readable with the ledger/admin key under /api/phone-briefings) and
@@ -490,6 +520,10 @@ function createSiteAuth(config) {
         next();
         return;
       }
+      if (isMainHubXAccountsRequest(req, config.adminKey)) {
+        next();
+        return;
+      }
       if (isReporterGenerationsMachineReadRequest(req, config.adminKey)) {
         next();
         return;
@@ -550,4 +584,5 @@ module.exports = {
   encodeSession,
   isNewsroomHealthMachineReadRequest,
   isReporterGenerationsMachineReadRequest,
+  isMainHubXAccountsRequest,
 };

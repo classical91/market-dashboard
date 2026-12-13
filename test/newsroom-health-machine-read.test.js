@@ -157,11 +157,13 @@ test("the health key does not open unrelated protected APIs", async () => {
   // Main Hub also deliberately reads /api/x/accounts and
   // /api/youtube/channels with this admin key. Their neighboring management
   // routes remain protected; tracked-media-machine-read.test.js pins that
-  // independent read-only exemption.
+  // independent read-only exemption. Main Hub's Settings page also reads
+  // /api/x/accounts/config with it; main-hub-x-accounts-machine.test.js pins
+  // that one.
   const elsewhere = [
     "/api/reporter",
     "/api/trading-lab/metrics",
-    "/api/x/accounts/config",
+    "/api/x/diagnostics",
     "/api/youtube/channels/config",
     "/api/decision/journal",
     "/api/watchlist",

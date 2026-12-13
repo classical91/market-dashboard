@@ -45,8 +45,10 @@ test("tracked feeds remain private without the right header, including query-str
 test("the media server key grants no neighboring routes or write methods", async t => {
   const base = await start(t);
   const headers = { "x-admin-key": KEY };
+  // /api/x/accounts/config and /api/x/templates are readable with the key for
+  // Main Hub's Settings page; see main-hub-x-accounts-machine.test.js.
   for (const path of ["/api/youtube/channels/config", "/api/youtube/channels/test", "/api/youtube/channels.json",
-    "/api/x/accounts/config", "/api/x/accounts/test", "/api/x/diagnostics", "/api/x/templates", "/settings.html"]) {
+    "/api/x/accounts/test", "/api/x/diagnostics", "/settings.html"]) {
     const response = await fetch(base + path, { headers, redirect: "manual" });
     assert.equal(response.status, path.startsWith("/api/") ? 401 : 302, path);
   }
