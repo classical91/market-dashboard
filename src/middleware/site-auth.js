@@ -354,6 +354,17 @@ function isTrackedMediaMachineReadRequest(req, adminKey) {
   return isAdminRequest(req, adminKey);
 }
 
+// Main Hub's "AI on X" feed: posts for the handles Main Hub keeps in its own
+// Settings, read from its server with the same header key as the tracked
+// feeds above. One exact path, GET/HEAD, header only; the route itself is
+// admin-gated too. See GET /api/x/handles in routes/x-feed.js.
+function isMainHubHandlesFeedRequest(req, adminKey) {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  const path = req.path.length > 1 && req.path.endsWith("/") ? req.path.slice(0, -1) : req.path;
+  if (path !== "/api/x/handles") return false;
+  return isAdminRequest(req, adminKey);
+}
+
 // Main Hub's News Reporter card ticks a desk off when that desk was written
 // today. The desk pages show two kinds of run: what the phone Shortcut pushed
 // (already readable with the ledger/admin key under /api/phone-briefings) and
@@ -490,6 +501,10 @@ function createSiteAuth(config) {
         next();
         return;
       }
+      if (isMainHubHandlesFeedRequest(req, config.adminKey)) {
+        next();
+        return;
+      }
       if (isReporterGenerationsMachineReadRequest(req, config.adminKey)) {
         next();
         return;
@@ -550,4 +565,5 @@ module.exports = {
   encodeSession,
   isNewsroomHealthMachineReadRequest,
   isReporterGenerationsMachineReadRequest,
+  isMainHubHandlesFeedRequest,
 };

@@ -484,3 +484,43 @@ test("diagnostics report registry health alongside provider health", async () =>
   assert.ok(body.registry.file.endsWith("x-accounts.json"));
   assert.equal(body.registry.loadState, "loaded");
 });
+
+// Main Hub's "AI on X" list lives in Main Hub, not here: /api/x/handles reads
+// posts for the handles it names without tracking them.
+test("handles feed reads named handles without touching the tracked registry", async () => {
+  const createdAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  mockUpstream(() => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: [
+        { id: "9001", text: "a new model", author_id: "h1", created_at: createdAt },
+        { id: "9002", text: "new research", author_id: "h2", created_at: createdAt },
+      ],
+      includes: { users: [{ id: "h1", username: "OpenAI" }, { id: "h2", username: "AnthropicAI" }] },
+      meta: {},
+    }),
+  }));
+  const before = (await getJson("/api/x/accounts/config")).body.accounts.map((a) => a.handle);
+
+  const { status, body } = await getJson("/api/x/handles?handles=OpenAI,@AnthropicAI,openai", {
+    "x-admin-key": "route-test-admin",
+  });
+  assert.equal(status, 200);
+  assert.deepEqual(body.posts.map((post) => post.handle).sort(), ["AnthropicAI", "OpenAI"]);
+  assert.ok(body.posts.every((post) => post.id && post.text));
+  assert.ok(["live", "degraded", "stale", "unavailable"].includes(body.status));
+  assert.equal(body.template, undefined);
+
+  const after = (await getJson("/api/x/accounts/config")).body.accounts.map((a) => a.handle);
+  assert.deepEqual(after, before, "reading a handle never tracks it");
+});
+
+test("handles feed is admin-gated and validates what it is asked for", async () => {
+  assert.equal((await getJson("/api/x/handles?handles=OpenAI")).status, 401);
+  const admin = { "x-admin-key": "route-test-admin" };
+  assert.equal((await getJson("/api/x/handles", admin)).status, 400);
+  assert.equal((await getJson("/api/x/handles?handles=not%20a%20handle", admin)).status, 400);
+  const many = Array.from({ length: 26 }, (_, i) => `h${i}`).join(",");
+  assert.equal((await getJson(`/api/x/handles?handles=${many}`, admin)).status, 400);
+});
