@@ -161,6 +161,7 @@ body[data-x-accent] .x-account-card--all.active { border-color: var(--x-accent);
 }
 .x-account-actions a.x-shortcut--link { --x-accent: var(--green); }
 .x-account-actions a.x-shortcut--ta { --x-accent: var(--purple); }
+.x-account-actions a.x-shortcut--ai { --x-accent: var(--blue); }
 .x-shortcut-group {
   display: flex;
   flex-direction: column;
@@ -177,6 +178,7 @@ body[data-x-accent] .x-account-card--all.active { border-color: var(--x-accent);
 }
 .x-shortcut-group--news .x-shortcut-group-title { color: var(--green); }
 .x-shortcut-group--ta .x-shortcut-group-title { color: var(--purple); }
+.x-shortcut-group--ai .x-shortcut-group-title { color: var(--blue); }
 
 /* Each grabber group folds its links into a dropdown under the group title. */
 .x-shortcut-dropdown { display: flex; flex-direction: column; gap: 8px; }
@@ -216,6 +218,7 @@ body[data-x-accent] .x-account-card--all.active { border-color: var(--x-accent);
 .x-shortcut-dropdown-menu[hidden] { display: none; }
 .x-shortcut-group--news { --x-accent: var(--green); }
 .x-shortcut-group--ta { --x-accent: var(--purple); }
+.x-shortcut-group--ai { --x-accent: var(--blue); }
 
 .x-timeline-frame {
   min-height: 620px;
