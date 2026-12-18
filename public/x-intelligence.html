@@ -104,7 +104,9 @@
           Uses the official X API when a bearer token is configured. If that is unavailable, the dashboard falls back to X's public syndication feed and may show the last posts that feed returned.
         </p>
       </div>
-      <div class="x-account-panel is-collapsed" id="xAccountPanel">
+      <!-- At 980px and below this panel becomes an X-style header above the feed:
+           one compact toolbar row, then the accounts as a scrolling tab strip. -->
+      <div class="x-account-panel" id="xAccountPanel">
         <section class="x-search-panel" aria-label="Search X">
           <button type="button" class="x-search-trigger" id="xSearchToggle"
                   aria-expanded="false" aria-controls="xSearchPopover" aria-label="Search X" title="Search X">
@@ -136,7 +138,7 @@
             <h3 class="x-shortcut-group-title" id="xNewsGrabberTitle">News Grabber</h3>
             <div class="x-shortcut-dropdown" data-x-shortcut-dropdown="news">
               <button type="button" class="x-shortcut-dropdown-toggle" aria-expanded="false" aria-controls="xNewsLinksMenu">
-                <span class="x-shortcut-dropdown-label">News links</span><span class="x-shortcut-dropdown-count">5</span>
+                <span class="x-shortcut-dropdown-label">News links</span><span class="x-shortcut-dropdown-short" aria-hidden="true">News</span><span class="x-shortcut-dropdown-count">5</span>
                 <svg class="x-shortcut-dropdown-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
               </button>
               <div class="x-shortcut-dropdown-menu" id="xNewsLinksMenu" hidden>
@@ -172,7 +174,7 @@
             <h3 class="x-shortcut-group-title" id="xTaGrabberTitle">TA Grabber</h3>
             <div class="x-shortcut-dropdown" data-x-shortcut-dropdown="ta">
               <button type="button" class="x-shortcut-dropdown-toggle" aria-expanded="false" aria-controls="xTaLinksMenu">
-                <span class="x-shortcut-dropdown-label">TA links</span><span class="x-shortcut-dropdown-count">3</span>
+                <span class="x-shortcut-dropdown-label">TA links</span><span class="x-shortcut-dropdown-short" aria-hidden="true">TA</span><span class="x-shortcut-dropdown-count">3</span>
                 <svg class="x-shortcut-dropdown-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
               </button>
               <div class="x-shortcut-dropdown-menu" id="xTaLinksMenu" hidden>
@@ -198,7 +200,7 @@
             <h3 class="x-shortcut-group-title" id="xAiUsageTitle">AI Usage</h3>
             <div class="x-shortcut-dropdown" data-x-shortcut-dropdown="ai">
               <button type="button" class="x-shortcut-dropdown-toggle" aria-expanded="false" aria-controls="xAiUsageMenu">
-                <span class="x-shortcut-dropdown-label">Usage &amp; billing</span><span class="x-shortcut-dropdown-count">2</span>
+                <span class="x-shortcut-dropdown-label">Usage &amp; billing</span><span class="x-shortcut-dropdown-short" aria-hidden="true">AI</span><span class="x-shortcut-dropdown-count">2</span>
                 <svg class="x-shortcut-dropdown-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
               </button>
               <div class="x-shortcut-dropdown-menu" id="xAiUsageMenu" hidden>
@@ -216,14 +218,8 @@
             </div>
           </div>
         </nav>
-        <button type="button" class="x-account-toggle" id="xAccountToggle"
-                aria-expanded="false" aria-controls="xAccountList">
-          <span class="x-account-toggle-label" id="xAccountToggleLabel">Accounts</span>
-          <span class="x-account-toggle-chevron" aria-hidden="true">&#9662;</span>
-        </button>
-        <!-- Outside the list on purpose: the list collapses on mobile, and
-             adding or removing accounts has to stay reachable when it is
-             folded away. -->
+        <!-- Outside the list on purpose: on mobile it sits at the end of the
+             toolbar row, so adding or removing accounts stays one tap away. -->
         <div class="x-account-panel-head">
           <button type="button" class="x-account-manage" id="xManageAccounts"
                   title="Manage Accounts" aria-label="Manage Accounts">
@@ -238,7 +234,7 @@
             <span aria-hidden="true">&#187;</span>
           </button>
         </div>
-        <div class="x-account-list" id="xAccountList"></div>
+        <div class="x-account-list" id="xAccountList" role="group" aria-label="Accounts"></div>
       </div>
     </div>
 
