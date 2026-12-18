@@ -191,6 +191,31 @@
     try { return localStorage.getItem(HANDLE_KEY) || ""; } catch (e) { return ""; }
   }
 
+  /* A bordered, collapsible group inside the card. Open/closed is
+     remembered per group, so the card reopens the way it was left. */
+  function group(key, title, openByDefault) {
+    var details = el("details", "xac-group");
+    var stored = "";
+    try { stored = localStorage.getItem("xacGroup:" + key) || ""; } catch (e) { /* private mode */ }
+    details.open = stored ? stored === "open" : Boolean(openByDefault);
+    var summary = el("summary", "xac-group-head");
+    var name = el("span", "xac-group-title", title);
+    var count = el("span", "xac-group-count");
+    summary.appendChild(name);
+    summary.appendChild(count);
+    details.appendChild(summary);
+    var body = el("div", "xac-group-body");
+    details.appendChild(body);
+    details.addEventListener("toggle", function () {
+      try { localStorage.setItem("xacGroup:" + key, details.open ? "open" : "closed"); } catch (e) { /* ignore */ }
+    });
+    return {
+      details: details,
+      body: body,
+      setCount: function (text) { count.textContent = text || ""; },
+    };
+  }
+
   function mount(container) {
     var state = {
       accounts: [],
@@ -225,23 +250,25 @@
     scopeSelect.setAttribute("aria-label", "Show accounts in");
     toolbar.appendChild(search);
     toolbar.appendChild(scopeSelect);
-    container.appendChild(toolbar);
+    var listGroup = group("list", "Accounts", true);
+    container.appendChild(listGroup.details);
+    listGroup.body.appendChild(toolbar);
 
     var listEl = el("div", "xac-list");
     listEl.setAttribute("aria-live", "polite");
-    container.appendChild(listEl);
+    listGroup.body.appendChild(listEl);
     var moreBtn = el("button", "settings-action-btn xac-more", "");
     moreBtn.type = "button";
     moreBtn.style.display = "none";
-    container.appendChild(moreBtn);
+    listGroup.body.appendChild(moreBtn);
 
     var datalist = el("datalist");
     datalist.id = "xacCategories";
     container.appendChild(datalist);
 
     // Add form
-    var addWrap = el("div", "xac-add");
-    addWrap.appendChild(el("div", "xac-subhead", "Follow a new account"));
+    var addGroup = group("add", "Follow a new account", false);
+    var addWrap = addGroup.body;
     var addRow = el("div", "xac-add-row");
     var addHandle = el("input", "xac-input");
     addHandle.placeholder = "@handle";
@@ -261,13 +288,11 @@
     addBtn.type = "button";
     [addHandle, addLabel, addCategory, addTheme, addBtn].forEach(function (n) { addRow.appendChild(n); });
     addWrap.appendChild(addRow);
-    container.appendChild(addWrap);
+    container.appendChild(addGroup.details);
 
     // Import from X follows
-    var importWrap = el("details", "xac-import");
-    var importSummary = el("summary", "", "Import from the accounts you follow on X");
-    importWrap.appendChild(importSummary);
-    var importBody = el("div", "xac-import-body");
+    var importGroup = group("import", "Import from your X follows", false);
+    var importBody = importGroup.body;
     importBody.appendChild(el("div", "settings-row-sub",
       "Scans who a handle follows on X and lists the follows X Intelligence is not tracking yet. " +
       "A scan spends X API credits and is cached on the server for six hours; Rescan forces a fresh one."));
@@ -317,8 +342,7 @@
     importBtn.type = "button";
     [importCategory, importTheme, importBtn].forEach(function (n) { importAct.appendChild(n); });
     importBody.appendChild(importAct);
-    importWrap.appendChild(importBody);
-    container.appendChild(importWrap);
+    container.appendChild(importGroup.details);
 
     var actions = el("div", "screener-actions");
     var reloadBtn = el("button", "settings-action-btn", "Reload");
@@ -515,6 +539,9 @@
         query: state.query,
         followed: state.scan ? followedSet(state.scan) : null,
       });
+      listGroup.setCount(rows.length === state.accounts.length
+        ? String(rows.length)
+        : rows.length + " of " + state.accounts.length);
       if (!rows.length) {
         listEl.appendChild(el("div", "xbc-empty", state.accounts.length
           ? "No accounts match this filter."
@@ -539,6 +566,7 @@
       var all = untrackedFollows(scan, state.accounts, "");
       var rows = untrackedFollows(scan, state.accounts, state.importQuery);
       var tracked = (scan.follows || []).length - all.length;
+      importGroup.setCount(all.length + " new");
       importInfo.textContent = "@" + scan.handle + " follows " + compactNumber(scan.followingCount) +
         (scan.truncated ? " (first " + scan.scannedCount + " scanned)" : "") + " · " + tracked +
         " already followed here · " + all.length + " not yet" +
