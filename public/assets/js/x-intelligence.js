@@ -249,18 +249,55 @@
     var templateDescription = document.getElementById("xTemplateDescription");
     if (!listRoot || !pane) return;
 
-    // At 980px and below the panel is a compact toolbar over a horizontal
-    // account tab strip (x-intelligence.css), so the feed starts near the top.
+    // At 980px and below the panel is a compact toolbar over one account
+    // menu (x-intelligence.css), so the feed starts near the top.
     var compactQuery = window.matchMedia ? window.matchMedia("(max-width: 980px)") : null;
     function isCompact() { return !!(compactQuery && compactQuery.matches); }
 
-    // Tab strip only: keep the selected account in view after a re-render.
-    // Setting scrollLeft never scrolls the page itself.
-    function revealActiveTab() {
-      if (!isCompact()) return;
-      var active = listRoot.querySelector(".x-account-card.active");
-      if (!active) return;
-      listRoot.scrollLeft = Math.max(0, active.offsetLeft - (listRoot.clientWidth - active.offsetWidth) / 2);
+    // The account menu. Desktop CSS shows only its list, always open, so the
+    // open/closed state here only has an effect in the compact layout.
+    var accountMenu = document.getElementById("xAccountMenu");
+    var accountMenuTrigger = document.getElementById("xAccountMenuTrigger");
+    var accountMenuCurrent = document.getElementById("xAccountMenuCurrent");
+    var accountMenuContext = document.getElementById("xAccountMenuContext");
+    var accountMenuCategory = document.getElementById("xAccountMenuCategory");
+    var accountMenuCount = document.getElementById("xAccountMenuCount");
+    var accountMenuCategories = document.getElementById("xAccountMenuCategories");
+    function setAccountMenuOpen(open) {
+      if (!accountMenu || !accountMenuTrigger) return;
+      accountMenu.classList.toggle("is-open", open);
+      accountMenuTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    function isAccountMenuOpen() { return !!(accountMenu && accountMenu.classList.contains("is-open")); }
+    if (accountMenu && accountMenuTrigger) {
+      accountMenuTrigger.addEventListener("click", function () { setAccountMenuOpen(!isAccountMenuOpen()); });
+      Array.prototype.forEach.call(accountMenu.querySelectorAll(".x-account-menu-sub"), function (sub) {
+        sub.addEventListener("click", function () {
+          var section = sub.parentNode;
+          var open = !section.classList.contains("is-open");
+          section.classList.toggle("is-open", open);
+          sub.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+      });
+      document.addEventListener("click", function (event) {
+        if (isAccountMenuOpen() && !accountMenu.contains(event.target)) setAccountMenuOpen(false);
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape" || !isAccountMenuOpen()) return;
+        setAccountMenuOpen(false);
+        accountMenuTrigger.focus();
+      });
+    }
+
+    // Reads e.g. "All Accounts" over "Crypto & Stocks · 35 accounts".
+    function syncAccountMenu() {
+      var count = accountsOf(state.feedData).length;
+      var countText = state.loaded ? count + (count === 1 ? " account" : " accounts") : "";
+      var templateName = state.templates.length ? activeTemplate().name : "";
+      if (accountMenuCurrent) accountMenuCurrent.textContent = state.mode === ALL_MODE ? "All Accounts" : "@" + state.handle;
+      if (accountMenuContext) accountMenuContext.textContent = [templateName, countText].filter(Boolean).join(" \u00b7 ");
+      if (accountMenuCategory) accountMenuCategory.textContent = templateName;
+      if (accountMenuCount) accountMenuCount.textContent = state.loaded ? String(count) : "";
     }
 
     // Desktop only (CSS hides the rail toggle at 980px and below): folds the
@@ -335,7 +372,7 @@
     if (compactQuery) {
       var onCompactChange = function () {
         if (isCompact()) shortcutDropdowns.forEach(function (entry) { entry.setOpen(false); });
-        revealActiveTab();
+        setAccountMenuOpen(false);
       };
       if (compactQuery.addEventListener) compactQuery.addEventListener("change", onCompactChange);
       else if (compactQuery.addListener) compactQuery.addListener(onCompactChange);
@@ -404,6 +441,8 @@
       if (templateDescription) templateDescription.textContent = current.description || "Curated X intelligence workspace";
       document.body.setAttribute("data-x-accent", current.accent || "market");
       if (window.XIntelligencePatterns) window.XIntelligencePatterns.apply(document.body, current);
+      syncAccountMenu();
+      renderMenuCategories();
       if (!templateMenu) return;
       templateMenu.innerHTML = "";
       state.templates.forEach(function (template) {
@@ -429,6 +468,36 @@
           openTemplateManager(entry[1]);
         });
         templateMenu.appendChild(action);
+      });
+    }
+
+    // The same templates, as the account menu's Category submenu on mobile.
+    function renderMenuCategories() {
+      if (!accountMenuCategories) return;
+      accountMenuCategories.innerHTML = "";
+      state.templates.forEach(function (template) {
+        var option = document.createElement("button");
+        option.type = "button";
+        option.className = "x-template-option" + (template.id === state.templateId ? " active" : "");
+        option.innerHTML = '<span class="x-template-option-name"></span><span class="x-template-option-count"></span>';
+        option.firstChild.textContent = template.name;
+        option.lastChild.textContent = (template.handles || []).length + " accounts";
+        option.addEventListener("click", function () {
+          setAccountMenuOpen(false);
+          if (template.id !== state.templateId) selectTemplate(template.id);
+        });
+        accountMenuCategories.appendChild(option);
+      });
+      [["+ New Template", true], ["Manage Templates", false]].forEach(function (entry) {
+        var action = document.createElement("button");
+        action.type = "button";
+        action.className = "x-template-menu-action";
+        action.textContent = entry[0];
+        action.addEventListener("click", function () {
+          setAccountMenuOpen(false);
+          openTemplateManager(entry[1]);
+        });
+        accountMenuCategories.appendChild(action);
       });
     }
 
@@ -572,6 +641,7 @@
     }
 
     function renderPaneContent() {
+      syncAccountMenu();
       state.loadedCount = 0;
       state.shownCount = 0;
       if (!state.loaded) {
@@ -764,7 +834,6 @@
         onSelectAll: selectAll,
         onSelect: selectHandle,
       });
-      revealActiveTab();
     }
 
     /* The Live X Reference is what X itself currently shows, next to what our
@@ -821,6 +890,7 @@
       writeLastMode(ALL_MODE);
       if (paneLabel) paneLabel.textContent = "All Accounts";
       if (paneLink) paneLink.href = "https://x.com/";
+      setAccountMenuOpen(false);
       renderPane();
       refreshList();
       renderLiveReference();
@@ -833,6 +903,7 @@
       writeLastHandle(handle);
       if (paneLabel) paneLabel.textContent = "@" + handle;
       if (paneLink) paneLink.href = "https://x.com/" + handle;
+      setAccountMenuOpen(false);
       renderPane();
       refreshList();
       renderLiveReference();

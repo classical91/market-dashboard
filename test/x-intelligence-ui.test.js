@@ -2,7 +2,7 @@
 
 // The X Intelligence page layout, asserted where it is easy to break by
 // accident. The property that matters here is a phone: the feed is the page,
-// so the account panel above it is one compact toolbar row and a tab strip.
+// so the account panel above it is one compact toolbar row and one account menu.
 
 const test = require("node:test");
 const assert = require("node:assert");
@@ -29,32 +29,42 @@ test("Manage Accounts sits outside the account list, in the panel toolbar", () =
   assert.match(js, /getElementById\("xManageAccounts"\)/);
 });
 
-test("on mobile the panel is a compact toolbar over an account tab strip", () => {
+test("on mobile the panel is a compact toolbar over one account menu", () => {
   const html = read("public/x-intelligence.html");
   const css = read("public/assets/styles/x-intelligence.css");
   const js = read("public/assets/js/x-intelligence.js");
 
-  // The old fold-away accordion is gone: the accounts are always one swipe
-  // away as tabs, so nothing collapses them and no toggle opens them.
+  // No fold-away accordion and no swipe strip: the accounts live in one menu
+  // with Category and Accounts submenus.
   assert.match(html, /class="x-account-panel" id="xAccountPanel"/);
   assert.doesNotMatch(html, /xAccountToggle/);
   assert.doesNotMatch(css, /\.x-account-toggle/);
-  assert.doesNotMatch(js, /setPanelOpen|is-collapsed/);
+  assert.doesNotMatch(js, /setPanelOpen|is-collapsed|revealActiveTab/);
+  assert.match(html, /id="xAccountMenuTrigger"[\s\S]*?aria-controls="xAccountMenuPanel"/);
+  assert.match(html, /aria-controls="xAccountMenuCategories"/);
+  assert.match(html, /aria-controls="xAccountList"/);
+  // The list is still the one the page renders into, inside the menu.
+  assert.ok(html.indexOf('id="xAccountMenuPanel"') < html.indexOf('id="xAccountList"'));
 
   const mobileAt = css.indexOf("Compact header (980px and below)");
   assert.ok(mobileAt > 0, "the compact header block exists");
   const mobile = css.slice(mobileAt);
-  // Tabs scroll sideways and mark the active account with an underline.
-  assert.match(mobile, /\.x-account-list \{[^}]*flex-direction: row;[^}]*overflow-x: auto;/);
-  assert.match(mobile, /\.x-account-card\.active \.x-account-handle \{[^}]*border-bottom-color:/);
-  // Link menus overlay the feed instead of pushing it down.
+  // The menu and the link menus overlay the feed instead of pushing it down.
+  assert.match(mobile, /\.x-account-menu-panel \{[^}]*position: absolute;/);
   assert.match(mobile, /\.x-shortcut-dropdown-menu \{[^}]*position: absolute;/);
+  // Desktop keeps the always-open account rail: only the list shows.
+  assert.match(css, /\.x-account-menu,\s*\.x-account-menu-panel,\s*\.x-account-menu-section \{ display: contents; \}/);
+
+  // Categories are the templates; picking one or an account closes the menu.
+  assert.match(js, /function renderMenuCategories\(\)/);
+  assert.match(js, /function selectAll\(\)[\s\S]*?setAccountMenuOpen\(false\)/);
+  assert.match(js, /function selectHandle\(handle\)[\s\S]*?setAccountMenuOpen\(false\)/);
 
   // Every chip keeps its full accessible name; only the short label shows.
   for (const label of ["News", "TA", "AI"]) {
     assert.match(html, new RegExp('class="x-shortcut-dropdown-short" aria-hidden="true">' + label + "<"));
   }
-  // Mobile menus never write the desktop open/closed preference.
+  // Mobile link menus never write the desktop open/closed preference.
   assert.match(js, /if \(isCompact\(\)\) \{[\s\S]*?return;\s*\}\s*setOpen\(open\);\s*try \{ window\.localStorage\.setItem\(storageKey/);
 });
 

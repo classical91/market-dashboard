@@ -1204,7 +1204,7 @@ a.x-tag:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
     padding: 8px;
     border: 1px solid color-mix(in srgb, var(--x-accent) 45%, var(--border));
     border-radius: 12px;
-    background: color-mix(in srgb, var(--surface) 97%, transparent);
+    background: var(--surface2, var(--surface));
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     box-shadow: 0 14px 34px rgba(0,0,0,.45);
@@ -1222,23 +1222,86 @@ a.x-tag:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
   }
   .x-shortcut-dropdown-menu a .x-account-action-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 
-  /* Accounts as tabs. */
-  .x-account-list {
+  /* Accounts menu: one row naming the selection; it opens over the feed
+     with Category and Accounts as submenus. */
+  .x-template-switcher { display: none; }
+  .x-account-menu {
     flex: 1 0 100%;
     order: 2;
     position: relative;
-    flex-direction: row;
-    gap: 0;
-    max-height: none;
     margin: 0 -8px;
-    padding: 0 4px;
-    overflow-x: auto;
-    overflow-y: hidden;
     border-top: 1px solid var(--border);
-    scrollbar-width: none;
-    overscroll-behavior-x: contain;
   }
-  .x-account-list::-webkit-scrollbar { display: none; }
+  .x-account-menu-trigger {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    padding: 12px 14px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .x-account-menu-trigger:focus-visible,
+  .x-account-menu-sub:focus-visible { outline: 2px solid var(--x-hl); outline-offset: -2px; }
+  .x-account-menu-current { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 800; }
+  .x-account-menu-context { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .x-account-menu-chevron { flex-shrink: 0; align-self: center; color: var(--x-hl); transition: transform .18s ease; }
+  .x-account-menu.is-open > .x-account-menu-trigger .x-account-menu-chevron,
+  .x-account-menu-section.is-open > .x-account-menu-sub .x-account-menu-chevron { transform: rotate(180deg); }
+
+  .x-account-menu-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    display: none;
+    padding: 6px;
+    border: 1px solid color-mix(in srgb, var(--x-hl) 40%, var(--border));
+    border-radius: 12px;
+    background: var(--surface2, var(--surface));
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 14px 34px rgba(0,0,0,.45);
+  }
+  .x-account-menu.is-open .x-account-menu-panel { display: block; }
+  .x-account-menu-section + .x-account-menu-section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+  .x-account-menu-sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .x-account-menu-sub:hover { background: rgba(255,255,255,.04); }
+  .x-account-menu-sub-value { flex: 1; text-align: right; color: var(--text); font-size: 12px; letter-spacing: 0; text-transform: none; }
+  .x-account-menu-section:not(.is-open) > .x-account-menu-body { display: none; }
+  .x-account-menu-categories { display: flex; flex-direction: column; gap: 2px; padding: 0 2px 4px; }
+
+  .x-account-list {
+    gap: 2px;
+    max-height: min(52vh, 420px);
+    padding: 0 2px 4px;
+    overscroll-behavior: contain;
+  }
   .x-account-card,
   .x-account-card--all,
   .x-account-card.active,
@@ -1246,34 +1309,35 @@ a.x-tag:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
   body[data-x-accent] .x-account-card.active,
   body[data-x-accent] .x-account-card--all.active {
     flex: 0 0 auto;
-    width: auto;
+    min-height: 42px;
     margin: 0;
-    padding: 0 12px;
+    padding: 8px 10px;
     border: 0;
-    border-radius: 0;
+    border-radius: 8px;
     background: transparent;
     -webkit-tap-highlight-color: transparent;
   }
-  .x-account-card:hover { background: rgba(255,255,255,0.04); }
+  .x-account-card:hover { background: rgba(255,255,255,0.05); }
+  .x-account-card.active,
+  body[data-x-accent] .x-account-card.active,
+  body[data-x-accent] .x-account-card--all.active {
+    background: color-mix(in srgb, var(--x-hl) 14%, transparent);
+    box-shadow: inset 3px 0 var(--x-hl);
+  }
   .x-account-card:focus-visible { outline: 2px solid var(--x-hl); outline-offset: -2px; }
-  .x-account-card .x-account-handle {
-    display: block;
-    padding: 12px 2px 9px;
-    border-bottom: 3px solid transparent;
-    color: var(--muted);
-    font-size: 14px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .x-account-card.active .x-account-handle {
-    border-bottom-color: var(--x-hl);
-    color: var(--text);
-    font-weight: 800;
-  }
-  /* The toolbar's "Open on X" follows the selected account, so the per-tab
-     link would only be a mis-tap target here. */
-  .x-account-card .x-account-open { display: none; }
-  .x-account-empty { margin: 0; padding: 13px 8px; white-space: nowrap; }
+  .x-account-card .x-account-handle { font-size: 14px; }
+  .x-account-empty { margin: 0; padding: 10px; }
+}
+
+/* Desktop shows only the menu's account list, as the always-open rail. */
+@media (min-width: 981px) {
+  .x-account-menu,
+  .x-account-menu-panel,
+  .x-account-menu-section { display: contents; }
+  /* After the rule above, which would otherwise show the categories too. */
+  .x-account-menu-trigger,
+  .x-account-menu-section--categories,
+  .x-account-menu-sub { display: none; }
 }
 
 @media (min-width: 981px) {

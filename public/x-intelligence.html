@@ -105,7 +105,8 @@
         </p>
       </div>
       <!-- At 980px and below this panel becomes an X-style header above the feed:
-           one compact toolbar row, then the accounts as a scrolling tab strip. -->
+           one compact toolbar row, then a single account menu (categories and
+           accounts as submenus). -->
       <div class="x-account-panel" id="xAccountPanel">
         <section class="x-search-panel" aria-label="Search X">
           <button type="button" class="x-search-trigger" id="xSearchToggle"
@@ -234,7 +235,35 @@
             <span aria-hidden="true">&#187;</span>
           </button>
         </div>
-        <div class="x-account-list" id="xAccountList" role="group" aria-label="Accounts"></div>
+        <!-- Desktop shows only the account list from this block, as the rail.
+             At 980px and below it is one dropdown: the trigger names the
+             selection, and Category and Accounts fold out as submenus. -->
+        <div class="x-account-menu" id="xAccountMenu">
+          <button type="button" class="x-account-menu-trigger" id="xAccountMenuTrigger"
+                  aria-expanded="false" aria-controls="xAccountMenuPanel">
+            <span class="x-account-menu-current" id="xAccountMenuCurrent">All Accounts</span>
+            <span class="x-account-menu-context" id="xAccountMenuContext"></span>
+            <svg class="x-account-menu-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+          </button>
+          <div class="x-account-menu-panel" id="xAccountMenuPanel">
+            <div class="x-account-menu-section x-account-menu-section--categories" data-x-account-menu-section="categories">
+              <button type="button" class="x-account-menu-sub" aria-expanded="false" aria-controls="xAccountMenuCategories">
+                <span class="x-account-menu-sub-label">Category</span>
+                <span class="x-account-menu-sub-value" id="xAccountMenuCategory"></span>
+                <svg class="x-account-menu-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div class="x-account-menu-body x-account-menu-categories" id="xAccountMenuCategories" role="group" aria-label="Categories"></div>
+            </div>
+            <div class="x-account-menu-section is-open" data-x-account-menu-section="accounts">
+              <button type="button" class="x-account-menu-sub" aria-expanded="true" aria-controls="xAccountList">
+                <span class="x-account-menu-sub-label">Accounts</span>
+                <span class="x-account-menu-sub-value" id="xAccountMenuCount"></span>
+                <svg class="x-account-menu-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div class="x-account-list x-account-menu-body" id="xAccountList" role="group" aria-label="Accounts"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
