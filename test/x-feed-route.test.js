@@ -316,6 +316,32 @@ test("an added account appears in the feed, and a deleted one disappears from it
   );
 });
 
+test("an account's label and category can be edited, with the admin key", async () => {
+  const anonymous = await send("/api/x/accounts/config/Barchart", "PATCH", { label: "Nope" });
+  assert.equal(anonymous.status, 401, "an unauthenticated edit is rejected");
+
+  const edited = await send(
+    "/api/x/accounts/config/barchart",
+    "PATCH",
+    { label: "Barchart Feed", category: "Data Feeds" },
+    ADMIN,
+  );
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.updated.handle, "Barchart");
+  assert.equal(edited.body.updated.label, "Barchart Feed");
+  assert.equal(edited.body.updated.category, "Data Feeds");
+  const listed = edited.body.accounts.find((a) => a.handle === "Barchart");
+  assert.equal(listed.category, "Data Feeds", "the response carries the updated list");
+
+  const blank = await send("/api/x/accounts/config/Barchart", "PATCH", { category: "" }, ADMIN);
+  assert.equal(blank.status, 400);
+  const missing = await send("/api/x/accounts/config/not_tracked_1", "PATCH", { label: "x" }, ADMIN);
+  assert.equal(missing.status, 404);
+
+  // Restore, so later tests see the seed as shipped.
+  await send("/api/x/accounts/config/Barchart", "PATCH", { label: "Barchart", category: "Market Data" }, ADMIN);
+});
+
 // The account panel on the page is scoped to the theme selected in the
 // switcher, so these are the endpoints behind "manage the accounts this filter
 // shows". Before them, every add went into the default template: an account

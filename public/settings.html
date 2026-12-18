@@ -275,6 +275,60 @@
       .xbc-row.head { display: none; }
     }
 
+    /* ── X Intelligence followed accounts ───────────────── */
+    .xac-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .xac-input {
+      min-width: 0; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 9px; background: rgba(255,255,255,.04); color: var(--text); font: inherit; font-size: 12px;
+    }
+    .xac-input:focus { outline: none; border-color: rgba(77,163,255,0.42); box-shadow: 0 0 0 3px var(--blue-bg); }
+    .xac-input[disabled] { opacity: .6; }
+    select.xac-input { cursor: pointer; }
+    select.xac-input option { background: var(--surface, #1a1a1a); color: var(--text); }
+    .xac-search { flex: 1 1 220px; }
+    .xac-scope { flex: 0 1 240px; }
+    .xac-list { margin-top: 10px; }
+    .xac-row {
+      display: grid; grid-template-columns: minmax(120px, 0.9fr) minmax(0, 2fr) 30px;
+      gap: 6px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .xac-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .xac-handle { font-size: 13px; font-weight: 700; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .xac-handle:hover, .xac-handle:focus-visible { color: var(--blue); text-decoration: underline; }
+    .xac-flag { font-size: 10px; color: var(--amber); text-transform: uppercase; letter-spacing: .05em; }
+    .xac-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .xac-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+    .xac-chip {
+      font: inherit; font-size: 11px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+      border: 1px dashed var(--border); background: transparent; color: var(--muted);
+    }
+    .xac-chip.on { border-style: solid; border-color: rgba(77,163,255,0.45); background: var(--blue-bg); color: var(--blue); }
+    .xac-chip:hover { color: var(--text); }
+    .xac-chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+    .xac-chip[disabled] { opacity: .5; cursor: progress; }
+    .xac-more { margin-top: 10px; }
+    .xac-subhead { font-size: 12px; font-weight: 700; color: var(--text); margin: 18px 0 8px; }
+    .xac-add-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .xac-add-row > .xac-input { flex: 1 1 130px; }
+    .xac-import { margin-top: 18px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: rgba(255,255,255,0.02); }
+    .xac-import > summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text); }
+    .xac-import-body { display: grid; gap: 10px; margin-top: 10px; }
+    .xac-import-list { display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
+    .xac-follow {
+      display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+      padding: 6px 4px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--soft, #c9d3e3); cursor: pointer;
+    }
+    .xac-follow input { accent-color: var(--blue); width: 15px; height: 15px; }
+    .xac-follow-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .xac-follow-name strong { color: var(--text); }
+    .xac-follow-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    @media (max-width: 640px) {
+      .xac-row { grid-template-columns: minmax(0, 1fr) 30px; }
+      .xac-fields { grid-column: 1 / -1; grid-row: 2; }
+      .xac-follow { grid-template-columns: 18px minmax(0, 1fr); }
+      .xac-follow-meta { grid-column: 2; white-space: normal; }
+    }
+
     /* ── News category routing ──────────────────────────── */
     .ncr-list { margin-top: 14px; display: grid; gap: 10px; }
     .ncr-category { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: rgba(255,255,255,0.02); }
@@ -769,6 +823,20 @@
             <span class="screener-note" id="xbcStatus"></span>
           </div>
         </div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Followed Accounts</div>
+              <div class="settings-row-sub">
+                The X accounts <a href="/x-intelligence.html">X Intelligence</a> follows, across every theme. Edit a label
+                or category in place, tap a theme chip to add or remove the account from that theme, or stop following it
+                everywhere with &#10005;. Import pulls in accounts you already follow on X. Saved on the server; changes
+                need the admin key.
+              </div>
+            </div>
+          </div>
+          <div id="xacRoot"></div>
+        </div>
       </div>
     </div>
 
@@ -833,6 +901,7 @@
 
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/admin-key.js"></script>
+<script src="/assets/js/x-accounts-settings.js"></script>
 <script src="/assets/js/sections.js"></script>
 <script src="/assets/js/watchlists.js"></script>
 <script>
@@ -2811,6 +2880,13 @@
           setTimeout(function () { btn.textContent = 'Send Test Message'; btn.disabled = false; }, 2500);
         });
     });
+  })();
+</script>
+<script>
+  /* ── X Intelligence followed accounts ───────────────── */
+  (function () {
+    var root = document.getElementById('xacRoot');
+    if (root && window.XAccountsSettings) window.XAccountsSettings.mount(root);
   })();
 </script>
 <script src="/assets/js/watchlist-settings.js"></script>

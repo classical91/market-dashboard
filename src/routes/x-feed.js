@@ -418,6 +418,21 @@ function createXFeedRouter({
       }),
     );
 
+    // Label and category edits from Settings → X Intelligence. Theme
+    // membership has its own endpoints above; the handle itself is immutable.
+    router.patch(
+      "/accounts/config/:handle",
+      requireAdmin,
+      asyncRoute(async (req, res) => {
+        const body = req.body || {};
+        const changes = {};
+        if (body.label !== undefined) changes.label = body.label;
+        if (body.category !== undefined) changes.category = body.category;
+        const updated = accountRegistry.update(req.params.handle, changes);
+        res.json({ updated, accounts: accountRegistry.list() });
+      }),
+    );
+
     router.delete(
       "/accounts/config/:handle",
       requireAdmin,

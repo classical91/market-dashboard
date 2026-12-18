@@ -113,6 +113,34 @@ test("an added account persists across a restart", () => {
   assert.equal(added.category, "Crypto Traders");
 });
 
+test("an edited label and category persist, and the handle cannot change", () => {
+  const { dataDir, registry } = tempRegistry();
+  registry.ensureSeeded();
+  const updated = registry.update("@barchart", { label: "Barchart Data", category: "Feeds" });
+  assert.equal(updated.handle, "Barchart", "the stored spelling of the handle is kept");
+  assert.equal(updated.label, "Barchart Data");
+  assert.equal(updated.category, "Feeds");
+
+  const reopened = new XAccountRegistry({ dataDir, logger: quietLogger });
+  const stored = reopened.list().find((a) => a.handle === "Barchart");
+  assert.equal(stored.label, "Barchart Data");
+  assert.equal(stored.category, "Feeds");
+
+  // A field left out keeps its value; a blank label falls back to the handle.
+  const relabelled = reopened.update("Barchart", { label: "  " });
+  assert.equal(relabelled.label, "Barchart");
+  assert.equal(relabelled.category, "Feeds");
+});
+
+test("an edit is refused for an untracked handle, a blank category or an empty body", () => {
+  const { registry } = tempRegistry();
+  registry.ensureSeeded();
+  assert.throws(() => registry.update("nobody_here", { label: "x" }), (err) => err.statusCode === 404);
+  assert.throws(() => registry.update("Barchart", { category: " " }), /category is required/);
+  assert.throws(() => registry.update("Barchart", {}), /Nothing to change/);
+  assert.equal(registry.list().find((a) => a.handle === "Barchart").category, "Market Data");
+});
+
 test("a deleted account stays deleted across a restart", () => {
   const { dataDir, registry } = tempRegistry();
   registry.ensureSeeded();
