@@ -233,8 +233,8 @@ body[data-x-accent] .x-account-card--all.active { border-color: var(--x-accent);
   min-width: 0;
 }
 
-/* Desktop keeps the list permanently open — the toggle is mobile-only. */
-.x-account-toggle { display: none; }
+/* Desktop only; the compact header shows the full labels' short forms. */
+.x-shortcut-dropdown-short { display: none; }
 
 .x-account-list {
   display: flex;
@@ -1009,59 +1009,6 @@ a.x-tag:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
     align-items: stretch;
   }
 
-  /* The account picker sits above the feed, but collapsed by default so the
-     posts are what you land on. Tapping the toggle opens the list. */
-  .x-account-panel {
-    order: -1;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .x-search-popover { top: calc(100% + 8px); right: 0; }
-
-  .x-account-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    text-align: left;
-    color: var(--text);
-    background:
-      linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015)),
-      var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 11px 14px;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .x-account-toggle:focus-visible {
-    outline: 2px solid var(--blue);
-    outline-offset: 2px;
-  }
-
-  .x-account-toggle-chevron {
-    font-size: 11px;
-    color: var(--muted);
-    transition: transform 0.2s ease;
-  }
-  .x-account-panel:not(.is-collapsed) .x-account-toggle-chevron {
-    transform: rotate(180deg);
-  }
-
-  .x-account-panel.is-collapsed .x-account-list { display: none; }
-
-  .x-account-list {
-    max-height: 260px;
-    overflow-y: auto;
-    padding-right: 2px;
-  }
-
   .x-timeline-frame {
     min-height: 260px;
     max-height: none;
@@ -1151,8 +1098,182 @@ a.x-tag:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
    the list folds away and is sized as a comfortable tap target. */
 @media (max-width: 980px) {
   .x-account-rail-toggle { display: none; }
-  .x-account-panel-head { margin-bottom: 0; }
-  .x-account-manage { padding: 11px 14px; -webkit-tap-highlight-color: transparent; }
+}
+
+/* ── Compact header (980px and below) ─────────────────────────────────────
+   Modelled on X's mobile home: the feed is the page, so everything above it
+   is one slim toolbar row (search, FarmQueue, the three link menus, manage)
+   and the accounts as a tab strip with an underline under the active tab.
+   The link menus open as overlays under the toolbar instead of pushing the
+   feed down. */
+@media (max-width: 980px) {
+  .x-account-panel {
+    order: -1;
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  /* Toolbar: icon-sized search and manage buttons bracket the link chips. */
+  .x-search-panel { flex: 0 0 auto; margin: 0; }
+  .x-search-trigger,
+  .x-account-manage {
+    justify-content: center;
+    width: 38px;
+    min-height: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 999px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .x-search-trigger-label,
+  .x-search-trigger-chevron,
+  .x-account-manage-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  .x-search-popover { top: calc(100% + 8px); left: 0; right: auto; width: min(360px, calc(100vw - 48px)); }
+  .x-account-panel-head { flex: 0 0 auto; order: 1; margin: 0; }
+
+  /* The chip row scrolls sideways if a narrow phone can't fit it, never wraps. */
+  .x-account-actions {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    margin: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .x-account-actions::-webkit-scrollbar { display: none; }
+  .x-shortcut-group,
+  .x-shortcut-dropdown { flex: 0 0 auto; flex-direction: row; gap: 0; }
+  .x-shortcut-group + .x-shortcut-group,
+  .x-account-actions > a + .x-shortcut-group { margin-top: 0; }
+  .x-shortcut-group-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+  .x-account-actions > a.x-shortcut--farmbot,
+  .x-shortcut-dropdown-toggle {
+    flex: 0 0 auto;
+    gap: 5px;
+    min-height: 34px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .x-shortcut-dropdown-toggle {
+    background: color-mix(in srgb, var(--x-accent) 10%, transparent);
+    color: var(--x-accent);
+  }
+  .x-account-actions > a.x-shortcut--farmbot .x-account-action-icon { display: inline; }
+  .x-account-actions > a.x-shortcut--farmbot .x-account-action-label,
+  .x-account-actions > a.x-shortcut--farmbot > svg,
+  .x-shortcut-dropdown-label,
+  .x-shortcut-dropdown-count { display: none; }
+  .x-shortcut-dropdown-short { display: inline; }
+
+  /* Link menus drop down over the feed, full width under the toolbar. They
+     are positioned against the panel, outside the scrolling chip row, so the
+     row's overflow cannot clip them. */
+  .x-shortcut-dropdown-menu {
+    position: absolute;
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid color-mix(in srgb, var(--x-accent) 45%, var(--border));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--surface) 97%, transparent);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 14px 34px rgba(0,0,0,.45);
+  }
+  .x-shortcut-dropdown-menu[hidden] { display: none; }
+  .x-shortcut-dropdown-menu a {
+    justify-content: flex-start;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .x-shortcut-dropdown-menu a .x-account-action-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Accounts as tabs. */
+  .x-account-list {
+    flex: 1 0 100%;
+    order: 2;
+    position: relative;
+    flex-direction: row;
+    gap: 0;
+    max-height: none;
+    margin: 0 -8px;
+    padding: 0 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-top: 1px solid var(--border);
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .x-account-list::-webkit-scrollbar { display: none; }
+  .x-account-card,
+  .x-account-card--all,
+  .x-account-card.active,
+  .x-account-card--all.active,
+  body[data-x-accent] .x-account-card.active,
+  body[data-x-accent] .x-account-card--all.active {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .x-account-card:hover { background: rgba(255,255,255,0.04); }
+  .x-account-card:focus-visible { outline: 2px solid var(--x-hl); outline-offset: -2px; }
+  .x-account-card .x-account-handle {
+    display: block;
+    padding: 12px 2px 9px;
+    border-bottom: 3px solid transparent;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .x-account-card.active .x-account-handle {
+    border-bottom-color: var(--x-hl);
+    color: var(--text);
+    font-weight: 800;
+  }
+  /* The toolbar's "Open on X" follows the selected account, so the per-tab
+     link would only be a mis-tap target here. */
+  .x-account-card .x-account-open { display: none; }
+  .x-account-empty { margin: 0; padding: 13px 8px; white-space: nowrap; }
 }
 
 @media (min-width: 981px) {

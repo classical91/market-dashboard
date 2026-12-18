@@ -165,9 +165,9 @@
     try { localStorage.setItem(localModeKey, mode); } catch (err) {}
   }
 
-  /* Manage Accounts is not rendered here: it lives in the panel, outside this
-     list, because the list collapses on mobile and add/remove has to stay
-     reachable while it is folded away. */
+  /* Manage Accounts is not rendered here: it lives in the panel's toolbar,
+     outside this list, so add/remove stays one tap away on mobile, where the
+     list is a horizontally scrolling tab strip. */
   function renderList(root, accounts, activeMode, activeHandle, handlers) {
     root.innerHTML = "";
 
@@ -243,42 +243,24 @@
     var paneLabel = document.getElementById("xTimelineLabel");
     var paneLink = document.getElementById("xTimelineLink");
     var panel = document.getElementById("xAccountPanel");
-    var panelToggle = document.getElementById("xAccountToggle");
-    var panelToggleLabel = document.getElementById("xAccountToggleLabel");
     var templateTrigger = document.getElementById("xTemplateTrigger");
     var templateTriggerLabel = document.getElementById("xTemplateTriggerLabel");
     var templateMenu = document.getElementById("xTemplateMenu");
     var templateDescription = document.getElementById("xTemplateDescription");
     if (!listRoot || !pane) return;
 
-    // Mobile only (CSS hides the toggle above 980px): the account list starts
-    // collapsed so the page opens on the posts, and folds itself away again
-    // once a selection is made.
-    function setPanelOpen(open) {
-      if (!panel) return;
-      if (open) panel.classList.remove("is-collapsed");
-      else panel.classList.add("is-collapsed");
-      if (panelToggle) panelToggle.setAttribute("aria-expanded", open ? "true" : "false");
-    }
+    // At 980px and below the panel is a compact toolbar over a horizontal
+    // account tab strip (x-intelligence.css), so the feed starts near the top.
+    var compactQuery = window.matchMedia ? window.matchMedia("(max-width: 980px)") : null;
+    function isCompact() { return !!(compactQuery && compactQuery.matches); }
 
-    function visibleAccountCount() {
-      if (state.mode === ALL_MODE) return accountsOf(state.feedData).length;
-      return state.handle ? 1 : 0;
-    }
-
-    // Reads e.g. "Accounts · All Accounts (13)". This is an account selector,
-    // so its count describes the selected theme's accounts, not its posts.
-    function syncPanelLabel() {
-      if (!panelToggleLabel) return;
-      var selection = state.mode === ALL_MODE ? "All Accounts" : "@" + state.handle;
-      panelToggleLabel.textContent =
-        "Accounts · " + selection + (state.loaded ? " (" + visibleAccountCount() + ")" : "");
-    }
-
-    if (panelToggle && panel) {
-      panelToggle.addEventListener("click", function () {
-        setPanelOpen(panel.classList.contains("is-collapsed"));
-      });
+    // Tab strip only: keep the selected account in view after a re-render.
+    // Setting scrollLeft never scrolls the page itself.
+    function revealActiveTab() {
+      if (!isCompact()) return;
+      var active = listRoot.querySelector(".x-account-card.active");
+      if (!active) return;
+      listRoot.scrollLeft = Math.max(0, active.offsetLeft - (listRoot.clientWidth - active.offsetWidth) / 2);
     }
 
     // Desktop only (CSS hides the rail toggle at 980px and below): folds the
@@ -303,7 +285,12 @@
       });
     }
 
-    // News / TA Grabber link dropdowns; each remembers whether it was open.
+    // News / TA Grabber link dropdowns. On desktop they open inline in the
+    // rail and each remembers whether it was open. On mobile they are
+    // overlays under the toolbar: they start closed, one at a time, and close
+    // on an outside tap or Escape; that state is not remembered, so it never
+    // overwrites the desktop preference.
+    var shortcutDropdowns = [];
     Array.prototype.forEach.call(document.querySelectorAll("[data-x-shortcut-dropdown]"), function (dropdown) {
       var toggle = dropdown.querySelector(".x-shortcut-dropdown-toggle");
       var menu = dropdown.querySelector(".x-shortcut-dropdown-menu");
@@ -313,18 +300,49 @@
         menu.hidden = !open;
         toggle.setAttribute("aria-expanded", open ? "true" : "false");
       }
+      var entry = { dropdown: dropdown, toggle: toggle, setOpen: setOpen, isOpen: function () { return !menu.hidden; } };
+      shortcutDropdowns.push(entry);
       var remembered = null;
       try { remembered = window.localStorage.getItem(storageKey); } catch (err) {}
-      setOpen(remembered === "open");
+      setOpen(remembered === "open" && !isCompact());
       toggle.addEventListener("click", function () {
         var open = menu.hidden;
+        if (isCompact()) {
+          shortcutDropdowns.forEach(function (other) { if (other !== entry) other.setOpen(false); });
+          setOpen(open);
+          return;
+        }
         setOpen(open);
         try { window.localStorage.setItem(storageKey, open ? "open" : "closed"); } catch (err) {}
       });
     });
+    document.addEventListener("click", function (event) {
+      if (!isCompact()) return;
+      shortcutDropdowns.forEach(function (entry) {
+        if (entry.isOpen() && !entry.dropdown.contains(event.target)) entry.setOpen(false);
+      });
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !isCompact()) return;
+      shortcutDropdowns.forEach(function (entry) {
+        if (!entry.isOpen()) return;
+        entry.setOpen(false);
+        entry.toggle.focus();
+      });
+    });
+    // Crossing into the compact layout closes any menu left open on desktop,
+    // where it would otherwise reappear as an overlay over the feed.
+    if (compactQuery) {
+      var onCompactChange = function () {
+        if (isCompact()) shortcutDropdowns.forEach(function (entry) { entry.setOpen(false); });
+        revealActiveTab();
+      };
+      if (compactQuery.addEventListener) compactQuery.addEventListener("change", onCompactChange);
+      else if (compactQuery.addListener) compactQuery.addListener(onCompactChange);
+    }
 
-    // Static markup rather than part of the list render: the list is hidden
-    // whenever the panel is collapsed, which on mobile is its default state.
+    // Static markup rather than part of the list render, so the list render
+    // can never drop it.
     var manageButton = document.getElementById("xManageAccounts");
     if (manageButton) manageButton.addEventListener("click", openManager);
 
@@ -554,7 +572,6 @@
     }
 
     function renderPaneContent() {
-      syncPanelLabel();
       state.loadedCount = 0;
       state.shownCount = 0;
       if (!state.loaded) {
@@ -747,6 +764,7 @@
         onSelectAll: selectAll,
         onSelect: selectHandle,
       });
+      revealActiveTab();
     }
 
     /* The Live X Reference is what X itself currently shows, next to what our
@@ -803,7 +821,6 @@
       writeLastMode(ALL_MODE);
       if (paneLabel) paneLabel.textContent = "All Accounts";
       if (paneLink) paneLink.href = "https://x.com/";
-      setPanelOpen(false);
       renderPane();
       refreshList();
       renderLiveReference();
@@ -816,7 +833,6 @@
       writeLastHandle(handle);
       if (paneLabel) paneLabel.textContent = "@" + handle;
       if (paneLink) paneLink.href = "https://x.com/" + handle;
-      setPanelOpen(false);
       renderPane();
       refreshList();
       renderLiveReference();
