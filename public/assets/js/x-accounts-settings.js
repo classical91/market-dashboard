@@ -216,6 +216,23 @@
     };
   }
 
+  /* A bordered panel opened by a button in the card's top bar rather than
+     by its own header, with a ✕ to put it away again. */
+  function panel(title) {
+    var wrap = el("div", "xac-group xac-panel");
+    wrap.hidden = true;
+    var head = el("div", "xac-group-head xac-panel-head");
+    head.appendChild(el("span", "xac-group-title", title));
+    var close = el("button", "screener-remove xac-panel-close", "✕");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close " + title);
+    head.appendChild(close);
+    wrap.appendChild(head);
+    var body = el("div", "xac-group-body");
+    wrap.appendChild(body);
+    return { node: wrap, body: body, close: close };
+  }
+
   function mount(container) {
     var state = {
       accounts: [],
@@ -267,7 +284,7 @@
     container.appendChild(datalist);
 
     // Add form
-    var addGroup = group("add", "Follow a new account", false);
+    var addGroup = panel("Follow a new account");
     var addWrap = addGroup.body;
     var addRow = el("div", "xac-add-row");
     var addHandle = el("input", "xac-input");
@@ -288,10 +305,12 @@
     addBtn.type = "button";
     [addHandle, addLabel, addCategory, addTheme, addBtn].forEach(function (n) { addRow.appendChild(n); });
     addWrap.appendChild(addRow);
-    container.appendChild(addGroup.details);
+
 
     // Import from X follows
-    var importGroup = group("import", "Import from your X follows", false);
+    var importGroup = panel("Import from your X follows");
+    // The new-follows count rides on the Import button, visible while closed.
+    importGroup.setCount = function (text) { openImportBtn.textContent = "Import from X" + (text ? " (" + text + ")" : ""); };
     var importBody = importGroup.body;
     importBody.appendChild(el("div", "settings-row-sub",
       "Scans who a handle follows on X and lists the follows X Intelligence is not tracking yet. " +
@@ -342,7 +361,38 @@
     importBtn.type = "button";
     [importCategory, importTheme, importBtn].forEach(function (n) { importAct.appendChild(n); });
     importBody.appendChild(importAct);
-    container.appendChild(importGroup.details);
+
+    // Top bar: adding comes first, above the list, behind its own buttons.
+    var topbar = el("div", "xac-topbar");
+    var openAddBtn = el("button", "settings-action-btn primary", "+ Add account to follow");
+    openAddBtn.type = "button";
+    var openImportBtn = el("button", "settings-action-btn", "Import from X");
+    openImportBtn.type = "button";
+    topbar.appendChild(openAddBtn);
+    topbar.appendChild(openImportBtn);
+    container.insertBefore(topbar, listGroup.details);
+    container.insertBefore(addGroup.node, listGroup.details);
+    container.insertBefore(importGroup.node, listGroup.details);
+
+    function showPanel(which, on) {
+      which.node.hidden = !on;
+      var btn = which === addGroup ? openAddBtn : openImportBtn;
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+    }
+    openAddBtn.setAttribute("aria-expanded", "false");
+    openImportBtn.setAttribute("aria-expanded", "false");
+    openAddBtn.addEventListener("click", function () {
+      var on = addGroup.node.hidden;
+      showPanel(addGroup, on);
+      if (on) addHandle.focus();
+    });
+    openImportBtn.addEventListener("click", function () {
+      var on = importGroup.node.hidden;
+      showPanel(importGroup, on);
+      if (on) scanHandle.focus();
+    });
+    addGroup.close.addEventListener("click", function () { showPanel(addGroup, false); openAddBtn.focus(); });
+    importGroup.close.addEventListener("click", function () { showPanel(importGroup, false); openImportBtn.focus(); });
 
     var actions = el("div", "screener-actions");
     var reloadBtn = el("button", "settings-action-btn", "Reload");

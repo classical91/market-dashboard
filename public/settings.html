@@ -333,6 +333,12 @@
     }
     .xac-group-count:empty { display: none; }
     .xac-group-body { padding: 12px; display: grid; gap: 10px; }
+    .xac-topbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .xac-topbar > .primary { flex: 1 1 200px; }
+    .xac-panel { border-color: rgba(77,163,255,0.35); }
+    .xac-panel[hidden] { display: none; }
+    .xac-panel-head { cursor: default; justify-content: space-between; border-bottom: 1px solid var(--border); border-radius: 12px 12px 0 0; }
+    .xac-panel-head::before { content: none; }
     .xac-group-body > .xac-toolbar { margin-top: 0; }
     .xac-group-body > .xac-list { margin-top: 0; }
     .xac-group-body > .xac-more { margin-top: 0; justify-self: start; }
