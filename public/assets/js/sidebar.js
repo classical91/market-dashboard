@@ -182,6 +182,7 @@
             { href: "/reporter.html#news-pulse", label: "News Pulse" },
             { href: "/reporter.html#macro-calendar", label: "Macro Calendar" },
             { href: "/reporter.html#calendars-tools", label: "Calendars & Tools" },
+            { href: "https://farm-bot.up.railway.app/news-batches", label: "FarmBot News Batches" },
           ],
         },
         {
