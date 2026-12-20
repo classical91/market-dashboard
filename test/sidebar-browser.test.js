@@ -89,7 +89,7 @@ test("shared sidebar browser regressions", {
     assert.ok(frame && frame.width > 350 && frame.x + frame.width <= 390);
   });
 
-  await t.test("Overview v2 leads both navigation shells, with Reporter Room directly above Trades", async (t) => {
+  await t.test("Overview v2 leads both navigation shells, with News Intelligence directly above Trades", async (t) => {
     const page = await open(t);
     for (const [url, root, drawer, prefix] of [["/overview-v1", ".sidebar", ".mob-drawer", ""], ["/terminal-suite.html", ".cmd-sidebar", ".cmd-drawer", "cmd-"]]) {
       await page.goto(base + url);
@@ -172,10 +172,10 @@ test("shared sidebar browser regressions", {
     await state(menu(page, "heatmaps"), false);
     await page.goto(base + "/briefings/crypto");
     await state(menu(page, "reporter"), true);
-    await state(menu(page, "markets"), false);
+    await state(menu(page, "news_intelligence"), true);
     await page.evaluate(() => { location.hash = "test"; });
     await page.waitForFunction(() => document.querySelector('.cmd-sidebar [data-nav-href="/briefings/crypto"]').classList.contains("active"));
-    await state(menu(page, "markets"), false);
+    await state(menu(page, "news_intelligence"), true);
   });
 
   await t.test("late account responses preserve menu nodes, focus, scroll and storage-free choices", async (t) => {
