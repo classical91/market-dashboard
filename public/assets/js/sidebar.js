@@ -101,7 +101,7 @@
       ],
     },
     { href: "/terminal-suite.html", label: "Terminal Suite" },
-    { href: "/reporter.html", label: "Reporter Room" },
+    { href: "/reporter.html", label: "News Intelligence" },
     {
       // The trade workflow in one place: the trades you are running, the
       // engine that plans them, and the lab that backtests the setups.
@@ -170,32 +170,19 @@
     {
       label: "Reporter",
       children: [
-        // Studio controls, market desks, and standalone news pages.
-        { href: "/reporter.html", label: "Reporter Room" },
+        // The newsroom itself, with its four desks underneath. Clicking the
+        // label opens the Reporter page; the caret expands the desks.
         {
-          // Moved out of Overview: these are newsroom inputs, and the Overview
-          // page was carrying the same feeds the Reporter actually needs.
+          href: "/reporter.html",
           label: "News Intelligence",
           children: [
-            { href: "/reporter.html#economic-calendar", label: "Economic Calendar" },
-            { href: "/reporter.html#top-stories", label: "Top Stories" },
-            { href: "/reporter.html#news-pulse", label: "News Pulse" },
-            { href: "/reporter.html#macro-calendar", label: "Macro Calendar" },
-            { href: "/reporter.html#calendars-tools", label: "Calendars & Tools" },
-            { href: "https://farm-bot.up.railway.app/news-batches", label: "FarmBot News Batches" },
-          ],
-        },
-        {
-          label: "Markets",
-          collapsed: true,
-          children: [
+            { href: "/briefings/geopolitics", label: "Geopolitics" },
             { href: "/briefings/crypto", label: "Crypto" },
             { href: "/briefings/stocks", label: "Stocks" },
             { href: "/briefings/economics", label: "Economics" },
           ],
         },
         { href: "/briefings/top-10", label: "Top 10 News" },
-        { href: "/briefings/geopolitics", label: "Geopolitics" },
       ],
     },
     {

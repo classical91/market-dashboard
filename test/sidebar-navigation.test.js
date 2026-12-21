@@ -11,7 +11,7 @@ test("primary sidebar order and removed links stay exact", () => {
   const labels = [
     "Overview v2",
     "Terminal Suite",
-    "Reporter Room",
+    "News Intelligence",
     "My Trades",
     "TradeHunter",
     "AI Analysis",
@@ -32,27 +32,25 @@ test("primary sidebar order and removed links stay exact", () => {
   }
 });
 
-test("the Reporter menu can actually reach the Reporter Room", () => {
+test("the Reporter menu reaches the newsroom through News Intelligence", () => {
   // The four briefing pages only show what the phone Shortcut sent; without a
   // link to /reporter.html the newsroom is unreachable from the navigation.
   const start = sidebar.indexOf('label: "Reporter"');
   const reporter = sidebar.slice(start, sidebar.indexOf('label: "Market Intel Links"'));
-  assert.match(reporter, /href: "\/reporter\.html", label: "Reporter Room"/);
-  const order = ["Reporter Room", "Markets", "Crypto", "Stocks", "Economics", "Top 10 News", "Geopolitics"];
+  assert.match(reporter, /href: "\/reporter\.html",\s*label: "News Intelligence",\s*children: \[/);
+  const order = ["News Intelligence", "Geopolitics", "Crypto", "Stocks", "Economics", "Top 10 News"];
   let cursor = -1;
   for (const label of order) {
     const next = reporter.indexOf(`label: "${label}"`, cursor + 1);
     assert.ok(next > cursor, `${label} is missing or out of order under Reporter`);
     cursor = next;
   }
-  const markets = reporter.slice(reporter.indexOf('label: "Markets"'), reporter.indexOf('href: "/briefings/top-10"'));
-  assert.match(markets, /^label: "Markets",\s*collapsed: true,\s*children: \[/);
-  for (const desk of ["crypto", "stocks", "economics"]) {
-    assert.match(markets, new RegExp(`href: "/briefings/${desk}"`));
+  const desks = reporter.slice(reporter.indexOf('label: "News Intelligence"'), reporter.indexOf('href: "/briefings/top-10"'));
+  for (const desk of ["geopolitics", "crypto", "stocks", "economics"]) {
+    assert.match(desks, new RegExp(`href: "/briefings/${desk}"`));
   }
-  assert.doesNotMatch(markets, /href: "\/briefings\/(top-10|geopolitics)"/);
-  assert.doesNotMatch(reporter, /label: "Briefings"/);
-  for (const obsolete of ["Emerging Markets", "Economics Top 10", "Markets Top 10"]) {
+  // The desks live only under News Intelligence; no duplicate Markets group.
+  for (const obsolete of ["Reporter Room", "Markets", "Briefings", "Emerging Markets", "Economics Top 10", "Markets Top 10"]) {
     assert.doesNotMatch(reporter, new RegExp(`label: "${obsolete}"`));
   }
 });
