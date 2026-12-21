@@ -109,6 +109,9 @@ function assertKnownTemplateHandles(input, accountRegistry) {
   }
 }
 
+// The most handles one /api/x/handles call may name.
+const MAX_HANDLES_FEED = 25;
+
 function createXFeedRouter({
   xFeedService,
   accountRegistry,
@@ -195,6 +198,59 @@ function createXFeedRouter({
       });
     }),
   );
+
+  // Posts for a list of handles the caller names, for Main Hub's "AI on X"
+  // feed. Main Hub keeps that list itself, in its own Settings, so it is
+  // deliberately not the tracked registry or a template: nothing is added to
+  // X Intelligence, and no account here appears on its pages. It is read with
+  // the same per-handle cache, ingestion and provider fallbacks as /accounts,
+  // and has the same response shape minus `template`.
+  //
+  // Admin-gated because an uncached handle spends X API credits, and capped
+  // at MAX_HANDLES_FEED handles a call. Main Hub reads it from its server with
+  // the x-admin-key header (see site-auth's isMainHubHandlesFeedRequest).
+  if (requireAdmin) {
+    router.get(
+      "/handles",
+      requireAdmin,
+      asyncRoute(async (req, res) => {
+        const raw = String(req.query.handles || "");
+        const handles = [];
+        for (const entry of raw.split(",")) {
+          const handle = entry.trim().replace(/^@+/, "");
+          if (!handle) continue;
+          if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) {
+            throw createServiceError(`"${handle.slice(0, 20)}" is not a valid X handle`, 400);
+          }
+          if (!handles.some((existing) => existing.toLowerCase() === handle.toLowerCase())) handles.push(handle);
+        }
+        if (!handles.length) throw createServiceError("Name at least one X handle in ?handles=", 400);
+        if (handles.length > MAX_HANDLES_FEED) {
+          throw createServiceError(`At most ${MAX_HANDLES_FEED} handles can be read at once`, 400);
+        }
+
+        const feeds = await xFeedService.getAccountFeeds(handles);
+        const payload = handles.map((handle) =>
+          describeAccount({ handle, label: handle, category: "" }, feeds.get(handle)),
+        );
+        const posts = sortByPublishedDateDesc(
+          payload.flatMap((account) =>
+            (account.posts || []).map((post) => ({ ...post, handle: account.handle, label: account.label })),
+          ),
+        );
+        res.set("Cache-Control", "no-store");
+        res.json({
+          status: worstDataState(payload.map((account) => account.dataState)),
+          generatedAt: new Date().toISOString(),
+          lastCheckedAt: oldestIso(payload.map((account) => account.lastCheckedAt)),
+          oldestSuccessfulFetchAt: oldestConfirmedIso(payload.map((account) => account.lastSuccessfulFetchAt)),
+          newestPostAt: newestIso(payload.map((account) => account.newestPostAt)),
+          posts,
+          failedFeeds: payload.filter((account) => account.error).map((account) => account.handle),
+        });
+      }),
+    );
+  }
 
   // Template definitions are public for the same reason account metadata is:
   // the page needs them to render its switcher before an admin action occurs.
@@ -359,6 +415,21 @@ function createXFeedRouter({
           accounts: accountRegistry.list(),
           templates: templateRegistry.list(),
         });
+      }),
+    );
+
+    // Label and category edits from Settings → X Intelligence. Theme
+    // membership has its own endpoints above; the handle itself is immutable.
+    router.patch(
+      "/accounts/config/:handle",
+      requireAdmin,
+      asyncRoute(async (req, res) => {
+        const body = req.body || {};
+        const changes = {};
+        if (body.label !== undefined) changes.label = body.label;
+        if (body.category !== undefined) changes.category = body.category;
+        const updated = accountRegistry.update(req.params.handle, changes);
+        res.json({ updated, accounts: accountRegistry.list() });
       }),
     );
 

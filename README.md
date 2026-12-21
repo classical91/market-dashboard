@@ -122,6 +122,7 @@ When `MARKET_DASHBOARD_LOGIN_PASSWORD` is set, site auth runs ahead of every rou
 - `/api/reporter-news*` — same machine-caller bypass and key as the broadcast ledger; writes still require the key. `POST /api/reporter-news/:id/approval` is bypassed only for the approver key, which the route enforces. See [docs/reporter-news-log.md](docs/reporter-news-log.md).
 - `POST /api/phone-briefings*` — the iPhone Shortcut pushing its briefings, with the same machine-caller bypass and key as the broadcast ledger. Reading them still needs the owner session. See [Phone briefings](#phone-briefings).
 - `GET /api/gann/observations` — TraderClaw's read-only, experimental Gann observations, with a valid `x-admin-key` matching `ADMIN_API_KEY` and no session. The exact path and read methods only; every other `/api/gann/*` route needs the owner session.
+- `GET /api/x/handles?handles=OpenAI,AnthropicAI` — posts for the handles named (at most 25, comma-separated), for Main Hub's **AI on X** feed. Main Hub keeps that list in its own Settings, so these handles are not tracked here, join no template and never appear in X Intelligence; they share the per-handle feed cache and provider fallbacks. Admin-gated (an uncached handle spends X API credits). Main Hub reads it from its server with the `x-admin-key` header: that exact path, GET/HEAD only, header only. Same response shape as `/api/x/accounts` without `template`.
 - `GET /api/market-session` — which trading session is open right now, read by Main Hub's Daily Dashboard from its server with no cookie to present. Clock arithmetic over published session hours: no account data, no market data, no credential, and the overview chip already computes the same answer in every visitor's browser. The exact path only, read methods only.
 
 Everything else — including all Trading Lab paper-trade and mutation endpoints, settings, and the rest of `/api/decision/*` — needs a session. The Alpha Team role additionally reaches only the shared `?view=alpha` pages (Directional Bias, Local Extremes, Pattern Scanner) and their read-only data APIs; every write on those APIs, including starring a pair into My Trades, still answers `403` for that role.
@@ -498,7 +499,7 @@ The Overview card reads `GET /api/onchain/intelligence`, which wraps DefiLlama's
 - **Symbols** - panels are keyed by concept (`NQ`, `DXY`, `BTC`, `USDT.D`, …), mapped to a source and provider symbol in one place: `src/config/market-matrix.js`. Swapping a feed is an edit there, not in the page.
 - **Sources** - crypto pairs are Binance spot klines through `SignalScreenerService.getCandles()` (the same BTCUSDT series the screeners use). DXY is the ICE US Dollar Index via Yahoo Finance `DX-Y.NYB`, never a proxy; SPX, NDX, US10Y, gold and oil also come from Yahoo, as do the CME E-mini futures `NQ=F` (Nasdaq-100, the top-left default: it tracks BTC more closely than the S&P and trades ~23h a day, so its 1H chart is not flat outside cash hours) and `ES=F` (S&P 500) (4H rolled up from 1H on UTC boundaries). TOTAL, TOTAL2/3 and the `.D` series come from the RSI Matrix's CoinGecko `/global` sampler (every 15 minutes, `DATA_DIR/rsi-matrix-dominance-history.json`), drawn as a line with gaps where nothing was sampled; 5m is not offered for them.
 - **Integrity** - a failed feed, an unsupported timeframe, or a sampled series whose newest sample is more than 45 minutes old returns `available: false` with the reason, and the panel shows *Data unavailable* with nothing drawn. The source is named in every panel header (hover for the provider symbol).
-- **Workspace** - per-panel symbol and timeframe (5m · 15m · 30m · 1H · 4H · 1D · 1W, default 1H), Sync timeframes, fullscreen and Reset layout. The workspace is stored in the browser (`localStorage`), not on the server. Panels publish crosshair and visible-range events on `window.MarketMatrix.bus` so synchronised crosshairs can be added later.
+- **Workspace** - per-panel symbol and timeframe (5m · 15m · 30m · 1H · 4H · 1D · 1W, default 1H), Sync timeframes, fullscreen and Reset layout. The workspace is stored in the browser (`localStorage`), not on the server. A workspace saved before NQ replaced TOTAL as the top-left default has that TOTAL moved to NQ once (`defaultsVersion` 2); the Overview card follows the same rule, and a TOTAL picked after that is kept. Panels publish crosshair and visible-range events on `window.MarketMatrix.bus` so synchronised crosshairs can be added later.
 - **Caching** - series are cached per source + symbol + timeframe for 20 s – 5 min depending on timeframe (sampled series 60 s, failures 30 s). No new environment variables.
 
 ### KuCoin Live Trades
@@ -518,6 +519,8 @@ The Overview card reads `GET /api/onchain/intelligence`, which wraps DefiLlama's
 - `YOUTUBE_API_KEY` - YouTube Data API v3 key, from Google Cloud Console (enable **YouTube Data API v3**, then Credentials → API key; restrict it to that one API). **Server-side only** — it is never sent to the browser and is redacted from logs. Blank means uploads-only, with no live/upcoming detection.
 - `YOUTUBE_CHANNEL_IDS` - optional handle → channel ID overrides, as JSON (`{"stockmoe":"UC..."}`) or `handle=UC...,handle=UC...`. Setting these saves an API call per handle and is what lets the RSS fallback work on a deploy with no key at all. Channel IDs can also be committed into `src/config/youtube-channels.js`.
 - `YOUTUBE_MAX_VIDEOS_PER_CHANNEL`, `YOUTUBE_REQUEST_TIMEOUT_MS`.
+- `GEMINI_SUMMARY_DAILY_LIMIT` caps on-demand video summary attempts at 20 per UTC day by default. Cached summaries are available without using the limit.
+- `YOUTUBE_DAILY_API_BUDGET` and `YOUTUBE_LIVE_API_RESERVE` control the app’s daily estimated YouTube API units and the units reserved for batched live-status detection. The app counts outgoing requests and resets at midnight Pacific time. Other callers sharing the Google project are outside this count.
 - `YOUTUBE_CHANNEL_ID_CACHE_MS`, `YOUTUBE_CHANNEL_META_CACHE_MS`, `YOUTUBE_UPLOADS_CACHE_MS`, `YOUTUBE_LIVE_CACHE_MS` - server-side cache TTLs. These are what keep a refreshing dashboard off the API.
 - `YOUTUBE_QUOTA_COOLDOWN_MS` - how long to stop calling the API after it reports the daily quota is gone, so an exhausted key isn't re-hit on every refresh.
 - `YOUTUBE_LIVE_SEARCH_ENABLED`, `YOUTUBE_LIVE_SEARCH_CACHE_MS` - opt-in live discovery through `search.list`. Off by default and best left off (see quota below).
@@ -813,6 +816,12 @@ Underworld videos and X Intelligence's Conspiracy posts.
   video's cached Gemini summary (text, date, truncated flag) or `null`. Only
   videos in that public feed are answered, and Gemini is never called:
   generating summaries stays admin-gated on `/api/youtube/summary`.
+- New finished videos in those feeds are summarized in the background (newest
+  first, one at a time, every 30 minutes) so Archaeo can show them:
+  `PUBLIC_FEED_AUTO_SUMMARIES` a day (default 8, `0` turns it off), taken from
+  `GEMINI_SUMMARY_DAILY_LIMIT` while always leaving
+  `PUBLIC_FEED_SUMMARY_RESERVE` (default 5) for manual Summarize clicks. A
+  video Gemini can't open is skipped for a day. Needs `GEMINI_API_KEY`.
 - Same caches as the dashboard pages, served with `Cache-Control: max-age=300`.
 
 ## Resume videos on another device

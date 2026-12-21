@@ -28,7 +28,7 @@ function asyncRoute(handler) {
   };
 }
 
-function handlers(store) {
+function handlers(store, privateRoute = false) {
   return {
     read(req, res, next) {
       try {
@@ -39,7 +39,12 @@ function handlers(store) {
     },
     write(req, res, next) {
       try {
-        res.json(store.save(req.params.videoId, { seconds: req.body?.seconds, duration: req.body?.duration }));
+        res.json(store.save(req.params.videoId, {
+          seconds: req.body?.seconds,
+          duration: req.body?.duration,
+          sampledAt: req.body?.sampledAt,
+          video: privateRoute ? req.body?.video : undefined,
+        }));
       } catch (err) {
         next(err);
       }
@@ -54,8 +59,11 @@ function noStore(req, res, next) {
 
 function createYoutubePlaybackRouter({ store, requireAdmin }) {
   const router = express.Router();
-  const { read, write } = handlers(store);
+  const { read, write } = handlers(store, true);
   router.use(noStore);
+  router.get("/", requireAdmin, asyncRoute((req, res) => res.json({ videos: store.list() })));
+  router.post("/import", requireAdmin, asyncRoute((req, res) => res.json({ imported: store.importLegacy(req.body?.ids) })));
+  router.patch("/:videoId", requireAdmin, asyncRoute((req, res) => res.json(store.update(req.params.videoId, req.body))));
   router.get("/:videoId", requireAdmin, read);
   router.post("/:videoId", requireAdmin, write);
   return router;

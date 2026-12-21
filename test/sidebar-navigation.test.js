@@ -11,15 +11,15 @@ test("primary sidebar order and removed links stay exact", () => {
   const labels = [
     "Overview v2",
     "Terminal Suite",
-    "Reporter Room",
+    "News Intelligence",
     "My Trades",
     "TradeHunter",
     "AI Analysis",
     "Reporter",
     "Market Intel Links",
     "Intelligent Portal",
-    "YouTube Links",
-    "X Links",
+    "YouTube Intelligence",
+    "X Intelligence",
   ];
   let cursor = sidebar.indexOf("var workspace");
   for (const label of labels) {
@@ -32,27 +32,25 @@ test("primary sidebar order and removed links stay exact", () => {
   }
 });
 
-test("the Reporter menu can actually reach the Reporter Room", () => {
+test("the Reporter menu reaches the newsroom through News Intelligence", () => {
   // The four briefing pages only show what the phone Shortcut sent; without a
   // link to /reporter.html the newsroom is unreachable from the navigation.
   const start = sidebar.indexOf('label: "Reporter"');
   const reporter = sidebar.slice(start, sidebar.indexOf('label: "Market Intel Links"'));
-  assert.match(reporter, /href: "\/reporter\.html", label: "Reporter Room"/);
-  const order = ["Reporter Room", "Markets", "Crypto", "Stocks", "Economics", "Top 10 News", "Geopolitics"];
+  assert.match(reporter, /href: "\/reporter\.html",\s*label: "News Intelligence",\s*children: \[/);
+  const order = ["News Intelligence", "Geopolitics", "Crypto", "Stocks", "Economics", "Top 10 News"];
   let cursor = -1;
   for (const label of order) {
     const next = reporter.indexOf(`label: "${label}"`, cursor + 1);
     assert.ok(next > cursor, `${label} is missing or out of order under Reporter`);
     cursor = next;
   }
-  const markets = reporter.slice(reporter.indexOf('label: "Markets"'), reporter.indexOf('href: "/briefings/top-10"'));
-  assert.match(markets, /^label: "Markets",\s*collapsed: true,\s*children: \[/);
-  for (const desk of ["crypto", "stocks", "economics"]) {
-    assert.match(markets, new RegExp(`href: "/briefings/${desk}"`));
+  const desks = reporter.slice(reporter.indexOf('label: "News Intelligence"'), reporter.indexOf('href: "/briefings/top-10"'));
+  for (const desk of ["geopolitics", "crypto", "stocks", "economics"]) {
+    assert.match(desks, new RegExp(`href: "/briefings/${desk}"`));
   }
-  assert.doesNotMatch(markets, /href: "\/briefings\/(top-10|geopolitics)"/);
-  assert.doesNotMatch(reporter, /label: "Briefings"/);
-  for (const obsolete of ["Emerging Markets", "Economics Top 10", "Markets Top 10"]) {
+  // The desks live only under News Intelligence; no duplicate Markets group.
+  for (const obsolete of ["Reporter Room", "Markets", "Briefings", "Emerging Markets", "Economics Top 10", "Markets Top 10"]) {
     assert.doesNotMatch(reporter, new RegExp(`label: "${obsolete}"`));
   }
 });
@@ -173,8 +171,8 @@ test("Other section holds the external sites above Trading and tools", () => {
   assert.match(sidebar, /'nav-other" aria-label="Other"/);
 });
 
-test("Intelligent Portal is the only featured sidebar item", () => {
-  assert.deepEqual([...sidebar.matchAll(/featured: "([^"]+)"/g)].map((match) => match[1]), ["portal"]);
+test("Intelligent Portal and Settings are the only featured sidebar items", () => {
+  assert.deepEqual([...sidebar.matchAll(/featured: "([^"]+)"/g)].map((match) => match[1]), ["portal", "settings"]);
 });
 
 test("Trading and tools section has one copy of every item in the requested order", () => {
@@ -239,17 +237,16 @@ test("Cross-Market OI and the RSI Matrix are merged into Overview v2", () => {
 
 test("one standalone Intelligent Portal replaces the nested portal links", () => {
   const portalStart = sidebar.indexOf('label: "Intelligent Portal"');
-  const ytStart = sidebar.indexOf('label: "YouTube Links"');
-  const xStart = sidebar.indexOf('label: "X Links"');
-  assert.ok(ytStart > -1 && xStart > ytStart, "YouTube Links must sit above X Links");
-  const xMenu = sidebar.slice(xStart, sidebar.indexOf("var other", xStart));
-  const ytMenu = sidebar.slice(ytStart, xStart);
+  const ytStart = sidebar.indexOf('label: "YouTube Intelligence"');
+  const xStart = sidebar.indexOf('label: "X Intelligence"');
+  assert.ok(ytStart > -1 && xStart > ytStart, "YouTube Intelligence must sit above X Intelligence");
+  assert.doesNotMatch(sidebar, /label: "(?:YouTube|X) Links"/);
   assert.ok(portalStart > -1 && portalStart < ytStart, "the shared portal sits above the platform menus");
   const workspace = sidebar.slice(sidebar.indexOf("var workspace"), sidebar.indexOf("var other"));
   assert.equal((workspace.match(/href: "\/intelligence-portal\.html"/g) || []).length, 1);
   assert.match(workspace, /^    \{ href: "\/intelligence-portal\.html", label: "Intelligent Portal", featured: "portal" \},$/m);
   assert.doesNotMatch(workspace, /label: "(?:X|YouTube) Portal"|intelligence-portal\.html#/);
-  // The platform pages remain available through their existing menus.
-  assert.match(ytMenu, /href: "\/youtube-v2\.html", label: "YouTube Intelligence"/);
-  assert.match(xMenu, /href: "\/x-intelligence\.html", label: "X Intelligence"/);
+  // The platform pages are standalone links; YouTube opens on Crypto & Stocks.
+  assert.match(workspace, /href: "\/youtube-v2\.html\?category=crypto-stocks", label: "YouTube Intelligence"/);
+  assert.match(workspace, /href: "\/x-intelligence\.html", label: "X Intelligence"/);
 });

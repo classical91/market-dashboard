@@ -11,6 +11,24 @@
   background: var(--accent-bg);
 }
 
+/* Settings stands out from the tool links around it. */
+:is(.nav-item.nav-item--settings, .cmd-nav-item.cmd-nav-item--settings) {
+  border: 1px solid rgba(77, 163, 255, 0.6);
+  background: rgba(77, 163, 255, 0.1);
+  box-shadow: inset 3px 0 0 rgba(77, 163, 255, 0.85);
+  color: #8cc4ff;
+}
+
+:is(.nav-item.nav-item--settings, .cmd-nav-item.cmd-nav-item--settings):hover {
+  border-color: rgba(77, 163, 255, 0.95);
+  background: rgba(77, 163, 255, 0.16);
+}
+
+/* A little room between the workspace links and the "Other" links below. */
+:is(.nav-other, .cmd-nav-other) {
+  padding-top: 30px;
+}
+
 [data-theme="terminal"] body,
 [data-theme="terminal"] .app {
   font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace !important;
@@ -33,12 +51,6 @@
   border-radius: 0 4px 4px 0;
 }
 
-:is(.sidebar, .cmd-sidebar, .mob-drawer, .cmd-drawer)
-  :is([data-dropdown-key="sidebar_dropdown_youtube_links"], [data-dropdown-key="sidebar_dropdown_x_links"])
-  > :is(.nav-dropdown-toggle, .cmd-nav-dropdown-toggle).active {
-  border-left: 0;
-  box-shadow: none;
-}
 
 [data-theme="terminal"] :is(.sidebar, .cmd-sidebar, .mob-drawer, .cmd-drawer) :is(.nav-item, .cmd-nav-item):hover:not(.active) {
   background: var(--accent-bg);

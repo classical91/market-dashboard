@@ -528,3 +528,37 @@ test("an expired circuit reports healthy again rather than replaying its last fa
     assert.equal(health.lastFailure, null, "a successful request clears the stale failure");
   });
 });
+
+test("a handle with prior posts that a full incremental page left out is re-fetched on its own", async () => {
+  const busyTweets = Array.from({ length: 100 }, (_, index) => ({
+    id: String(1000 + index),
+    text: `busy post ${index}`,
+    author_id: "u1",
+    created_at: RECENT_ISO,
+  }));
+  const users = [{ id: "u1", username: "busy" }];
+  const quietTweets = [{ id: "900", text: "quiet new post", author_id: "u2", created_at: RECENT_ISO }];
+  const quietUsers = [{ id: "u2", username: "quiet" }];
+  const response = (url) => {
+    const query = decodeURIComponent(new URL(url).searchParams.get("query") || "");
+    return query.includes("from:busy") ? apiResponse(busyTweets, users) : apiResponse(quietTweets, quietUsers);
+  };
+  await withMockedApi(response, async (requestedUrls) => {
+    const cache = new MemoryCache();
+    const prior = (handle, id) => [
+      { id, text: "older post", url: `https://x.com/${handle}/status/${id}`, publishedAt: RECENT_ISO },
+    ];
+    seedLastKnownGood(cache, "busy", prior("busy", "100"));
+    seedLastKnownGood(cache, "quiet", prior("quiet", "101"));
+    const service = new XFeedService({ cache });
+    const feeds = await service.getAccountFeeds(["busy", "quiet"]);
+
+    const topUp = requestedUrls.find((url) => {
+      const query = decodeURIComponent(new URL(url).searchParams.get("query") || "");
+      return query.includes("from:quiet") && !query.includes("from:busy");
+    });
+    assert.ok(topUp, "the crowded-out handle gets its own request");
+    assert.ok(topUp.includes("since_id=101"), "the top-up uses the handle's own anchor");
+    assert.deepEqual(feeds.get("quiet").posts.map((post) => post.id), ["900", "101"]);
+  });
+});

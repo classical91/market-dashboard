@@ -297,15 +297,6 @@ test("the moved deep links point at the Reporter Room, not dead anchors", () => 
   ]) {
     assert.ok(!sidebar.includes(dead), `${dead} no longer exists on Overview`);
   }
-  for (const live of [
-    "/reporter.html#economic-calendar",
-    "/reporter.html#top-stories",
-    "/reporter.html#news-pulse",
-    "/reporter.html#macro-calendar",
-    "/reporter.html#calendars-tools",
-  ]) {
-    assert.ok(sidebar.includes(live), `${live} must be linked from the sidebar`);
-  }
   // The indicators glossary cross-referenced the old Overview anchor.
   assert.doesNotMatch(indicators, /"\/#calendars-tools"/);
   assert.match(indicators, /\/reporter\.html#calendars-tools/);

@@ -104,7 +104,10 @@
           Uses the official X API when a bearer token is configured. If that is unavailable, the dashboard falls back to X's public syndication feed and may show the last posts that feed returned.
         </p>
       </div>
-      <div class="x-account-panel is-collapsed" id="xAccountPanel">
+      <!-- At 980px and below this panel becomes an X-style header above the feed:
+           one compact toolbar row, then a single account menu (categories and
+           accounts as submenus). -->
+      <div class="x-account-panel" id="xAccountPanel">
         <section class="x-search-panel" aria-label="Search X">
           <button type="button" class="x-search-trigger" id="xSearchToggle"
                   aria-expanded="false" aria-controls="xSearchPopover" aria-label="Search X" title="Search X">
@@ -126,7 +129,7 @@
           </div>
         </section>
         <nav class="x-timeline-actions x-account-actions" aria-label="X workspace shortcuts">
-          <!-- FarmBot leads in its own colour; News Grabber links are green, TA Grabber links purple. -->
+          <!-- FarmBot leads in its own colour; News Grabber links are green, TA Grabber links purple, AI Usage links blue. -->
           <a class="x-shortcut--farmbot" href="https://farm-bot.up.railway.app/queue" target="_blank" rel="noopener"
              title="Open FarmQueue" aria-label="Open FarmQueue">
             <span class="x-account-action-icon" aria-hidden="true">FQ</span><span class="x-account-action-label">Open FarmQueue</span>
@@ -136,7 +139,7 @@
             <h3 class="x-shortcut-group-title" id="xNewsGrabberTitle">News Grabber</h3>
             <div class="x-shortcut-dropdown" data-x-shortcut-dropdown="news">
               <button type="button" class="x-shortcut-dropdown-toggle" aria-expanded="false" aria-controls="xNewsLinksMenu">
-                <span class="x-shortcut-dropdown-label">News links</span><span class="x-shortcut-dropdown-count">5</span>
+                <span class="x-shortcut-dropdown-label">News links</span><span class="x-shortcut-dropdown-short" aria-hidden="true">News</span><span class="x-shortcut-dropdown-count">5</span>
                 <svg class="x-shortcut-dropdown-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
               </button>
               <div class="x-shortcut-dropdown-menu" id="xNewsLinksMenu" hidden>
@@ -172,7 +175,7 @@
             <h3 class="x-shortcut-group-title" id="xTaGrabberTitle">TA Grabber</h3>
             <div class="x-shortcut-dropdown" data-x-shortcut-dropdown="ta">
               <button type="button" class="x-shortcut-dropdown-toggle" aria-expanded="false" aria-controls="xTaLinksMenu">
-                <span class="x-shortcut-dropdown-label">TA links</span><span class="x-shortcut-dropdown-count">3</span>
+                <span class="x-shortcut-dropdown-label">TA links</span><span class="x-shortcut-dropdown-short" aria-hidden="true">TA</span><span class="x-shortcut-dropdown-count">3</span>
                 <svg class="x-shortcut-dropdown-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
               </button>
               <div class="x-shortcut-dropdown-menu" id="xTaLinksMenu" hidden>
@@ -194,15 +197,30 @@
               </div>
             </div>
           </div>
+          <div class="x-shortcut-group x-shortcut-group--ai" role="group" aria-labelledby="xAiUsageTitle">
+            <h3 class="x-shortcut-group-title" id="xAiUsageTitle">AI Usage</h3>
+            <div class="x-shortcut-dropdown" data-x-shortcut-dropdown="ai">
+              <button type="button" class="x-shortcut-dropdown-toggle" aria-expanded="false" aria-controls="xAiUsageMenu">
+                <span class="x-shortcut-dropdown-label">Usage &amp; billing</span><span class="x-shortcut-dropdown-short" aria-hidden="true">AI</span><span class="x-shortcut-dropdown-count">2</span>
+                <svg class="x-shortcut-dropdown-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div class="x-shortcut-dropdown-menu" id="xAiUsageMenu" hidden>
+              <a class="x-shortcut--ai" href="https://console.x.com/accounts/2085041362089508864/billing/credits" target="_blank" rel="noopener"
+                 title="X API billing credits (X Developer Console)" aria-label="X API billing credits (X Developer Console)">
+                <span class="x-account-action-icon" aria-hidden="true">XC</span><span class="x-account-action-label">X API Credits</span>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8" /></svg>
+              </a>
+              <a class="x-shortcut--ai" href="https://console.x.ai/team/9a1fb5df-4e2d-4777-8403-a883dc1e3478" target="_blank" rel="noopener"
+                 title="xAI Console team usage" aria-label="xAI Console team usage">
+                <span class="x-account-action-icon" aria-hidden="true">AI</span><span class="x-account-action-label">xAI Console</span>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8" /></svg>
+              </a>
+              </div>
+            </div>
+          </div>
         </nav>
-        <button type="button" class="x-account-toggle" id="xAccountToggle"
-                aria-expanded="false" aria-controls="xAccountList">
-          <span class="x-account-toggle-label" id="xAccountToggleLabel">Accounts</span>
-          <span class="x-account-toggle-chevron" aria-hidden="true">&#9662;</span>
-        </button>
-        <!-- Outside the list on purpose: the list collapses on mobile, and
-             adding or removing accounts has to stay reachable when it is
-             folded away. -->
+        <!-- Outside the list on purpose: on mobile it sits at the end of the
+             toolbar row, so adding or removing accounts stays one tap away. -->
         <div class="x-account-panel-head">
           <button type="button" class="x-account-manage" id="xManageAccounts"
                   title="Manage Accounts" aria-label="Manage Accounts">
@@ -217,7 +235,35 @@
             <span aria-hidden="true">&#187;</span>
           </button>
         </div>
-        <div class="x-account-list" id="xAccountList"></div>
+        <!-- Desktop shows only the account list from this block, as the rail.
+             At 980px and below it is one dropdown: the trigger names the
+             selection, and Category and Accounts fold out as submenus. -->
+        <div class="x-account-menu" id="xAccountMenu">
+          <button type="button" class="x-account-menu-trigger" id="xAccountMenuTrigger"
+                  aria-expanded="false" aria-controls="xAccountMenuPanel">
+            <span class="x-account-menu-current" id="xAccountMenuCurrent">All Accounts</span>
+            <span class="x-account-menu-context" id="xAccountMenuContext"></span>
+            <svg class="x-account-menu-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+          </button>
+          <div class="x-account-menu-panel" id="xAccountMenuPanel">
+            <div class="x-account-menu-section x-account-menu-section--categories" data-x-account-menu-section="categories">
+              <button type="button" class="x-account-menu-sub" aria-expanded="false" aria-controls="xAccountMenuCategories">
+                <span class="x-account-menu-sub-label">Category</span>
+                <span class="x-account-menu-sub-value" id="xAccountMenuCategory"></span>
+                <svg class="x-account-menu-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div class="x-account-menu-body x-account-menu-categories" id="xAccountMenuCategories" role="group" aria-label="Categories"></div>
+            </div>
+            <div class="x-account-menu-section is-open" data-x-account-menu-section="accounts">
+              <button type="button" class="x-account-menu-sub" aria-expanded="true" aria-controls="xAccountList">
+                <span class="x-account-menu-sub-label">Accounts</span>
+                <span class="x-account-menu-sub-value" id="xAccountMenuCount"></span>
+                <svg class="x-account-menu-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div class="x-account-list x-account-menu-body" id="xAccountList" role="group" aria-label="Accounts"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

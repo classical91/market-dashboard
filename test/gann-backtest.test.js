@@ -130,3 +130,19 @@ test("backtest refuses short histories", () => {
   const r = runBacktest(candles.slice(0, 100), { timeframe: "4h", barMs: BAR_MS["4h"] });
   assert.equal(r.ok, false);
 });
+
+test("fan levels keep a stable identity from bar to bar", () => {
+  const { levelSets } = require("../src/services/gann/backtest");
+  const settings = normaliseSettings({});
+  const stateAt = createStateAt(candles, G.findPivots(candles, { left: 5, right: 5 }), settings);
+  let checked = 0;
+  for (let t = 200; t < 480 && checked < 5; t += 1) {
+    const s1 = stateAt(t);
+    const s2 = stateAt(t + 1);
+    if (!s1 || !s2 || s1.anchor.index !== s2.anchor.index) continue;
+    const ids1 = levelSets(s1, t + 1, candles[t].close).gann.filter((l) => l.id.startsWith("fan:"));
+    const ids2 = new Map(levelSets(s2, t + 2, candles[t].close).gann.map((l) => [l.id, l.price]));
+    for (const l of ids1) if (ids2.has(l.id)) { assert.notEqual(ids2.get(l.id), l.price); checked += 1; }
+  }
+  assert.ok(checked > 0, "found a fan line whose price moved but whose id did not");
+});

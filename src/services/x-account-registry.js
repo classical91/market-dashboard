@@ -346,6 +346,44 @@ class XAccountRegistry {
     });
   }
 
+  /**
+   * Changes an account's label and/or category in place. The handle is the
+   * account's identity — feed cache keys and template memberships are keyed
+   * on it — so it is never renamed here; a different handle is a delete and
+   * an add. Fields left out of `changes` keep their stored value.
+   */
+  update(handleInput, changes = {}) {
+    return this._withLock(() => {
+      const handle = normalizeHandle(handleInput);
+      const accounts = this._read();
+      const index = accounts.findIndex((account) => sameHandle(account.handle, handle));
+      if (index < 0) {
+        throw createServiceError(`@${handle} is not tracked`, 404);
+      }
+      const existing = accounts[index];
+      const hasLabel = changes && Object.prototype.hasOwnProperty.call(changes, "label");
+      const hasCategory = changes && Object.prototype.hasOwnProperty.call(changes, "category");
+      if (!hasLabel && !hasCategory) {
+        throw createServiceError("Nothing to change: send a label or a category", 400);
+      }
+      // normalizeAccount owns the rules (required category, length caps, a
+      // blank label falling back to the handle), so an edit cannot store a
+      // row an add would have refused.
+      const normalized = normalizeAccount({
+        handle: existing.handle,
+        label: hasLabel ? changes.label : existing.label,
+        category: hasCategory ? changes.category : existing.category,
+      });
+      const stored = { ...existing, label: normalized.label, category: normalized.category };
+      const next = accounts.slice();
+      next[index] = stored;
+      if (!this._write(next)) {
+        throw createServiceError("Could not save the account registry", 500);
+      }
+      return stored;
+    });
+  }
+
   remove(handleInput) {
     return this._withLock(() => {
       const handle = normalizeHandle(handleInput);

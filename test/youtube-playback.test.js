@@ -61,6 +61,31 @@ test("the store rejects bad input and keeps only the most recent videos", () => 
   assert.equal(store.get("ccccccccccc").seconds, 100);
 });
 
+test("migrates resume data and imports legacy opens independently of completion and saves", () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "md-viewing-migration-"));
+  const updatedAt = new Date(Date.now() - 1000).toISOString();
+  fs.writeFileSync(path.join(dataDir, "youtube-playback.json"), JSON.stringify({
+    version: 1, positions: { [VIDEO]: { seconds: 300, duration: 1000, updatedAt } },
+  }));
+  const store = newStore({ dataDir });
+  store.importLegacy([VIDEO, OTHER]);
+  assert.equal(store.list().find((item) => item.videoId === OTHER).viewingStatus, "unwatched");
+  assert.equal(store.list().find((item) => item.videoId === VIDEO).completionPercent, 30);
+  store.update(VIDEO, { action: "save", video: { title: "Example" } });
+  store.update(VIDEO, { action: "summary-read" });
+  assert.equal(store.get(VIDEO).seconds, 300);
+  store.update(VIDEO, { action: "watched" });
+  store.save(VIDEO, { seconds: 12, duration: 1000, sampledAt: updatedAt });
+  const [entry] = newStore({ dataDir }).list();
+  assert.equal(entry.viewingStatus, "completed");
+  assert.equal(entry.saved, true);
+  assert.equal(entry.summaryRead, true);
+  assert.equal(entry.completionPercent, 100);
+  store.update(VIDEO, { action: "unwatched" });
+  assert.equal(store.list()[0].saved, true);
+  assert.equal(store.list()[0].viewingStatus, "unwatched");
+});
+
 let server;
 let base;
 let cookie;
@@ -93,6 +118,20 @@ test("YouTube Intelligence's playback route needs the owner session", async () =
 
   const bad = await fetch(`${base}/api/youtube/playback/too-short`, { headers });
   assert.equal(bad.status, 400);
+});
+
+test("viewing library and updates require the owner session and are shared across requests", async () => {
+  const endpoint = `${base}/api/youtube/playback`;
+  const headers = { Accept: "application/json", "Content-Type": "application/json" };
+  const action = { method: "PATCH", headers, body: JSON.stringify({ action: "save", video: { title: "Library item" } }) };
+  assert.equal((await fetch(endpoint, { headers })).status, 401);
+  assert.equal((await fetch(`${endpoint}/${OTHER}`, action)).status, 401);
+  assert.equal((await fetch(`${endpoint}/${OTHER}`, { ...action, headers: { ...headers, Cookie: cookie } })).status, 200);
+  const { videos } = await (await fetch(endpoint, { headers: { ...headers, Cookie: cookie } })).json();
+  const item = videos.find((row) => row.videoId === OTHER);
+  assert.equal(item.saved, true);
+  assert.equal(item.viewingStatus, "unwatched");
+  assert.equal(item.title, "Library item");
 });
 
 test("Archaeo's route shares the same positions, behind the sync key", async () => {

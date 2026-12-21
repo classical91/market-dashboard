@@ -165,9 +165,9 @@
     try { localStorage.setItem(localModeKey, mode); } catch (err) {}
   }
 
-  /* Manage Accounts is not rendered here: it lives in the panel, outside this
-     list, because the list collapses on mobile and add/remove has to stay
-     reachable while it is folded away. */
+  /* Manage Accounts is not rendered here: it lives in the panel's toolbar,
+     outside this list, so add/remove stays one tap away on mobile, where the
+     list is a horizontally scrolling tab strip. */
   function renderList(root, accounts, activeMode, activeHandle, handlers) {
     root.innerHTML = "";
 
@@ -243,42 +243,61 @@
     var paneLabel = document.getElementById("xTimelineLabel");
     var paneLink = document.getElementById("xTimelineLink");
     var panel = document.getElementById("xAccountPanel");
-    var panelToggle = document.getElementById("xAccountToggle");
-    var panelToggleLabel = document.getElementById("xAccountToggleLabel");
     var templateTrigger = document.getElementById("xTemplateTrigger");
     var templateTriggerLabel = document.getElementById("xTemplateTriggerLabel");
     var templateMenu = document.getElementById("xTemplateMenu");
     var templateDescription = document.getElementById("xTemplateDescription");
     if (!listRoot || !pane) return;
 
-    // Mobile only (CSS hides the toggle above 980px): the account list starts
-    // collapsed so the page opens on the posts, and folds itself away again
-    // once a selection is made.
-    function setPanelOpen(open) {
-      if (!panel) return;
-      if (open) panel.classList.remove("is-collapsed");
-      else panel.classList.add("is-collapsed");
-      if (panelToggle) panelToggle.setAttribute("aria-expanded", open ? "true" : "false");
-    }
+    // At 980px and below the panel is a compact toolbar over one account
+    // menu (x-intelligence.css), so the feed starts near the top.
+    var compactQuery = window.matchMedia ? window.matchMedia("(max-width: 980px)") : null;
+    function isCompact() { return !!(compactQuery && compactQuery.matches); }
 
-    function visibleAccountCount() {
-      if (state.mode === ALL_MODE) return accountsOf(state.feedData).length;
-      return state.handle ? 1 : 0;
+    // The account menu. Desktop CSS shows only its list, always open, so the
+    // open/closed state here only has an effect in the compact layout.
+    var accountMenu = document.getElementById("xAccountMenu");
+    var accountMenuTrigger = document.getElementById("xAccountMenuTrigger");
+    var accountMenuCurrent = document.getElementById("xAccountMenuCurrent");
+    var accountMenuContext = document.getElementById("xAccountMenuContext");
+    var accountMenuCategory = document.getElementById("xAccountMenuCategory");
+    var accountMenuCount = document.getElementById("xAccountMenuCount");
+    var accountMenuCategories = document.getElementById("xAccountMenuCategories");
+    function setAccountMenuOpen(open) {
+      if (!accountMenu || !accountMenuTrigger) return;
+      accountMenu.classList.toggle("is-open", open);
+      accountMenuTrigger.setAttribute("aria-expanded", open ? "true" : "false");
     }
-
-    // Reads e.g. "Accounts · All Accounts (13)". This is an account selector,
-    // so its count describes the selected theme's accounts, not its posts.
-    function syncPanelLabel() {
-      if (!panelToggleLabel) return;
-      var selection = state.mode === ALL_MODE ? "All Accounts" : "@" + state.handle;
-      panelToggleLabel.textContent =
-        "Accounts · " + selection + (state.loaded ? " (" + visibleAccountCount() + ")" : "");
-    }
-
-    if (panelToggle && panel) {
-      panelToggle.addEventListener("click", function () {
-        setPanelOpen(panel.classList.contains("is-collapsed"));
+    function isAccountMenuOpen() { return !!(accountMenu && accountMenu.classList.contains("is-open")); }
+    if (accountMenu && accountMenuTrigger) {
+      accountMenuTrigger.addEventListener("click", function () { setAccountMenuOpen(!isAccountMenuOpen()); });
+      Array.prototype.forEach.call(accountMenu.querySelectorAll(".x-account-menu-sub"), function (sub) {
+        sub.addEventListener("click", function () {
+          var section = sub.parentNode;
+          var open = !section.classList.contains("is-open");
+          section.classList.toggle("is-open", open);
+          sub.setAttribute("aria-expanded", open ? "true" : "false");
+        });
       });
+      document.addEventListener("click", function (event) {
+        if (isAccountMenuOpen() && !accountMenu.contains(event.target)) setAccountMenuOpen(false);
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape" || !isAccountMenuOpen()) return;
+        setAccountMenuOpen(false);
+        accountMenuTrigger.focus();
+      });
+    }
+
+    // Reads e.g. "All Accounts" over "Crypto & Stocks · 35 accounts".
+    function syncAccountMenu() {
+      var count = accountsOf(state.feedData).length;
+      var countText = state.loaded ? count + (count === 1 ? " account" : " accounts") : "";
+      var templateName = state.templates.length ? activeTemplate().name : "";
+      if (accountMenuCurrent) accountMenuCurrent.textContent = state.mode === ALL_MODE ? "All Accounts" : "@" + state.handle;
+      if (accountMenuContext) accountMenuContext.textContent = [templateName, countText].filter(Boolean).join(" \u00b7 ");
+      if (accountMenuCategory) accountMenuCategory.textContent = templateName;
+      if (accountMenuCount) accountMenuCount.textContent = state.loaded ? String(count) : "";
     }
 
     // Desktop only (CSS hides the rail toggle at 980px and below): folds the
@@ -303,7 +322,12 @@
       });
     }
 
-    // News / TA Grabber link dropdowns; each remembers whether it was open.
+    // News / TA Grabber link dropdowns. On desktop they open inline in the
+    // rail and each remembers whether it was open. On mobile they are
+    // overlays under the toolbar: they start closed, one at a time, and close
+    // on an outside tap or Escape; that state is not remembered, so it never
+    // overwrites the desktop preference.
+    var shortcutDropdowns = [];
     Array.prototype.forEach.call(document.querySelectorAll("[data-x-shortcut-dropdown]"), function (dropdown) {
       var toggle = dropdown.querySelector(".x-shortcut-dropdown-toggle");
       var menu = dropdown.querySelector(".x-shortcut-dropdown-menu");
@@ -313,18 +337,49 @@
         menu.hidden = !open;
         toggle.setAttribute("aria-expanded", open ? "true" : "false");
       }
+      var entry = { dropdown: dropdown, toggle: toggle, setOpen: setOpen, isOpen: function () { return !menu.hidden; } };
+      shortcutDropdowns.push(entry);
       var remembered = null;
       try { remembered = window.localStorage.getItem(storageKey); } catch (err) {}
-      setOpen(remembered === "open");
+      setOpen(remembered === "open" && !isCompact());
       toggle.addEventListener("click", function () {
         var open = menu.hidden;
+        if (isCompact()) {
+          shortcutDropdowns.forEach(function (other) { if (other !== entry) other.setOpen(false); });
+          setOpen(open);
+          return;
+        }
         setOpen(open);
         try { window.localStorage.setItem(storageKey, open ? "open" : "closed"); } catch (err) {}
       });
     });
+    document.addEventListener("click", function (event) {
+      if (!isCompact()) return;
+      shortcutDropdowns.forEach(function (entry) {
+        if (entry.isOpen() && !entry.dropdown.contains(event.target)) entry.setOpen(false);
+      });
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !isCompact()) return;
+      shortcutDropdowns.forEach(function (entry) {
+        if (!entry.isOpen()) return;
+        entry.setOpen(false);
+        entry.toggle.focus();
+      });
+    });
+    // Crossing into the compact layout closes any menu left open on desktop,
+    // where it would otherwise reappear as an overlay over the feed.
+    if (compactQuery) {
+      var onCompactChange = function () {
+        if (isCompact()) shortcutDropdowns.forEach(function (entry) { entry.setOpen(false); });
+        setAccountMenuOpen(false);
+      };
+      if (compactQuery.addEventListener) compactQuery.addEventListener("change", onCompactChange);
+      else if (compactQuery.addListener) compactQuery.addListener(onCompactChange);
+    }
 
-    // Static markup rather than part of the list render: the list is hidden
-    // whenever the panel is collapsed, which on mobile is its default state.
+    // Static markup rather than part of the list render, so the list render
+    // can never drop it.
     var manageButton = document.getElementById("xManageAccounts");
     if (manageButton) manageButton.addEventListener("click", openManager);
 
@@ -386,6 +441,8 @@
       if (templateDescription) templateDescription.textContent = current.description || "Curated X intelligence workspace";
       document.body.setAttribute("data-x-accent", current.accent || "market");
       if (window.XIntelligencePatterns) window.XIntelligencePatterns.apply(document.body, current);
+      syncAccountMenu();
+      renderMenuCategories();
       if (!templateMenu) return;
       templateMenu.innerHTML = "";
       state.templates.forEach(function (template) {
@@ -411,6 +468,36 @@
           openTemplateManager(entry[1]);
         });
         templateMenu.appendChild(action);
+      });
+    }
+
+    // The same templates, as the account menu's Category submenu on mobile.
+    function renderMenuCategories() {
+      if (!accountMenuCategories) return;
+      accountMenuCategories.innerHTML = "";
+      state.templates.forEach(function (template) {
+        var option = document.createElement("button");
+        option.type = "button";
+        option.className = "x-template-option" + (template.id === state.templateId ? " active" : "");
+        option.innerHTML = '<span class="x-template-option-name"></span><span class="x-template-option-count"></span>';
+        option.firstChild.textContent = template.name;
+        option.lastChild.textContent = (template.handles || []).length + " accounts";
+        option.addEventListener("click", function () {
+          setAccountMenuOpen(false);
+          if (template.id !== state.templateId) selectTemplate(template.id);
+        });
+        accountMenuCategories.appendChild(option);
+      });
+      [["+ New Template", true], ["Manage Templates", false]].forEach(function (entry) {
+        var action = document.createElement("button");
+        action.type = "button";
+        action.className = "x-template-menu-action";
+        action.textContent = entry[0];
+        action.addEventListener("click", function () {
+          setAccountMenuOpen(false);
+          openTemplateManager(entry[1]);
+        });
+        accountMenuCategories.appendChild(action);
       });
     }
 
@@ -554,7 +641,7 @@
     }
 
     function renderPaneContent() {
-      syncPanelLabel();
+      syncAccountMenu();
       state.loadedCount = 0;
       state.shownCount = 0;
       if (!state.loaded) {
@@ -803,7 +890,7 @@
       writeLastMode(ALL_MODE);
       if (paneLabel) paneLabel.textContent = "All Accounts";
       if (paneLink) paneLink.href = "https://x.com/";
-      setPanelOpen(false);
+      setAccountMenuOpen(false);
       renderPane();
       refreshList();
       renderLiveReference();
@@ -816,7 +903,7 @@
       writeLastHandle(handle);
       if (paneLabel) paneLabel.textContent = "@" + handle;
       if (paneLink) paneLink.href = "https://x.com/" + handle;
-      setPanelOpen(false);
+      setAccountMenuOpen(false);
       renderPane();
       refreshList();
       renderLiveReference();

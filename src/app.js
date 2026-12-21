@@ -158,6 +158,7 @@ const { TelegramService } = require("./services/telegram");
 const { YouTubeIntelligenceService } = require("./services/youtube");
 const { YoutubeChannelRegistry } = require("./services/youtube-channel-registry");
 const { YoutubeSummaryService } = require("./services/youtube-summary");
+const { PublicFeedSummarizer } = require("./services/public-feed-summarizer");
 const { YoutubePlaybackStore } = require("./services/youtube-playback");
 const { XFeedService } = require("./services/x-feed");
 const { XFollowingService } = require("./services/x-following");
@@ -354,6 +355,8 @@ function createApp() {
     ttls: config.youtube.ttls,
     maxVideosPerChannel: config.youtube.maxVideosPerChannel,
     requestTimeoutMs: config.youtube.requestTimeoutMs,
+    dailyBudget: config.youtube.dailyBudget,
+    liveReserve: config.youtube.liveReserve,
     quotaCooldownMs: config.youtube.quotaCooldownMs,
     liveSearchEnabled: config.youtube.liveSearchEnabled,
   });
@@ -1030,6 +1033,16 @@ function createApp() {
   app.locals.liveScanner = liveScannerService;
   app.locals.liveResearch = liveResearchService;
   app.locals.rsiMatrix = rsiMatrixService;
+  // Timer, so server.js starts it (never createApp()).
+  app.locals.publicFeedSummarizer = new PublicFeedSummarizer({
+    summaryService: youtubeSummaryService,
+    youtubeService,
+    channelRegistry: youtubeChannelRegistry,
+    resolveChannels: (channels) => resolveYoutubeChannels(config.youtube.channelIds, channels),
+    categoryIds: config.publicFeeds.youtubeCategories,
+    perDay: config.publicFeeds.autoSummariesPerDay,
+    reserve: config.publicFeeds.summaryReserve,
+  });
   app.locals.farmclawPusher = farmclawPusher;
   app.locals.kucoinLiveTrades = kucoinLiveTradesService;
 

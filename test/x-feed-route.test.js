@@ -316,6 +316,32 @@ test("an added account appears in the feed, and a deleted one disappears from it
   );
 });
 
+test("an account's label and category can be edited, with the admin key", async () => {
+  const anonymous = await send("/api/x/accounts/config/Barchart", "PATCH", { label: "Nope" });
+  assert.equal(anonymous.status, 401, "an unauthenticated edit is rejected");
+
+  const edited = await send(
+    "/api/x/accounts/config/barchart",
+    "PATCH",
+    { label: "Barchart Feed", category: "Data Feeds" },
+    ADMIN,
+  );
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.updated.handle, "Barchart");
+  assert.equal(edited.body.updated.label, "Barchart Feed");
+  assert.equal(edited.body.updated.category, "Data Feeds");
+  const listed = edited.body.accounts.find((a) => a.handle === "Barchart");
+  assert.equal(listed.category, "Data Feeds", "the response carries the updated list");
+
+  const blank = await send("/api/x/accounts/config/Barchart", "PATCH", { category: "" }, ADMIN);
+  assert.equal(blank.status, 400);
+  const missing = await send("/api/x/accounts/config/not_tracked_1", "PATCH", { label: "x" }, ADMIN);
+  assert.equal(missing.status, 404);
+
+  // Restore, so later tests see the seed as shipped.
+  await send("/api/x/accounts/config/Barchart", "PATCH", { label: "Barchart", category: "Market Data" }, ADMIN);
+});
+
 // The account panel on the page is scoped to the theme selected in the
 // switcher, so these are the endpoints behind "manage the accounts this filter
 // shows". Before them, every add went into the default template: an account
@@ -483,4 +509,44 @@ test("diagnostics report registry health alongside provider health", async () =>
   const { body } = await getJson("/api/x/diagnostics", ADMIN);
   assert.ok(body.registry.file.endsWith("x-accounts.json"));
   assert.equal(body.registry.loadState, "loaded");
+});
+
+// Main Hub's "AI on X" list lives in Main Hub, not here: /api/x/handles reads
+// posts for the handles it names without tracking them.
+test("handles feed reads named handles without touching the tracked registry", async () => {
+  const createdAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  mockUpstream(() => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: [
+        { id: "9001", text: "a new model", author_id: "h1", created_at: createdAt },
+        { id: "9002", text: "new research", author_id: "h2", created_at: createdAt },
+      ],
+      includes: { users: [{ id: "h1", username: "OpenAI" }, { id: "h2", username: "AnthropicAI" }] },
+      meta: {},
+    }),
+  }));
+  const before = (await getJson("/api/x/accounts/config")).body.accounts.map((a) => a.handle);
+
+  const { status, body } = await getJson("/api/x/handles?handles=OpenAI,@AnthropicAI,openai", {
+    "x-admin-key": "route-test-admin",
+  });
+  assert.equal(status, 200);
+  assert.deepEqual(body.posts.map((post) => post.handle).sort(), ["AnthropicAI", "OpenAI"]);
+  assert.ok(body.posts.every((post) => post.id && post.text));
+  assert.ok(["live", "degraded", "stale", "unavailable"].includes(body.status));
+  assert.equal(body.template, undefined);
+
+  const after = (await getJson("/api/x/accounts/config")).body.accounts.map((a) => a.handle);
+  assert.deepEqual(after, before, "reading a handle never tracks it");
+});
+
+test("handles feed is admin-gated and validates what it is asked for", async () => {
+  assert.equal((await getJson("/api/x/handles?handles=OpenAI")).status, 401);
+  const admin = { "x-admin-key": "route-test-admin" };
+  assert.equal((await getJson("/api/x/handles", admin)).status, 400);
+  assert.equal((await getJson("/api/x/handles?handles=not%20a%20handle", admin)).status, 400);
+  const many = Array.from({ length: 26 }, (_, i) => `h${i}`).join(",");
+  assert.equal((await getJson(`/api/x/handles?handles=${many}`, admin)).status, 400);
 });

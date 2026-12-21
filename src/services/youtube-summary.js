@@ -107,7 +107,7 @@ class YoutubeSummaryService {
    * @param {number} options.timeoutMs  Per-request timeout; long videos are slow.
    * @param {Function} [options.fetchImpl]
    */
-  constructor({ apiKey, model, cache, cacheTtlMs, timeoutMs, fetchImpl } = {}) {
+  constructor({ apiKey, model, cache, cacheTtlMs, timeoutMs, dailyLimit = 20, fetchImpl } = {}) {
     this.apiKey = String(apiKey || "").trim();
     const requestedModel = String(model || "").trim();
     this.model = MODEL_PATTERN.test(requestedModel) ? requestedModel : "gemini-flash-latest";
@@ -116,6 +116,7 @@ class YoutubeSummaryService {
     this.timeoutMs = timeoutMs > 0 ? timeoutMs : 180000;
     this.fetchImpl = fetchImpl;
     this.pending = new Map();
+    this.dailyLimit = Math.max(0, Math.floor(dailyLimit));
   }
 
   isConfigured() {
@@ -124,6 +125,14 @@ class YoutubeSummaryService {
 
   describe() {
     return { provider: "gemini", configured: this.isConfigured(), model: this.model, promptVersion: PROMPT_VERSION };
+  }
+
+  /** Summaries generated today (UTC) against the daily limit. */
+  usage() {
+    const day = new Date().toISOString().slice(0, 10);
+    const usage = this.cache.get("yt-summary:usage");
+    const used = usage?.day === day ? usage.used : 0;
+    return { day, used, limit: this.dailyLimit, remaining: Math.max(0, this.dailyLimit - used) };
   }
 
   /** The cached summary for a video, or null. Never calls Gemini. */
@@ -144,6 +153,13 @@ class YoutubeSummaryService {
       throw summaryError("Video summaries need GEMINI_API_KEY on the server.", 503, "not-configured");
     }
     if (!this.pending.has(id)) {
+      const day = new Date().toISOString().slice(0, 10);
+      const usage = this.cache.get("yt-summary:usage");
+      const used = usage?.day === day ? usage.used : 0;
+      if (used >= this.dailyLimit) {
+        throw summaryError("Daily video summary limit reached. The limit resets at midnight UTC.", 429, "daily-limit");
+      }
+      this.cache.set("yt-summary:usage", { day, used: used + 1 }, 48 * 60 * 60 * 1000);
       const pending = this._generate(id, category)
         .then((value) => this.cache.set(CACHE_PREFIX + id, value, this.cacheTtlMs))
         .finally(() => this.pending.delete(id));
