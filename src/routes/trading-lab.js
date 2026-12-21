@@ -300,6 +300,7 @@ function createTradingLabRouter({
     researchQueue.update(item.id, { status: "running" });
     try {
       const result = await backtestService.backtestSymbol({
+        includeChart: body.includeChart === true,
         symbol: item.symbol,
         interval: item.timeframe,
         strategy: item.strategy,

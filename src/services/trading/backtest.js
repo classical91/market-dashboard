@@ -518,6 +518,7 @@ class BacktestService {
     symbol,
     interval = "4h",
     candles,
+    includeChart = false,
     strategy = trendBreakoutStrategy,
     options = {},
     warmupBars = MIN_WARMUP_BARS,
@@ -769,6 +770,8 @@ class BacktestService {
       strategy: resolved.definition.id,
       strategyName: resolved.definition.name,
       bars: bars.length,
+      ...(includeChart ? { chartBars: bars.map(({ openTime, closeTime, open, high, low, close, quoteVolume, takerBuyQuote }) =>
+        ({ openTime, closeTime, open, high, low, close, quoteVolume, takerBuyQuote })) } : {}),
       warmupBars: warmup,
       from: bars[warmup].closeTime,
       to: bars[bars.length - 1].closeTime,
@@ -1026,6 +1029,7 @@ class BacktestService {
   }
 
   async backtestSymbol({
+    includeChart = false,
     symbol,
     interval = "4h",
     options = {},
@@ -1058,6 +1062,7 @@ class BacktestService {
     }
     const candles = await this.getCandles(symbol, interval);
     const result = await this.run({
+      includeChart,
       symbol,
       interval,
       candles,

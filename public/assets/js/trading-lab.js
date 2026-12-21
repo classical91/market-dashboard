@@ -1693,6 +1693,7 @@
           "</div>"
         : "");
 
+    if (window.LabChart) window.LabChart.showRun(data);
     if (window.AggrFlow) window.AggrFlow.mount(document.getElementById("tl-aggr"), data);
 
     // A run from a deployment that predates the panel simply has no
@@ -1958,7 +1959,9 @@
     // says which run is in flight, so a reader who changed the symbol and
     // clicked can tell whether they are looking at the new one yet.
     btResult.innerHTML = btLoading("Replaying " + symbol + " " + btInterval.value + " bars\u2026");
+    if (window.LabChart) window.LabChart.clearRun();
     postAdmin("/api/trading-lab/backtest", {
+      includeChart: true,
       symbol: symbol,
       interval: btInterval.value,
       strategy: selectedStrategy(),
