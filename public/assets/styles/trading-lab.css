@@ -1567,3 +1567,5 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.tl-aggr-table { max-height: 320px; overflow: auto; margin-top: 8px; }

@@ -1671,6 +1671,7 @@
       '<div class="tl-perf-mount" id="tl-bt-performance"></div>' +
       '<div class="tl-stat-grid">' + tiles + "</div>" +
       rMultipleChart(data.trades) +
+      '<div id="tl-aggr"></div>' +
       '<div class="tl-bt-meta">' +
       escapeHtml(data.strategyName || data.strategy || "—") +
       " (" + escapeHtml(data.strategy || "—") + ")" +
@@ -1691,6 +1692,8 @@
           caveats.map(function (c) { return "<div>" + escapeHtml(c) + "</div>"; }).join("") +
           "</div>"
         : "");
+
+    if (window.AggrFlow) window.AggrFlow.mount(document.getElementById("tl-aggr"), data);
 
     // A run from a deployment that predates the panel simply has no
     // `performance` block. buildModel() turns that into the empty state rather
