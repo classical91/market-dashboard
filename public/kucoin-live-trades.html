@@ -60,17 +60,40 @@
       <div class="klt-card-head">
         <h2 class="klt-card-title" id="klt-price-title">KuCoin · Waiting for trades</h2>
         <div class="klt-controls">
-          <div class="klt-segment" aria-label="Candle interval">
-            <button type="button" class="klt-seg-btn is-active" data-candle="5" aria-pressed="true">5s</button>
-            <button type="button" class="klt-seg-btn" data-candle="60" aria-pressed="false">1m</button>
-          </div>
+          <label class="klt-field">Timeframe
+            <select class="aia-select" id="klt-interval" aria-label="Candle interval" title="m = minutes, M = calendar months">
+              <option value="1s">1s</option>
+              <option value="5s" selected>5s</option>
+              <option value="10s">10s</option>
+              <option value="15s">15s</option>
+              <option value="30s">30s</option>
+              <option value="1m">1m</option>
+              <option value="2m">2m</option>
+              <option value="3m">3m</option>
+              <option value="5m">5m</option>
+              <option value="10m">10m</option>
+              <option value="15m">15m</option>
+              <option value="30m">30m</option>
+              <option value="1h">1h</option>
+              <option value="2h">2h</option>
+              <option value="4h">4h</option>
+              <option value="6h">6h</option>
+              <option value="8h">8h</option>
+              <option value="12h">12h</option>
+              <option value="1D">1D</option>
+              <option value="3D">3D</option>
+              <option value="1W">1W</option>
+              <option value="1M">1M</option>
+              <option value="3M">3M</option>
+            </select>
+          </label>
           <button class="klt-btn klt-btn--sm" id="klt-fit">Fit</button>
           <a href="/trading-lab.html">Trading Lab Backtest ↗</a>
         </div>
       </div>
       <div id="klt-price-legend"></div>
       <div id="klt-price-plot"></div>
-      <div class="klt-note">UTC · Observed executions only · Buy / sell volume in USDT · <a href="https://www.tradingview.com/" rel="noopener noreferrer" target="_blank">Lightweight Charts™ by TradingView</a> <span id="klt-metadata"></span></div>
+      <div class="klt-note">UTC · <span id="klt-history">Observed executions</span> · Buy / sell volume from this session in USDT · <a href="https://www.tradingview.com/" rel="noopener noreferrer" target="_blank">Lightweight Charts™ by TradingView</a> <span id="klt-metadata"></span></div>
     </section>
 
     <div class="klt-grid">
@@ -205,6 +228,7 @@
 </div>
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/ui.js"></script>
+<script src="/assets/js/market-timeframes.js"></script>
 <script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
 <script src="/assets/js/kucoin-chart.js"></script>
 <script src="/assets/js/kucoin-direct.js"></script>

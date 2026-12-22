@@ -3,24 +3,22 @@
   "use strict";
 
   const day = 86400000;
-  const minutes = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "2h": 120,
-    "4h": 240, "6h": 360, "12h": 720, "1D": 1440, "1W": 10080 };
-
+  const { bounds } = typeof module !== "undefined" ? require("./market-timeframes") : window.MarketTimeframes;
   function query(run, now = Date.now()) {
-    const width = minutes[run.interval] * 60000;
-    if (!width || !/^[A-Z0-9]{3,30}$/.test(run.symbol || "") || !run.bars) return null;
-    // Binance timestamps the last millisecond of the signal candle. aggr
-    // timestamps its start. Weekly Binance bars start Monday, so sum days.
-    const entries = (run.trades || []).map(trade => ({
-      trade, end: Date.parse(trade.openedAt) + 1,
-    })).filter(({ end }) => end > 0 && end <= now && end % Math.min(width, day) === 0);
+    if (!/^[A-Z0-9]{3,30}$/.test(run.symbol || "") || !run.bars) return null;
+    // Group daily aggr points across actual calendar boundaries for long bars.
+    const entries = (run.trades || []).map(trade => {
+      const close = Date.parse(trade.openedAt);
+      const [start, end] = bounds(close, run.interval || "");
+      return { trade, start, end, close };
+    }).filter(e => e.end === e.close + 1 && e.end > 0 && e.end <= now);
     if (!entries.length) return null;
     const market = "BINANCE:" + run.symbol.toLowerCase();
-    const step = Math.min(width, day);
-    const from = Math.min(...entries.map(e => e.end)) - width;
+    const step = Math.min(entries[0].end - entries[0].start, day);
+    const from = Math.min(...entries.map(e => e.start));
     const to = Math.max(...entries.map(e => e.end));
     const url = "https://api.aggr.trade/historical/" + [from, to, step, encodeURIComponent(market)].join("/");
-    return { entries, market, width, step, url };
+    return { entries, market, step, url };
   }
 
   function match(request, payload) {
@@ -39,9 +37,9 @@
         points.set(start, { buy, sell });
       }
     }
-    return request.entries.map(({ trade, end }) => {
+    return request.entries.map(({ trade, start, end }) => {
       let buy = 0, sell = 0;
-      for (let t = end - request.width; t < end; t += request.step) {
+      for (let t = start; t < end; t += request.step) {
         const point = points.get(t);
         if (!point) return { trade, end };
         buy += point.buy;

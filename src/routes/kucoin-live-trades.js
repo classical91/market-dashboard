@@ -1,5 +1,6 @@
 "use strict";
 
+const { createHistory } = require("../services/kucoin-live-trades/history");
 const { Router } = require("express");
 const { SUPPORTED_ASSETS } = require("../services/kucoin-live-trades/instruments");
 
@@ -68,6 +69,17 @@ function createKucoinLiveTradesRouter({ kucoinLiveTradesService: service }) {
       err.expose = true;
       err.message = `KuCoin instrument metadata unavailable: ${err.message}`;
       next(err);
+    }
+  });
+
+  const history = createHistory(service.instruments);
+  router.get("/candles", async (req, res, next) => {
+    try {
+      const { marketType, asset } = await feedParams(service, req.query);
+      res.json({ bars: await history(marketType, asset, req.query.interval) });
+    } catch (err) {
+      if (err.statusCode) return next(err);
+      res.status(502).json({ error: "KuCoin history unavailable" });
     }
   });
 
