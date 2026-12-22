@@ -286,3 +286,11 @@ li.klt-empty { font-size: 12px; padding: 18px 8px; text-align: center; color: va
   .klt-whale-sym, .klt-whale-price { display: none; }
   .klt-btn, .klt-seg-btn, .aia-select { min-height: 36px; }
 }
+
+.klt-price { margin-bottom: 16px; padding-bottom: 10px; min-width: 0; }
+.klt-price .klt-card-head { flex-wrap: wrap; gap: 8px; }
+.klt-price a { color: var(--blue); font-size: 12px; }
+.klt-price .klt-note { padding: 4px 14px 0; }
+#klt-price-plot { height: clamp(260px, 38vh, 490px); }
+#klt-price-legend { font: 12px/1.6 monospace; min-height: 32px; padding: 6px 14px; }
+#klt-metadata { color: var(--amber, #ffcb79); }

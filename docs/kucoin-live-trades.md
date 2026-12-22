@@ -42,6 +42,23 @@ through the existing Express stack and site login, automatic browser
 reconnect, and no WebSocket server to add. The repository had no existing
 push mechanism to reuse.
 
+### Recovery when the server cannot reach KuCoin
+
+If the first metadata lookup fails, the default KuCoin registry uses
+`instrument-snapshot.json`, collected from the public SPOT and FUTURES
+instrument lists with `resolveInstruments`. The page shows the date when using
+cached contract details. Refresh the snapshot from both lists when listings or
+multipliers change. The next lookup after a minute retries in the background.
+Custom REST endpoints do not use this snapshot.
+
+After ten seconds with a stalled shared feed, a tab with resolved metadata can
+subscribe to the public KuCoin socket directly. The first validated trade starts
+a fresh session if the shared feed is still down. Both paths use the same
+normalizer and aggregator. A failed direct connection retries through the
+dashboard. Switching markets or leaving the page closes the direct socket.
+The five-second candles use the buffered tape. One-minute candles use the
+session aggregator. Neither source interpolates missing trades.
+
 ### Shared upstream connections
 
 There is at most one KuCoin socket per market type, opened only when the first

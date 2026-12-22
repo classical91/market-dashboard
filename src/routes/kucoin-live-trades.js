@@ -39,6 +39,12 @@ function createKucoinLiveTradesRouter({ kucoinLiveTradesService: service }) {
     next();
   });
 
+  // Only the two pure data modules are shared with the browser fallback.
+  for (const name of ["normalizer", "aggregator"]) {
+    const file = require.resolve("../services/kucoin-live-trades/" + name);
+    router.get("/" + name + ".js", (req, res) => res.sendFile(file));
+  }
+
   router.get("/status", (req, res) => {
     res.json(service.status());
   });

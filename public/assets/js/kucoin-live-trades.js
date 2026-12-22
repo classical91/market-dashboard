@@ -1,8 +1,8 @@
 /* KuCoin Live Trades Terminal (TradeHunter → Live Trades).
  *
  * Reads /api/kucoin-live-trades/stream (Server-Sent Events). The server holds
- * the KuCoin WebSocket; this page never talks to KuCoin and shows nothing it
- * did not receive from it — no placeholder or simulated trades.
+ * the primary KuCoin WebSocket. A stalled upstream can fail over to a
+ * public browser socket using the same validator and rolling analytics.
  *
  * Rendering is batched: trades arrive in ~250 ms batches and the DOM is
  * updated at most once per animation frame. "Pause display" freezes the
@@ -276,7 +276,11 @@
     state.frozenWhales = null;
   }
 
+  var fallbackTimer, direct;
   function disconnect() {
+    clearTimeout(fallbackTimer);
+    if (direct) direct.close();
+    direct = null;
     clearTimeout(state.retryTimer);
     state.retryTimer = null;
     if (state.es) {
@@ -295,9 +299,56 @@
     var url = "/api/kucoin-live-trades/stream?market=" + encodeURIComponent(state.market) + "&asset=" + encodeURIComponent(state.asset);
     var es = new EventSource(url);
     state.es = es;
+    // Wait for the normal shared stream first. Never mix two sessions' CVD.
+    function watchUpstream() {
+      if (gen !== state.gen || direct) return;
+      var st = state.status;
+      var healthy = st && st.state === "live" && Date.now() - state.lastServerEventAt < SERVER_SILENCE_MS;
+      if (healthy || !state.instrument || !root.KucoinDirect) {
+        fallbackTimer = setTimeout(watchUpstream, 10000);
+        return;
+      }
+      direct = root.KucoinDirect(state.instrument, {
+        ready: function (snapshot) {
+          if (gen !== state.gen) return;
+          // A server reconnection can win the race with the first direct print.
+          if (state.status && state.status.state === "live" && Date.now() - state.lastServerEventAt < SERVER_SILENCE_MS) {
+            direct.close();
+            direct = null;
+            fallbackTimer = setTimeout(watchUpstream, 10000);
+            return;
+          }
+          es.close();
+          state.es = null;
+          state.sse = "open";
+          state.lastServerEventAt = Date.now();
+          showNotice(null);
+          onSnapshot(snapshot);
+        },
+        batch: function (data) {
+          if (gen !== state.gen) return;
+          state.lastServerEventAt = Date.now();
+          onTrades(data);
+          onStats(data);
+        },
+        failed: function () {
+          if (gen !== state.gen) return;
+          direct = null;
+          if (state.es) {
+            fallbackTimer = setTimeout(watchUpstream, 30000);
+          } else {
+            state.sse = "retrying";
+            state.sseError = "KuCoin connection interrupted. Retrying the shared stream…";
+            markDirty("status");
+            state.retryTimer = setTimeout(connect, 3000);
+          }
+        },
+      });
+    }
+    fallbackTimer = setTimeout(watchUpstream, 10000);
     function guard(fn) {
       return function (event) {
-        if (gen !== state.gen) return;
+        if (gen !== state.gen || state.es !== es) return;
         state.lastServerEventAt = Date.now();
         var data;
         try { data = JSON.parse(event.data); } catch (e) { return; }
@@ -323,7 +374,7 @@
       markDirty("status");
     };
     es.onerror = function () {
-      if (gen !== state.gen) return;
+      if (gen !== state.gen || state.es !== es) return;
       if (es.readyState === 2) {
         // Closed for good (HTTP error): find out why, then retry with backoff.
         state.sse = "closed";
@@ -424,6 +475,9 @@
     state.stats = data.stats;
     adoptSession(data.stats && data.stats.session);
     (data.minutes || []).forEach(function (m) { state.minutes.set(m.t, m); });
+    for (var minute of state.minutes.keys()) {
+      if (minute < serverNow() - 120 * 60000) state.minutes.delete(minute);
+    }
     markDirty("kpis", "flow", "status", "charts");
   }
 
@@ -691,6 +745,7 @@
   function renderCharts() {
     var now = serverNow();
     var minutes = Array.from(state.minutes.values()).sort(function (a, b) { return a.t - b.t; });
+    if (root.KucoinChart) root.KucoinChart.update(state.instrument, minutes, state.trades, state.session);
     var axis = minuteAxis(minutes, now, CHART_MINUTES);
     var currentMinute = Math.floor(now / 60000) * 60000;
     var sessionStart = state.session ? state.session.startedAt : null;
@@ -951,6 +1006,10 @@
         if (!result.ok) throw new Error(result.body && result.body.error || "Symbol lookup failed");
         state.symbols = result.body;
         updatePairLabels();
+        if (result.body.registry && result.body.registry.usingSnapshot) {
+          $("klt-metadata").textContent = "Cached KuCoin contract details · " +
+            new Date(result.body.fetchedAt).toISOString().slice(0, 10);
+        }
       })
       .catch(function (err) {
         showNotice("Could not resolve KuCoin symbols: " + err.message + ". The stream will retry.", "warn");
@@ -972,6 +1031,8 @@
     $("klt-rows").value = String(state.rows);
     $("klt-pair").value = state.asset;
     bind();
+    window.addEventListener("pagehide", function () { state.gen++; disconnect(); });
+    window.addEventListener("pageshow", function (event) { if (event.persisted) connect(); });
     loadSymbols();
     connect();
   }

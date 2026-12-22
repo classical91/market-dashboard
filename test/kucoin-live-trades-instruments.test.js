@@ -90,3 +90,28 @@ test("a registry that never loaded reports the upstream failure", async () => {
   await assert.rejects(registry.get("spot", "BTC"), /code 400100/);
   assert.equal(registry.status().loaded, false);
 });
+
+test("cold-start timeout uses the exchange snapshot and retries without a request storm", async () => {
+  const fallback = require("../src/services/kucoin-live-trades/instrument-snapshot.json");
+  let now = fallback.fetchedAt + 1;
+  let down = true;
+  const fetchImpl = fakeFetch(url => {
+    if (down) throw new Error("ETIMEDOUT");
+    return ok(url.includes("tradeType=SPOT") ? SPOT : FUT);
+  });
+  const registry = new KucoinInstrumentRegistry({ fallback, fetchImpl, now: () => now });
+  const [spot, future] = await Promise.all([registry.get("spot", "BTC"), registry.get("futures", "BTC")]);
+  assert.equal(spot.symbol, "BTC-USDT");
+  assert.equal(future.symbol, "XBTUSDTM");
+  assert.ok(future.multiplier > 0);
+  assert.equal(registry.status().usingSnapshot, true);
+  await registry.load();
+  assert.equal(fetchImpl.calls.length, 2);
+  now += 60001;
+  down = false;
+  await registry.load();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(registry.status().usingSnapshot, false);
+  assert.equal(registry.status().fetchedAt, now);
+  assert.equal(registry.status().lastError, null);
+});

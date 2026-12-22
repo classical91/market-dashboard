@@ -56,6 +56,23 @@
       <article class="klt-kpi" id="kpi-largest"><div class="klt-kpi-label">Largest trade &middot; 5m</div><div class="klt-kpi-value">&mdash;</div><div class="klt-kpi-sub"></div></article>
     </section>
 
+    <section class="klt-card klt-price" aria-label="KuCoin execution chart">
+      <div class="klt-card-head">
+        <h2 class="klt-card-title" id="klt-price-title">KuCoin · Waiting for trades</h2>
+        <div class="klt-controls">
+          <div class="klt-segment" aria-label="Candle interval">
+            <button type="button" class="klt-seg-btn is-active" data-candle="5" aria-pressed="true">5s</button>
+            <button type="button" class="klt-seg-btn" data-candle="60" aria-pressed="false">1m</button>
+          </div>
+          <button class="klt-btn klt-btn--sm" id="klt-fit">Fit</button>
+          <a href="/trading-lab.html">Trading Lab Backtest ↗</a>
+        </div>
+      </div>
+      <div id="klt-price-legend"></div>
+      <div id="klt-price-plot"></div>
+      <div class="klt-note">UTC · Observed executions only · Buy / sell volume in USDT · <a href="https://www.tradingview.com/" rel="noopener noreferrer" target="_blank">Lightweight Charts™ by TradingView</a> <span id="klt-metadata"></span></div>
+    </section>
+
     <div class="klt-grid">
       <!-- Time & Sales -->
       <section class="klt-card klt-tape" aria-labelledby="klt-tape-title">
@@ -161,14 +178,14 @@
           <canvas id="klt-chart-large" height="160" role="img" aria-label="Large trades over time, sized by notional"></canvas>
         </figure>
       </div>
-      <p class="klt-note">Charts show the minutes this server has observed (up to 60). The current minute is still filling and is drawn lighter; the first minute of a session is usually partial too.</p>
+      <p class="klt-note">Charts show the minutes this session has observed (up to 60). The current minute is still filling and is drawn lighter; the first minute of a session is usually partial too.</p>
     </section>
 
     <details class="aia-how aia-how--footer">
       <summary>&#8505;&#65039; How this page works</summary>
       <div class="aia-how-body">
         <ol class="aia-how-steps">
-          <li><strong>One shared feed.</strong> The server holds one KuCoin public WebSocket per market (<code>wss://x-push-spot.kucoin.com</code>, <code>wss://x-push-futures.kucoin.com</code>) and subscribes to the <code>trade</code> channel for the pairs being watched. Browsers read the server over Server-Sent Events; no browser connects to KuCoin and no API key is used.</li>
+          <li><strong>One shared feed.</strong> The server holds one KuCoin public WebSocket per market (<code>wss://x-push-spot.kucoin.com</code>, <code>wss://x-push-futures.kucoin.com</code>) and subscribes to the <code>trade</code> channel for the pairs being watched. If the shared stream stalls, this browser can connect directly to the public KuCoin socket. The status bar identifies direct sessions. Switching sources starts a fresh history. Neither connection uses an API key.</li>
           <li><strong>Symbols are resolved from KuCoin.</strong> BTC, ETH and SOL map to the listed USDT spot pair and USDT-margined perpetual (bitcoin futures are <code>XBTUSDTM</code>) from KuCoin&rsquo;s instrument metadata.</li>
           <li><strong>Notional.</strong> Spot: price &times; quantity. Futures: price &times; contracts &times; the contract multiplier from KuCoin&rsquo;s metadata. Futures quantity is shown in contracts, never as coins.</li>
           <li><strong>Side is the taker side.</strong> KuCoin documents a trade&rsquo;s side as the taker order&rsquo;s side, so &ldquo;buy&rdquo; is an aggressive buy. Delta = aggressive buy notional &minus; aggressive sell notional; buy pressure = buy notional &divide; classified notional.</li>
@@ -176,7 +193,7 @@
         </ol>
         <ul class="aia-how-notes">
           <li><strong>One venue only.</strong> Volume, delta and CVD describe KuCoin&rsquo;s public trades for one instrument, not the whole market or other exchanges.</li>
-          <li><strong>Partial windows are labelled.</strong> A rolling window is complete only after the server has been subscribed for the whole window without a reconnect.</li>
+          <li><strong>Partial windows are labelled.</strong> A rolling window is complete only after the feed has been subscribed for the whole window without a reconnect.</li>
           <li><strong>Read-only.</strong> Nothing on this page can place orders or access an account. <strong>AI use: No.</strong></li>
         </ul>
       </div>
@@ -188,6 +205,9 @@
 </div>
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/ui.js"></script>
+<script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
+<script src="/assets/js/kucoin-chart.js"></script>
+<script src="/assets/js/kucoin-direct.js"></script>
 <script src="/assets/js/kucoin-live-trades.js"></script>
 </body>
 </html>

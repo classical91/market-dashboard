@@ -291,7 +291,7 @@ class TradeAggregator {
   }
 }
 
-module.exports = {
+const api = {
   TradeAggregator,
   WINDOWS,
   LARGE_TRADE_THRESHOLDS,
@@ -299,3 +299,6 @@ module.exports = {
   emptyFlow,
   addToFlow,
 };
+
+if (typeof module !== "undefined") module.exports = api;
+else window.KucoinAggregation = api;
