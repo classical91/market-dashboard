@@ -56,8 +56,15 @@ subscribe to the public KuCoin socket directly. The first validated trade starts
 a fresh session if the shared feed is still down. Both paths use the same
 normalizer and aggregator. A failed direct connection retries through the
 dashboard. Switching markets or leaving the page closes the direct socket.
-The five-second candles use the buffered tape. One-minute candles use the
-session aggregator. Neither source interpolates missing trades.
+Seconds charts use the buffered tape. For one minute and above, the
+dashboard requests KuCoin UTA price history and updates it using the current
+session's minute aggregates. If the history endpoint is unavailable, the chart
+labels the session-only fallback. Historical price candles have no estimated
+buy/sell split. Only observed executions contribute to order flow.
+
+Two-minute, ten-minute and three-day candles group the corresponding
+one-minute, five-minute and daily data. Weeks begin on Monday at 00:00 UTC.
+The 1M and 3M views use calendar months and calendar quarters.
 
 ### Shared upstream connections
 

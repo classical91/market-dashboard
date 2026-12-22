@@ -12,19 +12,10 @@ const BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines";
 // down. Widened beyond 1h/4h/1D so research can ask the same strategy question
 // on the timeframe it was actually designed for — a breakout strategy and a
 // reversion strategy do not live on the same clock.
-const INTERVAL_MAP = {
-  "1m": "1m",
-  "5m": "5m",
-  "15m": "15m",
-  "30m": "30m",
-  "1h": "1h",
-  "2h": "2h",
-  "4h": "4h",
-  "6h": "6h",
-  "12h": "12h",
-  "1D": "1d",
-  "1W": "1w",
-};
+const timeframes = require("../../public/assets/js/market-timeframes");
+const INTERVAL_MAP = Object.fromEntries([
+  "1m", "2m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1D", "3D", "1W", "1M", "3M",
+].map(tf => [tf, timeframes.binance(tf)]));
 
 // Shared top-tokens universe (spot equivalents of the original screener's
 // USDT-perpetual list, extended to 25).
@@ -203,14 +194,15 @@ class SignalScreenerService {
     };
   }
 
-  async _fetchKlines(symbol, binanceInterval) {
-    const url = `${BINANCE_KLINES_URL}?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(binanceInterval)}&limit=500`;
+  async _fetchKlines(symbol, binanceInterval, interval = binanceInterval) {
+    const limit = ["2m", "10m", "3M"].includes(interval) ? 1000 : 500;
+    const url = `${BINANCE_KLINES_URL}?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(binanceInterval)}&limit=${limit}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) {
       throw new Error(`Binance klines HTTP ${res.status} for ${symbol} ${binanceInterval}`);
     }
     const rows = await res.json();
-    return rows.map((row) => ({
+    const candles = rows.map((row) => ({
       openTime: row[0],
       // The open is unused by the indicator maths, which works off closes and
       // the high/low range — but the backtester needs it to replay a bar in
@@ -225,6 +217,7 @@ class SignalScreenerService {
       takerBuyQuote: Number(row[10]),
       closeTime: Number(row[6]),
     }));
+    return timeframes.aggregate(candles, interval);
   }
 
   _computeSignal(candles, minChecks, interval) {
@@ -292,9 +285,9 @@ class SignalScreenerService {
     const binanceInterval = INTERVAL_MAP[interval];
     if (!binanceInterval) return { symbol, error: `Unsupported interval "${interval}"` };
     const resolvedMinChecks = minChecks ?? this._options.minChecks;
-    const key = `signal-screener:${symbol}:${binanceInterval}:${resolvedMinChecks}`;
+    const key = `signal-screener:${symbol}:${interval}:${resolvedMinChecks}`;
     const load = async () => {
-      const candles = await this._fetchKlines(symbol, binanceInterval);
+      const candles = await this._fetchKlines(symbol, binanceInterval, interval);
       const livePrice = candles.length ? candles[candles.length - 1].close : null;
       const result = this._computeSignal(dropUnclosedCandle(candles), resolvedMinChecks, interval);
       // Signal checks confirm on closed candles, but the displayed price
@@ -373,9 +366,9 @@ class SignalScreenerService {
   async getCandles(symbol, interval, { force = false } = {}) {
     const binanceInterval = INTERVAL_MAP[interval];
     if (!binanceInterval) throw new Error(`Unsupported interval "${interval}"`);
-    const key = `signal-screener:klines:${symbol}:${binanceInterval}`;
+    const key = `signal-screener:klines:${symbol}:${interval}`;
     const load = async () => {
-      const candles = await this._fetchKlines(symbol, binanceInterval);
+      const candles = await this._fetchKlines(symbol, binanceInterval, interval);
       this._cache.set(key, candles, this._cacheMs);
       return candles;
     };

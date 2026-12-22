@@ -28,18 +28,25 @@
     <section id="lab-chart" aria-label="Market and backtest chart">
       <div class="lc-tools">
         <input class="aia-select tl-input" id="tl-bt-symbol" type="text" value="BTCUSDT" aria-label="Binance spot symbol" list="lc-symbols" maxlength="30" />
-        <select class="aia-select" id="tl-bt-interval" title="Which timeframe to replay">
+        <select class="aia-select" id="tl-bt-interval" aria-label="Chart and backtest timeframe" title="m = minutes, M = calendar months">
           <option value="1m">1m</option>
+          <option value="2m">2m</option>
+          <option value="3m">3m</option>
           <option value="5m">5m</option>
+          <option value="10m">10m</option>
           <option value="15m">15m</option>
           <option value="30m">30m</option>
           <option value="1h">1h</option>
           <option value="2h">2h</option>
           <option value="4h" selected>4h</option>
           <option value="6h">6h</option>
+          <option value="8h">8h</option>
           <option value="12h">12h</option>
           <option value="1D">1D</option>
+          <option value="3D">3D</option>
           <option value="1W">1W</option>
+          <option value="1M">1M</option>
+          <option value="3M">3M</option>
         </select>
         <datalist id="lc-symbols"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option><option>BNBUSDT</option></datalist>
         <div class="lc-group">
@@ -230,6 +237,7 @@
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/admin-key.js"></script>
 <script src="/assets/js/performance-panel.js"></script>
+<script src="/assets/js/market-timeframes.js"></script>
 <script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
 <script src="/assets/js/lab-chart.js"></script>
 <script src="/assets/js/aggr-flow.js"></script>

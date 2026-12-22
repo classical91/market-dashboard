@@ -21,8 +21,24 @@
     }
     return [...byTime.values()].slice(-360);
   }
+  const { bounds } = typeof module !== "undefined" ? require("./market-timeframes") : window.MarketTimeframes;
+
+  function mergeBars(history, minutes, interval) {
+    const prices = new Map(history.map(b => [b.time, { ...b }]));
+    for (const m of minutes) {
+      const time = bounds(m.t, interval)[0] / 1000;
+      const b = prices.get(time) || { time, open: m.open, high: m.high, low: m.low };
+      b.high = Math.max(b.high, m.high);
+      b.low = Math.min(b.low, m.low);
+      b.close = m.close;
+      b.buy = (b.buy || 0) + m.buyNotional;
+      b.sell = (b.sell || 0) + m.sellNotional;
+      prices.set(time, b);
+    }
+    return [...prices.values()].sort((a, b) => a.time - b.time).slice(-300);
+  }
   if (typeof module !== "undefined") {
-    module.exports = { candles };
+    module.exports = { candles, mergeBars };
     return;
   }
   const L = window.LightweightCharts;
@@ -43,17 +59,47 @@
   const buy = chart.addHistogramSeries({ ...options, color: "#1dba97" });
   total.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
   const number = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
-  let seconds = 5, last, bars = [], key, hover, precision = 2;
+  const picker = byId("interval");
+  let last, bars = [], key, hover, precision = 2, history = [], controller;
+  async function loadHistory(instrument, interval) {
+    controller?.abort();
+    history = [];
+    const label = byId("history");
+    if (!instrument || interval.endsWith("s")) {
+      label.textContent = "Observed executions";
+      return;
+    }
+    label.textContent = "Loading KuCoin history…";
+    controller = new AbortController();
+    const { signal } = controller;
+    const query = new URLSearchParams({ market: instrument.marketType, asset: instrument.asset, interval });
+    try {
+      const response = await fetch("/api/kucoin-live-trades/candles?" + query, { signal });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (!data.bars?.length) throw new Error();
+      history = data.bars;
+      label.textContent = "KuCoin history + observed executions";
+      update(...last);
+      if (bars.length < 90) chart.timeScale().fitContent();
+      else chart.timeScale().resetTimeScale();
+    } catch {
+      if (!signal.aborted) label.textContent = "History unavailable · session candles only";
+    }
+  }
   function legend() {
     const b = bars.find(row => row.time === hover) || bars.at(-1);
     byId("price-legend").textContent = b ?
       ["open", "high", "low", "close"].map(k => k[0].toUpperCase() + " " + b[k].toFixed(precision)).join("  ") +
-        "   Buy " + number.format(b.buy) + " / Sell " + number.format(b.sell) :
+        (b.buy == null ? "   Historical price" : "   Buy " + number.format(b.buy) + " / Sell " + number.format(b.sell)) :
       "Candles start with the first execution in this session.";
   }
   function update(instrument, minutes, trades, session) {
     last = [instrument, minutes, trades, session];
-    const next = [instrument?.symbol, session?.id, seconds].join("/");
+    const interval = picker.value;
+    const seconds = interval.endsWith("s") ? parseInt(interval, 10) : 0;
+    const next = [instrument?.symbol, session?.id, interval].join("/");
     const reset = key !== next;
     key = next;
     if (reset) {
@@ -61,25 +107,19 @@
       precision = Math.max(0, Math.ceil(-Math.log10(tick)));
       price.applyOptions({ priceFormat: { type: "price", precision, minMove: tick } });
       byId("price-title").textContent = instrument ? instrument.symbol + " · KuCoin " + instrument.marketType : "KuCoin · Waiting for trades";
-      chart.timeScale().applyOptions({ secondsVisible: seconds < 60 });
+      chart.timeScale().applyOptions({ secondsVisible: Boolean(seconds), timeVisible: !/[DWM]$/.test(interval) });
+      loadHistory(instrument, interval);
     }
-    bars = candles(minutes, trades, seconds);
+    bars = seconds ? candles(minutes, trades, seconds) : mergeBars(history, minutes, interval);
     price.setData(bars);
-    total.setData(bars.map(b => ({ time: b.time, value: b.buy + b.sell })));
-    buy.setData(bars.map(b => ({ time: b.time, value: b.buy })));
+    const observed = bars.filter(b => b.buy != null);
+    total.setData(observed.map(b => ({ time: b.time, value: b.buy + b.sell })));
+    buy.setData(observed.map(b => ({ time: b.time, value: b.buy })));
     if (reset) chart.timeScale().resetTimeScale();
     legend();
   }
   chart.subscribeCrosshairMove(e => { hover = e.time; legend(); });
   byId("fit").onclick = () => chart.timeScale().fitContent();
-  const buttons = document.querySelectorAll("[data-candle]");
-  buttons.forEach(button => button.onclick = () => {
-    seconds = Number(button.dataset.candle);
-    buttons.forEach(b => {
-      b.setAttribute("aria-pressed", String(b === button));
-      b.classList.toggle("is-active", b === button);
-    });
-    if (last) update(...last);
-  });
+  picker.onchange = () => { if (last) update(...last); };
   window.KucoinChart = { update };
 })();

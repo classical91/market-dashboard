@@ -243,6 +243,7 @@
     el("liq").disabled = true;
     el("message").textContent = "Loading candles…";
     marketSymbol = symbol.value;
+    chart.timeScale().applyOptions({ timeVisible: !/[DWM]$/.test(interval.value) });
     el("title").textContent = marketSymbol + " · " + interval.value + " · Binance Spot";
     return session.signal;
   }
@@ -256,8 +257,12 @@
       el("message").textContent = "Enter a Binance spot pair such as BTCUSDT.";
       return;
     }
-    const pair = symbol.value.toLowerCase(), tf = interval.value.toLowerCase();
-    const url = "https://data-api.binance.vision/api/v3/klines?symbol=" + symbol.value + "&interval=" + tf + "&limit=500";
+    const selected = interval.value;
+    const pair = symbol.value.toLowerCase(), tf = window.MarketTimeframes.binance(selected);
+    const grouped = ["2m", "10m", "3M"].includes(selected);
+    let source = [];
+    const url = "https://data-api.binance.vision/api/v3/klines?symbol=" + symbol.value + "&interval=" + tf + "&limit=" + (grouped ? 1000 : 500);
+    if (selected === "3M") el("note").textContent = "Calendar quarters · Limited exchange history may be too short for strategy warmup.";
     let lastTick = 0;
     function connect() {
       if (signal.aborted) return;
@@ -273,11 +278,11 @@
       stream.onmessage = event => {
         if (signal.aborted || !bars.length) return;
         const { data } = JSON.parse(event.data);
-        const last = bars.at(-1);
+        const last = grouped ? source.at(-1) : bars.at(-1);
         if (data.e === "aggTrade") {
           const value = data.p * data.q;
           if (value >= 100000 && data.T >= last.openTime && data.T <= last.closeTime) {
-            prints.push({ time: timeOf(last), price: +data.p, value, color: data.m ? red : green });
+            prints.push({ time: timeOf(bars.at(-1)), price: +data.p, value, color: data.m ? red : green });
             if (prints.length > 150) prints.shift();
             drawPrints();
           }
@@ -288,7 +293,16 @@
         lastTick = Date.now();
         el("prints").disabled = false;
         status("● Streaming", true);
-        const bar = candle([k.t, k.o, k.h, k.l, k.c, null, k.T, k.q, null, null, k.Q]);
+        const bar = candle([k.t, k.o, k.h, k.l, k.c, k.v, k.T, k.q, null, null, k.Q]);
+        if (grouped) {
+          if (k.t === last.openTime) source[source.length - 1] = bar;
+          else {
+            source.push(bar);
+            if (source.length > 1000) source.shift();
+          }
+          show(window.MarketTimeframes.aggregate(source, selected), false);
+          return;
+        }
         if (k.t !== last.openTime) {
           show(bars.slice(-499).concat(bar), false);
           return;
@@ -316,9 +330,13 @@
           if (signal.aborted) return;
           if (Date.now() - lastTick > 12000) {
             const first = !bars.length;
-            show(rows.map(candle), first);
+            source = rows.map(candle);
+            show(window.MarketTimeframes.aggregate(source, selected), first);
+            if (selected === "3M" && bars.length < 62) {
+              el("note").textContent = marketSymbol + " has " + bars.length + " calendar quarters. Backtests need at least 62 candles. Choose a shorter timeframe to run a strategy.";
+            }
             status("Polling · 15s");
-            el("liq").disabled = interval.value === "1W";
+            el("liq").disabled = ["1W", "3D", "1M", "3M"].includes(selected);
             if (first) connect();
           }
         } catch {
@@ -351,7 +369,7 @@
     press("fills", true);
     press("signals", !positions.length && Boolean(run.signals?.length));
     el("fills").disabled = !positions.length;
-    el("liq").disabled = run.interval === "1W";
+    el("liq").disabled = ["1W", "3D", "1M", "3M"].includes(run.interval);
     el("jump").replaceChildren(new Option("Find trade (" + positions.length + ")", ""));
     positions.forEach((trade, index) => {
       const result = trade.rMultiple == null ? "Open" : trade.rMultiple + "R";
