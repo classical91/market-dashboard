@@ -3,6 +3,7 @@
 const { Router } = require("express");
 
 const { listStrategies, DEFAULT_STRATEGY_ID } = require("../services/trading/strategies");
+const { PROFILES } = require("../services/trading/profiles");
 const { positionOwner } = require("../services/trading/execution-owner");
 const { planResearch } = require("../services/trading/research-planner");
 const { reconcilePaperPipeline } = require("../services/trading/pipeline-reconciliation");
@@ -93,7 +94,7 @@ function createTradingLabRouter({
   // The strategies the backtester can run. Public: it is a static catalogue,
   // and the UI needs it to populate the selector before any admin key exists.
   router.get("/strategies", (req, res) => {
-    res.json({ default: DEFAULT_STRATEGY_ID, strategies: listStrategies() });
+    res.json({ default: DEFAULT_STRATEGY_ID, profiles: PROFILES, strategies: listStrategies() });
   });
 
   // ── Research history ──────────────────────────────────────────────────────

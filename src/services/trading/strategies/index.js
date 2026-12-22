@@ -53,6 +53,7 @@
 // Registration is deliberately explicit rather than a directory scan: a
 // strategy reaching the live scanner should be a visible one-line diff.
 
+const { assertProfilesCover } = require("../profiles");
 const { checkPositiveInt, checkPositiveNumber } = require("./option-checks");
 const { mindsetV1 } = require("./mindset-v1");
 const { smcV1 } = require("./smc-v1");
@@ -61,6 +62,15 @@ const { donchianBreakoutV1 } = require("./donchian-breakout-v1");
 const { vwapReversionV1 } = require("./vwap-reversion-v1");
 const { bbMeanReversionV4 } = require("./bb-mean-reversion-v4");
 const { emaVwapRsiV1 } = require("./ema-vwap-rsi-v1");
+const { connorsRsi2V1 } = require("./connors-rsi2-v1");
+const { doubleSevenV1 } = require("./double-seven-v1");
+const { ibsReversionV1 } = require("./ibs-reversion-v1");
+const { connorsCrsiV1 } = require("./connors-crsi-v1");
+const { tripleRsiV1 } = require("./triple-rsi-v1");
+const { supertrendAdxV1 } = require("./supertrend-adx-v1");
+const { squeezeBreakoutV1 } = require("./squeeze-breakout-v1");
+const { ichimokuCloudV1 } = require("./ichimoku-cloud-v1");
+const { moneyFlowV1 } = require("./money-flow-v1");
 const {
   LIFECYCLE_STATUSES,
   SCANNER_STATUSES,
@@ -81,7 +91,17 @@ const STRATEGIES = [
   vwapReversionV1,
   bbMeanReversionV4,
   emaVwapRsiV1,
+  connorsRsi2V1,
+  doubleSevenV1,
+  ibsReversionV1,
+  connorsCrsiV1,
+  tripleRsiV1,
+  supertrendAdxV1,
+  squeezeBreakoutV1,
+  ichimokuCloudV1,
+  moneyFlowV1,
 ].map(assertValidLifecycle);
+assertProfilesCover(STRATEGIES.map((strategy) => strategy.id));
 
 const BY_ID = new Map(STRATEGIES.map((strategy) => [strategy.id, strategy]));
 

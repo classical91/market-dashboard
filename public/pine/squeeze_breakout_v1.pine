@@ -1,0 +1,42 @@
+//@version=5
+strategy("Market Dashboard - Squeeze Breakout v1", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+stopAtr = input.float(2.5, "Stop (ATR)", minval=0.5)
+maxBars = input.int(60, "Time stop (bars)", minval=1)
+minAtrPct = input.float(0.5, "Minimum ATR %", minval=0)
+allowShorts = input.bool(true, "Allow shorts")
+a = ta.atr(14)
+paysForFees = a / close * 100 >= minAtrPct
+flat = strategy.position_size == 0
+len = input.int(20, "Band length", minval=10)
+minSqueeze = input.int(6, "Minimum squeeze bars", minval=1)
+basis = ta.sma(close, len)
+dev = 2.0 * ta.stdev(close, len)
+mid = ta.ema(close, len)
+channel = 1.5 * ta.atr(len)
+squeezed = basis + dev < mid + channel and basis - dev > mid - channel
+squeezeRun = math.sum(squeezed ? 1 : 0, minSqueeze)
+released = not squeezed and squeezeRun[1] == minSqueeze
+momentum = close - ((ta.highest(high, len) + ta.lowest(low, len)) / 2 + basis) / 2
+longSignal = released and momentum > 0 and momentum > momentum[1]
+shortSignal = released and momentum < 0 and momentum < momentum[1]
+longExit = momentum < 0
+shortExit = momentum > 0
+var float stopPrice = na
+if flat and longSignal and paysForFees
+    strategy.entry("Long", strategy.long)
+    stopPrice := close - stopAtr * a
+if flat and shortSignal and allowShorts and paysForFees
+    strategy.entry("Short", strategy.short)
+    stopPrice := close + stopAtr * a
+barsHeld = flat ? 0 : bar_index - strategy.opentrades.entry_bar_index(strategy.opentrades - 1) + 1
+if strategy.position_size > 0
+    strategy.exit("Long stop", "Long", stop=stopPrice)
+    if longExit or barsHeld >= maxBars
+        strategy.close("Long")
+if strategy.position_size < 0
+    strategy.exit("Short stop", "Short", stop=stopPrice)
+    if shortExit or barsHeld >= maxBars
+        strategy.close("Short")
+plot(basis + dev, "Upper band", color=color.gray)
+plot(basis - dev, "Lower band", color=color.gray)
+bgcolor(squeezed ? color.new(color.orange, 90) : na)

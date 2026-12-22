@@ -95,6 +95,7 @@ function accountName(name) {
 function listStrategyAccounts() {
   return listStrategies().map((meta) => ({
     id: meta.id,
+    profileId: meta.profileId,
     name: accountName(meta.name),
     status: meta.status,
     version: meta.version,
@@ -123,6 +124,7 @@ function describeStrategyAccount(strategyId) {
   if (!meta) return null;
   return {
     id: meta.id,
+    profileId: meta.profileId,
     name: accountName(meta.name),
     status: meta.status,
     version: meta.version,

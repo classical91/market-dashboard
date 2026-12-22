@@ -1,0 +1,34 @@
+//@version=5
+strategy("Market Dashboard - Connors RSI-2 v1", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+stopAtr = input.float(4.0, "Stop (ATR)", minval=0.5)
+maxBars = input.int(20, "Time stop (bars)", minval=1)
+minAtrPct = input.float(0.5, "Minimum ATR %", minval=0)
+allowShorts = input.bool(true, "Allow shorts")
+a = ta.atr(14)
+paysForFees = a / close * 100 >= minAtrPct
+flat = strategy.position_size == 0
+trendSma = ta.sma(close, 200)
+fastRsi = ta.rsi(close, 2)
+exitSma = ta.sma(close, 5)
+longSignal = close > trendSma and fastRsi < 10
+shortSignal = close < trendSma and fastRsi > 90
+longExit = close > exitSma
+shortExit = close < exitSma
+var float stopPrice = na
+if flat and longSignal and paysForFees
+    strategy.entry("Long", strategy.long)
+    stopPrice := close - stopAtr * a
+if flat and shortSignal and allowShorts and paysForFees
+    strategy.entry("Short", strategy.short)
+    stopPrice := close + stopAtr * a
+barsHeld = flat ? 0 : bar_index - strategy.opentrades.entry_bar_index(strategy.opentrades - 1) + 1
+if strategy.position_size > 0
+    strategy.exit("Long stop", "Long", stop=stopPrice)
+    if longExit or barsHeld >= maxBars
+        strategy.close("Long")
+if strategy.position_size < 0
+    strategy.exit("Short stop", "Short", stop=stopPrice)
+    if shortExit or barsHeld >= maxBars
+        strategy.close("Short")
+plot(trendSma, "SMA 200", color=color.orange)
+plot(exitSma, "SMA 5", color=color.blue)

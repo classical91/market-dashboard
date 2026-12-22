@@ -667,7 +667,7 @@ class PaperTradingService {
     return events;
   }
 
-  async closePosition(positionId, { reason = "MANUAL", exitPrice = null } = {}) {
+  async closePosition(positionId, { reason = "MANUAL", exitPrice = null, at = null } = {}) {
     const positions = this.getPositions();
     const pos = positions.find((p) => p.id === positionId && p.status === "open");
     if (!pos) return null;
@@ -675,7 +675,7 @@ class PaperTradingService {
     const price = exitPrice || (await this.resolvePrice(pos.symbol || "BTCUSDT", null));
     if (!price || price <= 0) return null;
 
-    this.finalizePosition(pos, price, reason, { at: this.now() });
+    this.finalizePosition(pos, price, reason, { at: this.now(at) });
     this.savePositions(positions);
     return pos;
   }

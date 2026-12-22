@@ -41,11 +41,20 @@ test("the registry loads every Trading Lab strategy", () => {
   const ids = listStrategies().map((s) => s.id);
   assert.deepEqual(ids.sort(), [
     "bb_mean_reversion_v4",
+    "connors_crsi_v1",
+    "connors_rsi2_v1",
     "donchian_breakout_v1",
+    "double_seven_v1",
     "ema_vwap_rsi_v1",
+    "ibs_reversion_v1",
+    "ichimoku_cloud_v1",
     "mindset_v1",
+    "money_flow_v1",
     "shadow_bananagun_v1",
     "smc_v1",
+    "squeeze_breakout_v1",
+    "supertrend_adx_v1",
+    "triple_rsi_v1",
     "vwap_reversion_v1",
   ]);
   assert.equal(DEFAULT_STRATEGY_ID, "mindset_v1");
