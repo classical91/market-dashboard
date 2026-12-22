@@ -221,6 +221,8 @@ class SignalScreenerService {
       low: Number(row[3]),
       close: Number(row[4]),
       volume: Number(row[5]),
+      quoteVolume: Number(row[7]),
+      takerBuyQuote: Number(row[10]),
       closeTime: Number(row[6]),
     }));
   }

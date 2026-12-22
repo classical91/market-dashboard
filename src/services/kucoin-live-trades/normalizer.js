@@ -33,6 +33,9 @@ const MAX_TIME_NS = 4102444800000n * 1000000n;
 function decodeFrame(data) {
   if (typeof data === "string") return data;
   if (data == null) return "";
+  if (typeof Buffer === "undefined") {
+    return data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? new TextDecoder().decode(data) : "";
+  }
   if (Buffer.isBuffer(data)) return data.toString("utf8");
   if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
   if (ArrayBuffer.isView(data)) return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
@@ -261,7 +264,7 @@ function normalizeTrade(data, { marketType, instrument, pushTimeNs = null, recei
   };
 }
 
-module.exports = {
+const api = {
   MARKET_TYPES,
   TRADE_TYPE_BY_MARKET,
   MARKET_BY_TRADE_TYPE,
@@ -273,3 +276,6 @@ module.exports = {
   nsToMs,
   multiplyDecimal,
 };
+
+if (typeof module !== "undefined") module.exports = api;
+else window.KucoinNormalization = api;

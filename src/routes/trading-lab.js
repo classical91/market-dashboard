@@ -546,6 +546,7 @@ function createTradingLabRouter({
       // An unknown strategy id throws a 400 from the registry rather than
       // quietly falling back to the default.
       await backtestService.backtestSymbol({
+        includeChart: body.includeChart === true,
         symbol: String(body.symbol).toUpperCase(),
         interval: typeof body.interval === "string" ? body.interval : "4h",
         strategy: body.strategy === undefined || body.strategy === null || body.strategy === ""

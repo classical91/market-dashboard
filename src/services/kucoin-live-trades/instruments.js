@@ -99,12 +99,13 @@ function resolveInstruments({ spotList, futuresList, assets = SUPPORTED_ASSETS, 
 }
 
 class KucoinInstrumentRegistry {
-  constructor({ fetchImpl = globalThis.fetch, baseUrl = DEFAULT_BASE_URL, ttlMs = 60 * 60 * 1000, timeoutMs = 10000, now = Date.now } = {}) {
+  constructor({ fallback = null, fetchImpl = globalThis.fetch, baseUrl = DEFAULT_BASE_URL, ttlMs = 60 * 60 * 1000, timeoutMs = 10000, now = Date.now } = {}) {
     this.fetchImpl = fetchImpl;
     this.baseUrl = String(baseUrl).replace(/\/+$/, "");
     this.ttlMs = ttlMs;
     this.timeoutMs = timeoutMs;
     this.now = now;
+    this.fallback = fallback;
     this.current = null;
     this.loading = null;
     this.lastError = null;
@@ -133,13 +134,18 @@ class KucoinInstrumentRegistry {
       this.lastError = err.message;
       // Keep serving the last good resolution; symbol names and multipliers
       // change rarely, and a transient REST failure must not drop live feeds.
+      if (!this.current && this.fallback) this.current = this.fallback;
       if (this.current) return this.current;
       throw err;
     }
   }
 
   async load({ force = false } = {}) {
-    const fresh = this.current && this.now() - this.current.fetchedAt < this.ttlMs;
+    // A bundled snapshot is only a cold-start fallback. Retry the exchange
+    // after a minute even when the snapshot itself was collected recently.
+    const fresh = this.current && (this.lastError
+      ? this.now() - this.lastAttemptAt < 60000
+      : this.now() - this.current.fetchedAt < this.ttlMs);
     if (!force && this.current && fresh) return this.current;
     if (!force && this.current && this.loading == null) {
       // Stale but usable: refresh in the background, answer immediately.
@@ -165,6 +171,7 @@ class KucoinInstrumentRegistry {
   status() {
     return {
       loaded: Boolean(this.current),
+      usingSnapshot: Boolean(this.current && this.current === this.fallback),
       fetchedAt: this.current ? this.current.fetchedAt : null,
       lastAttemptAt: this.lastAttemptAt,
       lastError: this.lastError,

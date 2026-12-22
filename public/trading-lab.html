@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/assets/styles/ai-analysis.css" />
   <link rel="stylesheet" href="/assets/styles/decision.css" />
   <link rel="stylesheet" href="/assets/styles/trading-lab.css" />
+  <link rel="stylesheet" href="/assets/styles/lab-chart.css" />
 </head>
 <body>
 <div class="app">
@@ -17,12 +18,92 @@
 
     <div class="cmd-page-header">
       <div>
-        <div class="cmd-page-title">&#129514; Backtest Lab</div>
-        <div class="cmd-page-subtitle">Demo accounts and the evidence behind them &mdash; each strategy trades its own $10,000 paper account autonomously, and backtests say whether trades like those have historically paid</div>
+        <div class="cmd-page-title">Backtest Lab</div>
+        <div class="cmd-page-subtitle">Inspect live Binance spot markets, replay strategies and review paper accounts.</div>
       </div>
     </div>
 
     <div class="aia-notice" id="tl-notice" style="display:none"></div>
+
+    <section id="lab-chart" aria-label="Market and backtest chart">
+      <div class="lc-tools">
+        <input class="aia-select tl-input" id="tl-bt-symbol" type="text" value="BTCUSDT" aria-label="Binance spot symbol" list="lc-symbols" maxlength="30" />
+        <select class="aia-select" id="tl-bt-interval" title="Which timeframe to replay">
+          <option value="1m">1m</option>
+          <option value="5m">5m</option>
+          <option value="15m">15m</option>
+          <option value="30m">30m</option>
+          <option value="1h">1h</option>
+          <option value="2h">2h</option>
+          <option value="4h" selected>4h</option>
+          <option value="6h">6h</option>
+          <option value="12h">12h</option>
+          <option value="1D">1D</option>
+          <option value="1W">1W</option>
+        </select>
+        <datalist id="lc-symbols"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option><option>BNBUSDT</option></datalist>
+        <div class="lc-group">
+          <button id="lc-live" aria-pressed="true">Live</button>
+          <button id="lc-run" aria-pressed="false" disabled>Backtest</button>
+        </div>
+        <span id="lc-status" role="status"></span>
+        <div class="lc-actions">
+          <button id="lc-fit" title="Fit all candles">Fit</button>
+          <button id="lc-reset" title="Show latest candles">Latest</button>
+          <button id="lc-expand" aria-label="Toggle fullscreen" title="Fullscreen"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5"/></svg></button>
+        </div>
+      </div>
+      <div class="lc-heading">
+        <strong id="lc-title"></strong>
+        <span id="lc-price"></span><span id="lc-change"></span>
+        <span id="lc-ohlc"></span>
+      </div>
+      <div class="lc-stage">
+        <div id="lc-plot"></div>
+        <div id="lc-bubbles"></div>
+        <div id="lc-volume"></div>
+        <div id="lc-cvd"></div>
+        <div id="lc-detail"></div>
+        <div id="lc-message" role="status"></div>
+      </div>
+      <div class="lc-tools lc-bottom">
+        <button id="lc-prints" aria-pressed="true" title="Live Binance aggregate trades of at least 100,000 in quote currency">● Prints ≥100k</button>
+        <button id="lc-liq" aria-pressed="false" title="Largest completed-bar Binance perpetual liquidation totals from api.aggr.trade for this market and date range">● Liquidations</button>
+        <button id="lc-signals" aria-pressed="false" disabled title="Strategy signals before risk and position checks">Signals</button>
+        <button id="lc-fills" aria-pressed="true" disabled>Fills</button>
+        <select id="lc-jump" aria-label="Find a backtest trade" hidden></select>
+        <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Lightweight Charts™ by TradingView</a>
+      </div>
+      <div id="lc-note" role="status"></div>
+    </section>
+
+    <div class="de-card">
+      <div class="de-card-title">Backtest</div>
+      <div class="de-card-note">Replays historical candles through the same paper-trading engine, so a backtest and a forward paper run agree by construction. Entries fill at the signalling bar's close, and when one bar contains both the stop and a target the stop is taken &mdash; results are pessimistic by design.</div>
+      <div class="de-toolbar">
+        <select class="aia-select" id="tl-bt-strategy" title="Which strategy to replay"></select>
+        <select class="aia-select" id="tl-bt-mode" title="Which exit rules the replay uses">
+          <option value="shared" selected>Shared execution</option>
+          <option value="native">Native strategy exits</option>
+        </select>
+        <select class="aia-select" id="tl-bt-costs" title="Fees and slippage applied to every fill">
+          <option value="baseline" selected>Baseline costs (0.06% fee + 0.02% slippage)</option>
+          <option value="stress">Stress costs (0.10% fee + 0.05% slippage)</option>
+          <option value="frictionless">Frictionless (diagnostic only)</option>
+        </select>
+        <button class="aia-run-btn" type="button" id="tl-bt-run">Run backtest</button>
+        <button class="aia-run-btn" type="button" id="tl-bt-compare" title="Run every strategy over the same symbol, interval and candles">Compare strategies</button>
+      </div>
+      <div class="de-card-note" id="tl-bt-strategy-note"></div>
+      <div class="de-toolbar" id="tl-bt-options" hidden></div>
+      <div id="tl-bt-result"><div class="de-empty">No backtest run yet.</div></div>
+    </div>
+
+    <div class="de-card">
+      <div class="de-card-title">Strategy Comparison</div>
+      <div class="de-card-note">Every registered strategy replayed over the same symbol, interval and candles. Backtest only &mdash; nothing here changes what the live scanner runs.</div>
+      <div id="tl-bt-compare-result"><div class="de-empty">No comparison run yet.</div></div>
+    </div>
 
     <div class="de-card">
       <div class="de-card-title">Strategy Paper Accounts</div>
@@ -93,48 +174,6 @@
 
 
     <div class="de-card">
-      <div class="de-card-title">Backtest</div>
-      <div class="de-card-note">Replays historical candles through the same paper-trading engine, so a backtest and a forward paper run agree by construction. Entries fill at the signalling bar's close, and when one bar contains both the stop and a target the stop is taken &mdash; results are pessimistic by design.</div>
-      <div class="de-toolbar">
-        <input class="aia-select tl-input" id="tl-bt-symbol" type="text" value="BTCUSDT" placeholder="Symbol" />
-        <select class="aia-select" id="tl-bt-interval" title="Which timeframe to replay">
-          <option value="1m">1m</option>
-          <option value="5m">5m</option>
-          <option value="15m">15m</option>
-          <option value="30m">30m</option>
-          <option value="1h">1h</option>
-          <option value="2h">2h</option>
-          <option value="4h" selected>4h</option>
-          <option value="6h">6h</option>
-          <option value="12h">12h</option>
-          <option value="1D">1D</option>
-          <option value="1W">1W</option>
-        </select>
-        <select class="aia-select" id="tl-bt-strategy" title="Which strategy to replay"></select>
-        <select class="aia-select" id="tl-bt-mode" title="Which exit rules the replay uses">
-          <option value="shared" selected>Shared execution</option>
-          <option value="native">Native strategy exits</option>
-        </select>
-        <select class="aia-select" id="tl-bt-costs" title="Fees and slippage applied to every fill">
-          <option value="baseline" selected>Baseline costs (0.06% fee + 0.02% slippage)</option>
-          <option value="stress">Stress costs (0.10% fee + 0.05% slippage)</option>
-          <option value="frictionless">Frictionless (diagnostic only)</option>
-        </select>
-        <button class="aia-run-btn" type="button" id="tl-bt-run">Run backtest</button>
-        <button class="aia-run-btn" type="button" id="tl-bt-compare" title="Run every strategy over the same symbol, interval and candles">Compare strategies</button>
-      </div>
-      <div class="de-card-note" id="tl-bt-strategy-note"></div>
-      <div class="de-toolbar" id="tl-bt-options" hidden></div>
-      <div id="tl-bt-result"><div class="de-empty">No backtest run yet.</div></div>
-    </div>
-
-    <div class="de-card">
-      <div class="de-card-title">Strategy Comparison</div>
-      <div class="de-card-note">Every registered strategy replayed over the same symbol, interval and candles. Backtest only &mdash; nothing here changes what the live scanner runs.</div>
-      <div id="tl-bt-compare-result"><div class="de-empty">No comparison run yet.</div></div>
-    </div>
-
-    <div class="de-card">
       <div class="de-card-title">Regime Analysis</div>
       <div class="de-card-note">Every strategy's expectancy broken out by the environment each trade was <em>opened</em> in &mdash; the table that turns &ldquo;VWAP works in ranges&rdquo; from a belief into a measurement. Cells below the evidence threshold are shown but marked thin, and trades recorded before regime tagging existed are counted as untagged rather than folded into a regime.</div>
       <div class="de-toolbar">
@@ -191,6 +230,9 @@
 <script src="/assets/js/sidebar.js"></script>
 <script src="/assets/js/admin-key.js"></script>
 <script src="/assets/js/performance-panel.js"></script>
+<script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
+<script src="/assets/js/lab-chart.js"></script>
+<script src="/assets/js/aggr-flow.js"></script>
 <script src="/assets/js/trading-lab.js"></script>
 </body>
 </html>

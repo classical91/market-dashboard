@@ -261,3 +261,15 @@ test("live trades page in a browser (desktop and mobile)", {
     await context.close();
   });
 });
+
+test("KuCoin chart builds chronological candles from the newest-first tape without filling gaps", () => {
+  const { candles } = require("../public/assets/js/kucoin-chart");
+  const tape = [[15000, 12], [4000, 8], [3000, 11], [2000, 10]].map(([exchangeTimeMs, price]) =>
+    ({ exchangeTimeMs, price, side: price === 8 ? "sell" : "buy", sideVerified: true, notional: price }));
+  const bars = candles([], tape, 5);
+  assert.deepEqual(bars[0], { time: 0, open: 10, high: 11, low: 8, close: 8, buy: 21, sell: 8 });
+  assert.deepEqual(bars.map(b => b.time), [0, 15]);
+  assert.equal(tape[0].price, 12);
+  const minute = { t: 60000, open: 9, high: 12, low: 8, close: 10, buyNotional: 350, sellNotional: 300 };
+  assert.deepEqual(candles([minute], tape, 60), [{ time: 60, open: 9, high: 12, low: 8, close: 10, buy: 350, sell: 300 }]);
+});

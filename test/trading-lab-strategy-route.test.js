@@ -500,3 +500,14 @@ test("a bad strategy option is refused by the route as a 400", async () => {
   assert.equal(res.status, 400);
   assert.match((await res.json()).error, /channelLength must be at most/);
 });
+
+test("Trading Lab's interactive backtest requests the exact replay bars over HTTP", async () => {
+  const request = { symbol: "BTCUSDT", interval: "15m" };
+  const standard = await (await post("/api/trading-lab/backtest", request)).json();
+  const interactive = await (await post("/api/trading-lab/backtest", { ...request, includeChart: true })).json();
+  assert.equal(standard.chartBars, undefined);
+  assert.ok(interactive.chartBars.length > 0);
+  assert.equal(interactive.chartBars.length, standard.bars);
+  assert.equal(interactive.chartBars[interactive.warmupBars].closeTime, standard.from);
+  assert.equal(interactive.chartBars.at(-1).closeTime, standard.to);
+});

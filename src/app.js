@@ -827,7 +827,12 @@ function createApp() {
   // start() runs, so tests and the build check stay timer-free.
   const kucoinLiveTradesService = new KucoinLiveTradesService({
     enabled: config.kucoinLiveTrades.enabled,
-    instruments: new KucoinInstrumentRegistry({ baseUrl: config.kucoinLiveTrades.restBaseUrl }),
+    instruments: new KucoinInstrumentRegistry({
+      baseUrl: config.kucoinLiveTrades.restBaseUrl,
+      timeoutMs: 4500,
+      fallback: config.kucoinLiveTrades.restBaseUrl === "https://api.kucoin.com"
+        ? require("./services/kucoin-live-trades/instrument-snapshot.json") : null,
+    }),
     urls: { spot: config.kucoinLiveTrades.spotWsUrl, futures: config.kucoinLiveTrades.futuresWsUrl },
     staleAfterMs: config.kucoinLiveTrades.staleAfterMs,
     maxClients: config.kucoinLiveTrades.maxClients,
