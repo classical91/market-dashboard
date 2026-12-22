@@ -66,6 +66,17 @@ Two-minute, ten-minute and three-day candles group the corresponding
 one-minute, five-minute and daily data. Weeks begin on Monday at 00:00 UTC.
 The 1M and 3M views use calendar months and calendar quarters.
 
+**Indicators** (`public/assets/js/chart-indicators.js`): EMA 9/21/50/200,
+Bollinger Bands (20, 2), RSI 14 (Wilder) and MACD (12, 26, 9), computed from
+the closes on the chart, including the forming candle. EMAs are seeded with a
+simple average, so early values can differ slightly from a chart with longer
+history. An indicator without enough candles says how many it needs. Volume
+covers observed executions only.
+
+The timeframe and indicator choices are saved in this browser (`localStorage`
+key `klt_chart`). **Full screen** is a CSS overlay, so it also works on iPhone;
+browsers with the Fullscreen API additionally hide their own toolbars.
+
 ### Shared upstream connections
 
 There is at most one KuCoin socket per market type, opened only when the first

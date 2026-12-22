@@ -25,7 +25,7 @@ function groupHistory(rows, interval) {
       bar.close = close;
     }
   }
-  return [...bars.values()].slice(-300);
+  return [...bars.values()].slice(-1000);
 }
 
 function createHistory(registry) {

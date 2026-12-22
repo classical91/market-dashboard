@@ -547,6 +547,9 @@
     var pill = $("klt-conn");
     pill.className = "klt-pill klt-pill--" + view.tone;
     if (pill.textContent !== view.label) pill.textContent = view.label;
+    var chartPill = $("klt-chart-conn");
+    chartPill.className = pill.className;
+    if (chartPill.textContent !== view.label) chartPill.textContent = view.label;
     $("klt-conn-msg").textContent = view.message === "Live" ? "" : view.message;
     $("klt-paused-pill").hidden = !state.paused;
     $("klt-symbol").textContent = state.instrument

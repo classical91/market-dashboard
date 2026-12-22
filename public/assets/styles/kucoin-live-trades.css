@@ -292,5 +292,46 @@ li.klt-empty { font-size: 12px; padding: 18px 8px; text-align: center; color: va
 .klt-price a { color: var(--blue); font-size: 12px; }
 .klt-price .klt-note { padding: 4px 14px 0; }
 #klt-price-plot { height: clamp(260px, 38vh, 490px); }
-#klt-price-legend { font: 12px/1.6 monospace; min-height: 32px; padding: 6px 14px; }
+#klt-price-plot[data-panes="1"] { height: clamp(340px, 48vh, 600px); }
+#klt-price-plot[data-panes="2"] { height: clamp(420px, 58vh, 720px); }
+#klt-price-legend { font: 12px/1.6 monospace; padding: 6px 14px 2px; }
+#klt-indicator-legend { display: flex; flex-wrap: wrap; gap: 0 14px; min-height: 18px; padding: 0 14px 6px; font: 11px/1.6 monospace; }
+
+.klt-indicators { position: relative; }
+.klt-indicators summary { display: flex; align-items: center; list-style: none; }
+.klt-indicators summary::-webkit-details-marker { display: none; }
+.klt-indicators summary:focus-visible { outline: 2px solid var(--blue, #4da3ff); outline-offset: 2px; }
+.klt-indicator-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
+  width: 220px; padding: 6px;
+  background: var(--panel, #0f1524);
+  border: 1px solid var(--border-hover, rgba(255,255,255,0.16));
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgba(0,0,0,0.5);
+}
+.klt-indicator-menu label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; font-size: 13px; cursor: pointer; }
+.klt-indicator-menu label:hover { background: rgba(255,255,255,0.05); }
+
+/* The page's own status bar is covered in full screen, so repeat the feed state. */
+#klt-chart-conn { display: none; }
+.klt-chart-full { overflow: hidden; }
+.klt-price.is-full {
+  position: fixed; inset: 0; z-index: 9000;
+  width: 100%; height: 100vh; height: 100dvh;
+  margin: 0; padding: 8px 6px 4px;
+  border: 0; border-radius: 0; background: #000;
+}
+.klt-price.is-full #klt-price-plot { flex: 1 1 0; height: auto; min-height: 0; }
+.klt-price.is-full #klt-chart-conn { display: inline-flex; }
+.klt-price.is-full .klt-card-head { margin-bottom: 2px; padding: 0 6px; }
+.klt-price.is-full .klt-card-head a { display: none; }
+.klt-price.is-full .klt-note { margin: 0; padding: 2px 8px; font-size: 10px; }
+.klt-price.is-full #klt-price-legend { padding: 2px 8px 0; }
+.klt-price.is-full #klt-indicator-legend { padding: 0 8px 2px; }
+@media (max-width: 640px) {
+  .klt-price .klt-card-head { position: relative; }
+  .klt-indicators { position: static; }
+  .klt-indicator-menu { right: auto; left: 0; }
+  .klt-price .klt-btn--sm { min-height: 36px; }
+}
 #klt-metadata { color: var(--amber, #ffcb79); }

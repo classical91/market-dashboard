@@ -56,12 +56,13 @@
       <article class="klt-kpi" id="kpi-largest"><div class="klt-kpi-label">Largest trade &middot; 5m</div><div class="klt-kpi-value">&mdash;</div><div class="klt-kpi-sub"></div></article>
     </section>
 
-    <section class="klt-card klt-price" aria-label="KuCoin execution chart">
+    <section class="klt-card klt-price" id="klt-price-card" aria-label="KuCoin execution chart">
       <div class="klt-card-head">
         <h2 class="klt-card-title" id="klt-price-title">KuCoin · Waiting for trades</h2>
+        <span class="klt-pill klt-pill--connecting" id="klt-chart-conn">Connecting&hellip;</span>
         <div class="klt-controls">
           <label class="klt-field">Timeframe
-            <select class="aia-select" id="klt-interval" aria-label="Candle interval" title="m = minutes, M = calendar months">
+            <select class="aia-select" id="klt-interval" autocomplete="off" aria-label="Candle interval" title="m = minutes, M = calendar months">
               <option value="1s">1s</option>
               <option value="5s" selected>5s</option>
               <option value="10s">10s</option>
@@ -87,11 +88,26 @@
               <option value="3M">3M</option>
             </select>
           </label>
-          <button class="klt-btn klt-btn--sm" id="klt-fit">Fit</button>
+          <details class="klt-indicators" id="klt-indicators">
+            <summary class="klt-btn klt-btn--sm">Indicators</summary>
+            <div class="klt-indicator-menu" role="group" aria-label="Chart indicators">
+              <label><input type="checkbox" data-indicator="ema9" autocomplete="off" /> EMA 9</label>
+              <label><input type="checkbox" data-indicator="ema21" autocomplete="off" /> EMA 21</label>
+              <label><input type="checkbox" data-indicator="ema50" autocomplete="off" /> EMA 50</label>
+              <label><input type="checkbox" data-indicator="ema200" autocomplete="off" /> EMA 200</label>
+              <label><input type="checkbox" data-indicator="bb" autocomplete="off" /> Bollinger Bands (20, 2)</label>
+              <label><input type="checkbox" data-indicator="volume" autocomplete="off" /> Volume</label>
+              <label><input type="checkbox" data-indicator="rsi" autocomplete="off" /> RSI (14)</label>
+              <label><input type="checkbox" data-indicator="macd" autocomplete="off" /> MACD (12, 26, 9)</label>
+            </div>
+          </details>
+          <button type="button" class="klt-btn klt-btn--sm" id="klt-fit">Fit</button>
+          <button type="button" class="klt-btn klt-btn--sm" id="klt-full" aria-pressed="false">&#x26F6; Full screen</button>
           <a href="/trading-lab.html">Trading Lab Backtest ↗</a>
         </div>
       </div>
       <div id="klt-price-legend"></div>
+      <div id="klt-indicator-legend"></div>
       <div id="klt-price-plot"></div>
       <div class="klt-note">UTC · <span id="klt-history">Observed executions</span> · Buy / sell volume from this session in USDT · <a href="https://www.tradingview.com/" rel="noopener noreferrer" target="_blank">Lightweight Charts™ by TradingView</a> <span id="klt-metadata"></span></div>
     </section>
@@ -230,6 +246,7 @@
 <script src="/assets/js/ui.js"></script>
 <script src="/assets/js/market-timeframes.js"></script>
 <script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
+<script src="/assets/js/chart-indicators.js"></script>
 <script src="/assets/js/kucoin-chart.js"></script>
 <script src="/assets/js/kucoin-direct.js"></script>
 <script src="/assets/js/kucoin-live-trades.js"></script>

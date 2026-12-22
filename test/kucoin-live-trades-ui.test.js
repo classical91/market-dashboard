@@ -236,6 +236,47 @@ test("live trades page in a browser (desktop and mobile)", {
     await context.close();
   });
 
+  await t.test("chart: timeframe and indicators survive a reload, full screen fills the phone", async () => {
+    const context = await browser.newContext({ ...devices["iPhone 13"] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // iPhone Safari has no element fullscreen.
+    await page.addInitScript(() => { delete Element.prototype.requestFullscreen; });
+    const start = Math.floor(Date.now() / 3600000) * 3600 - 299 * 3600;
+    const bars = Array.from({ length: 300 }, (_, i) => {
+      const at = (n) => 60000 + n * 20 + Math.sin(n / 9) * 1500;
+      return { time: start + i * 3600, open: at(i - 1), close: at(i), high: Math.max(at(i), at(i - 1)) + 120, low: Math.min(at(i), at(i - 1)) - 120 };
+    });
+    await page.route("**/api/kucoin-live-trades/candles?*", (route) => route.fulfill({ json: { bars } }));
+    await page.goto(`${base}/kucoin-live-trades.html?market=spot&asset=BTC`);
+    assert.equal(await page.locator("#klt-interval").inputValue(), "5s");
+    await page.selectOption("#klt-interval", "1h");
+    await page.click("#klt-indicators summary");
+    const menu = await page.locator(".klt-indicator-menu").boundingBox();
+    assert.ok(menu.x >= 0 && menu.x + menu.width <= 390, "the menu fits the phone");
+    await page.check('[data-indicator="macd"]');
+    await page.uncheck('[data-indicator="ema21"]');
+
+    await page.reload();
+    assert.equal(await page.locator("#klt-interval").inputValue(), "1h");
+    const legend = page.locator("#klt-indicator-legend");
+    await until(async () => /EMA 200 {2}\d/.test(await legend.textContent()), "indicator values");
+    assert.match(await legend.textContent(), /RSI 14 {2}\d+\.\d.*MACD/);
+    assert.doesNotMatch(await legend.textContent(), /EMA 21/);
+
+    await page.click("#klt-full");
+    const box = await page.locator("#klt-price-card").boundingBox();
+    const size = await page.evaluate(() => [innerWidth, innerHeight]);
+    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, ...size]);
+    assert.equal(await page.locator("#klt-chart-conn").isVisible(), true, "feed state stays visible");
+    await until(async () => (await page.locator("#klt-price-plot").boundingBox()).height > size[1] * 0.6, "chart takes most of the screen");
+    await page.click("#klt-full");
+    assert.equal(await page.locator("#klt-price-card").evaluate((el) => el.classList.contains("is-full")), false);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
   await t.test("mobile: fits a phone screen without horizontal scrolling", async () => {
     const context = await browser.newContext({ ...devices["iPhone 13"] });
     const page = await context.newPage();
