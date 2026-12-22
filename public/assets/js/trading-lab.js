@@ -348,16 +348,23 @@
     return owner === "live-research" ? "Live Research" : "Live Scanner";
   }
 
+  var paperRows = { open: [], closed: [] };
+  function reviewCell(kind, index) {
+    return '<td><button type="button" class="tl-view-trade" data-kind="' + kind +
+      '" data-index="' + index + '">Chart</button></td>';
+  }
+
   function renderPositions(positions) {
     var open = (positions || []).filter(function (p) { return p.status === "open"; });
+    paperRows.open = open;
     if (!open.length) {
-      positionsTbody.innerHTML = '<tr><td colspan="11" class="de-empty">No open positions.</td></tr>';
+      positionsTbody.innerHTML = '<tr><td colspan="12" class="de-empty">No open positions.</td></tr>';
       return;
     }
     positionsTbody.innerHTML = open
-      .map(function (p) {
+      .map(function (p, index) {
         return (
-          "<tr>" +
+          "<tr>" + reviewCell("open", index) +
           "<td>" + escapeHtml(p.symbol) + "</td>" +
           '<td class="' + (p.direction === "LONG" ? "tl-up" : "tl-down") + '">' + escapeHtml(p.direction) + "</td>" +
           "<td>" + fmtPrice(p.entryPrice) + "</td>" +
@@ -621,17 +628,18 @@
   }
 
   function renderHistory(items) {
+    paperRows.closed = items || [];
     if (!items || !items.length) {
-      historyTbody.innerHTML = '<tr><td colspan="10" class="de-empty">No closed trades yet.</td></tr>';
+      historyTbody.innerHTML = '<tr><td colspan="11" class="de-empty">No closed trades yet.</td></tr>';
       return;
     }
     historyTbody.innerHTML = items
-      .map(function (t) {
+      .map(function (t, index) {
         var exits = (t.exits || [])
           .map(function (e) { return e.reason + " @ " + fmtPrice(e.price); })
           .join(", ");
         return (
-          "<tr>" +
+          "<tr>" + reviewCell("closed", index) +
           "<td>" + fmtTime(t.closedAt) + "</td>" +
           "<td>" + escapeHtml(t.symbol) + "</td>" +
           '<td class="' + (t.direction === "LONG" ? "tl-up" : "tl-down") + '">' + escapeHtml(t.direction) + "</td>" +
@@ -829,6 +837,8 @@
         "/api/trading-lab/strategy-accounts/" + strategyId +
           "?limit=50&min_trades=" + encodeURIComponent(currentRegimeMinTrades()),
       ).then(function (detail) {
+        if (strategyId !== encodeURIComponent(currentStrategy())) return;
+        if (window.LabChart) window.LabChart.setPaper(detail, strategyAccounts);
         renderPositions(detail.openPositions);
         renderMetrics(detail.metrics);
         renderHistory(detail.history);
@@ -2097,6 +2107,23 @@
       })
       .catch(function (err) { showError(err.message); })
       .then(function () { markBtn.disabled = false; syncAutonomousControls(); });
+  });
+
+  var paperAccount = document.getElementById("lc-account");
+  if (paperAccount) paperAccount.addEventListener("change", function () {
+    selectedStrategyId = paperAccount.value;
+    // Keep the displayed ledger paired with its account until the new data arrives.
+    paperAccount.value = window.LabChart.paperAccountId;
+    paperAccount.disabled = true;
+    refresh().finally(function () { paperAccount.disabled = false; });
+  });
+  [positionsTbody, historyTbody].forEach(function (table) {
+    table.addEventListener("click", function (event) {
+      var btn = event.target.closest(".tl-view-trade");
+      if (!btn || !window.LabChart) return;
+      var trade = paperRows[btn.dataset.kind][Number(btn.dataset.index)];
+      if (trade) window.LabChart.reviewPaper(trade);
+    });
   });
 
   positionsTbody.addEventListener("click", function (event) {
