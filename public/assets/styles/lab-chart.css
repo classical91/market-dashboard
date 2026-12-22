@@ -59,3 +59,23 @@
 #lc-detail:empty { display: none; }
 #lab-chart [hidden] { display: none; }
 #lc-liq[aria-pressed=true]:enabled { color:#c3a5ff; background:#322654; }
+
+#lc-review {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(206px,100%),1fr));
+  border-top: 1px solid var(--lc-edge); background: #101929; gap: 1px;
+  max-height: 210px; overflow: auto;
+}
+#lc-review > div { padding: 10px 14px; border-right: 1px solid var(--lc-edge); }
+#lc-review strong { display:block; font-size:16px; font-weight:600; }
+#lc-review span, #lc-review small { display:block; font-size:11px; color:#abbcd0; }
+#lc-review span { font-weight:600; }
+.lc-gold { color:#ffc16b; }
+#lab-chart #lc-jump, #lab-chart #lc-account { max-width:min(100%,310px); }
+.tl-view-trade { background:#142c47; border:1px solid #295078; color:#9ccdff; padding:4px 9px; border-radius:5px; cursor:pointer; }
+.tl-view-trade:hover { background:#20416a; }
+@media(max-width:640px) {
+  #lab-chart { scroll-margin-top: 70px; }
+  #lc-review { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #lc-review > div { padding:7px 9px; overflow-wrap:anywhere; }
+  #lc-review small { font-size:10px; }
+}

@@ -1,6 +1,7 @@
 (function () {
   "use strict";
 
+  const review = typeof module !== "undefined" ? require("./trade-review") : window.TradeReview;
   const green = "#25c7a1", red = "#f26378", violet = "#a58cf7";
   const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
   const timeOf = bar => bar.openTime / 1000;
@@ -18,25 +19,28 @@
     return { buy, sell: total - buy, cvd: previous + 2 * buy - total };
   }
 
-  function fills(bars, positions) {
-    const byClose = new Map(bars.map(bar => [bar.closeTime, timeOf(bar)]));
+  function fills(bars, positions, focus = null) {
+    const at = timestamp => {
+      const i = review.barIndex(bars, timestamp);
+      return i < 0 ? null : timeOf(bars[i]);
+    };
     const markers = [];
     const exitBars = new Set();
     for (const position of positions) {
       const long = position.direction === "LONG";
-      const entry = byClose.get(Date.parse(position.openedAt));
+      const entry = at(position.openedAt);
       if (entry != null) markers.push({
         time: entry, position: long ? "belowBar" : "aboveBar", color: long ? green : red,
-        shape: long ? "arrowUp" : "arrowDown", text: long ? "L" : "S",
+        shape: long ? "arrowUp" : "arrowDown", text: position === focus ? (long ? "Long entry" : "Short entry") : (long ? "L" : "S"),
       });
-      for (const exit of position.exits || []) {
-        const time = byClose.get(Date.parse(exit.at));
+      for (const exit of review.executions(position).slice(1)) {
+        const time = at(exit.at);
         // Stack overlapping exits only in the hover detail, where each fill has a price.
-        const key = position.direction + time;
+        const key = position === focus ? exit.label + time : position.direction + time;
         if (time == null || exitBars.has(key)) continue;
         exitBars.add(key);
         markers.push({ time, position: long ? "aboveBar" : "belowBar",
-          shape: "square", color: "#ffc16b", size: 0.55 });
+          shape: "square", color: "#ffc16b", text: position === focus ? exit.label : "", size: 0.55 });
       }
     }
     return markers.sort((a, b) => a.time - b.time);
@@ -82,7 +86,7 @@
     layout: { background: { color: "#0b111d" }, textColor: "#95a6bf", fontSize: 11 },
     grid: { vertLines: { color: "#151f30" }, horzLines: { color: "#192335" } },
     rightPriceScale: { borderColor: "#253145", scaleMargins: { top: 0.07, bottom: 0.42 } },
-    timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#253145", rightOffset: 5 },
+    timeScale: { lockVisibleTimeRangeOnResize: true, timeVisible: true, secondsVisible: false, borderColor: "#253145", rightOffset: 5 },
     crosshair: { mode: L.CrosshairMode.Normal, vertLine: { color: "#667892" }, horzLine: { color: "#667892" } },
   });
   const price = chart.addCandlestickSeries({
@@ -97,7 +101,13 @@
   cvd.priceScale().applyOptions({ scaleMargins: { top: 0.86, bottom: 0.02 } });
 
   let bars = [], lookup = new Map(), positions = [], prints = [], liqs = [];
-  let entryLine;
+  let paperMode = false, account, focus;
+  const paths = [];
+  function clearPath() {
+    while (paths.length) chart.removeSeries(paths.pop());
+    focus = null;
+    review.render(el("review"), null);
+  }
   let marketSymbol, snapshot, replay = false, session, socket, poll, retry, hover, digits = 2;
   const pressed = id => el(id).getAttribute("aria-pressed") === "true";
   const press = (id, value) => el(id).setAttribute("aria-pressed", String(value));
@@ -126,15 +136,15 @@
     detail.textContent = "";
     if (!bar) return;
     const lines = [];
-    if (replay && pressed("signals")) {
+    if (replay && !paperMode && pressed("signals")) {
       const signal = snapshot.signals?.find(item => item.at === bar.closeTime);
       if (signal) lines.push(signal.signal + " signal");
     }
     if (replay && pressed("fills")) {
       for (const trade of positions) {
-        if (Date.parse(trade.openedAt) === bar.closeTime) lines.push(trade.direction + " entry " + fmt(trade.entryPrice));
-        for (const exit of trade.exits || []) {
-          if (Date.parse(exit.at) === bar.closeTime) lines.push(exit.reason + " " + fmt(exit.price));
+        for (const fill of review.executions(trade)) {
+          const time = Date.parse(fill.at);
+          if (time >= bar.openTime && time <= bar.closeTime) lines.push(fill.label + " " + fmt(fill.price));
         }
       }
     }
@@ -176,9 +186,9 @@
   new ResizeObserver(drawPrints).observe(el("plot"));
 
   function markers() {
-    const trades = replay && pressed("fills") ? fills(bars, positions) : [];
+    const trades = replay && pressed("fills") ? fills(bars, positions, focus) : [];
     const signals = [];
-    if (replay && pressed("signals")) {
+    if (replay && !paperMode && pressed("signals")) {
       const byClose = new Map(bars.map(bar => [bar.closeTime, timeOf(bar)]));
       for (const signal of snapshot.signals || []) {
         const time = byClose.get(signal.at);
@@ -215,9 +225,12 @@
     drawPrints();
   }
 
-  function begin(run) {
-    if (entryLine) price.removePriceLine(entryLine);
-    entryLine = null;
+  function begin(run, paper = false) {
+    clearPath();
+    paperMode = paper;
+    press("paper", paper);
+    el("account").hidden = !paper;
+    el("prev").hidden = el("next").hidden = true;
     session?.abort();
     session = new AbortController();
     clearTimeout(poll);
@@ -230,7 +243,7 @@
     for (const id of ["price", "change", "ohlc", "cvd", "volume", "note", "status"]) el(id).textContent = "";
     el("bubbles").replaceChildren();
     press("live", !replay);
-    press("run", replay);
+    press("run", replay && !paper);
     press("liq", false);
     el("liq").textContent = "● Liquidations";
     el("detail").textContent = "";
@@ -370,48 +383,148 @@
     press("signals", !positions.length && Boolean(run.signals?.length));
     el("fills").disabled = !positions.length;
     el("liq").disabled = ["1W", "3D", "1M", "3M"].includes(run.interval);
-    el("jump").replaceChildren(new Option("Find trade (" + positions.length + ")", ""));
-    positions.forEach((trade, index) => {
-      const result = trade.rMultiple == null ? "Open" : trade.rMultiple + "R";
-      el("jump").add(new Option("#" + (index + 1) + " " + trade.direction + " · " + trade.openedAt.slice(0, 16).replace("T", " ") + " · " + result, index));
-    });
-    el("jump").hidden = !positions.length;
     show(run.chartBars);
-    // Start near the latest entry, with room for its exit and the preceding setup.
-    if (positions.length) {
-      const last = positions.at(-1);
-      const i = bars.findIndex(bar => bar.closeTime === Date.parse(last.openedAt));
-      const count = root.clientWidth < 600 ? 45 : 115;
-      if (i >= 0 && i < bars.length - count + 10) {
-        const to = Math.min(bars.length + 5, i + Math.floor(count * 0.55));
-        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, to - count), to });
-      }
-    }
-    status("Snapshot · " + run.chartBars.length + " bars");
-    el("note").textContent = (run.strategyName || run.strategy) + " · " + (run.warmupBars || 0) +
-      " warmup bars · " + (positions.length ? "L / S entry · gold square for exits, including partial fills" : "No fills") +
-      " · " + (run.signals || []).length + " raw signals (blue long, pink short) · UTC · CVD starts at the first loaded candle.";
+    status("Backtest · " + run.chartBars.length + " bars");
+    const count = (run.signals || []).length;
+    el("note").textContent = (run.strategyName || run.strategy) + " · " + positions.length + " trades · " +
+      count + " raw signals · " + (run.skipped || []).length + " skipped · " +
+      (positions.length ? "Select a trade or click its candle to inspect the fills." :
+        "No trades opened. Signal dots show potential setups only.");
+    setPicker(positions, positions.length - 1);
+    if (positions.length) selectTrade(positions.at(-1));
+    if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: "start" });
   }
 
-  el("jump").onchange = () => {
-    if (entryLine) price.removePriceLine(entryLine);
-    entryLine = null;
-    const trade = positions[el("jump").value];
-    if (!trade) return showRun(snapshot);
-    const start = bars.findIndex(bar => bar.closeTime === Date.parse(trade.openedAt));
-    if (start < 0) return;
-    const end = trade.closedAt ? bars.findIndex(bar => bar.closeTime === Date.parse(trade.closedAt)) : bars.length - 1;
+  function setPicker(list, index) {
+    const jump = el("jump");
+    jump.replaceChildren();
+    list.forEach((trade, i) => {
+      const result = trade.closedAt ? (trade.rMultiple == null ? "Closed" : trade.rMultiple + "R") : "Open";
+      jump.add(new Option("#" + (i + 1) + " " + trade.symbol + " " + trade.direction + " · " +
+        review.stamp(trade.openedAt).slice(0, 16) + " · " + result, i));
+    });
+    jump.selectedIndex = index;
+    jump.hidden = !list.length;
+    el("prev").hidden = el("next").hidden = list.length < 2;
+    el("prev").disabled = index <= 0;
+    el("next").disabled = index >= list.length - 1;
+  }
+
+  function selectTrade(trade) {
+    clearPath();
+    focus = trade;
+    review.render(el("review"), trade);
     press("fills", true);
     markers();
-    entryLine = price.createPriceLine({
-      price: trade.entryPrice, color: trade.direction === "LONG" ? green : red, title: "Entry",
-      lineWidth: 1, lineStyle: L.LineStyle.Dashed, axisLabelVisible: true,
+    const events = review.executions(trade);
+    const start = review.barIndex(bars, trade.openedAt);
+    if (start < 0) {
+      el("note").textContent += " Entry candle unavailable.";
+      return;
+    }
+    const entry = { time: timeOf(bars[start]), value: trade.entryPrice };
+    let end = start;
+    // Each partial exit gets its own segment. For same-bar fills a line
+    // series cannot contain duplicate times, so use separate price dots.
+    function path(points, color) {
+      const series = chart.addLineSeries({
+        priceScaleId: "right", color, lineStyle: L.LineStyle.Dashed, lineWidth: 2,
+        pointMarkersVisible: true, pointMarkersRadius: 4, crosshairMarkerVisible: false,
+        priceLineVisible: false, lastValueVisible: false,
+      });
+      series.setData(points);
+      paths.push(series);
+    }
+    path([entry], trade.direction === "LONG" ? green : red);
+    for (const exit of events.slice(1)) {
+      const index = review.barIndex(bars, exit.at);
+      if (index < start) {
+        el("note").textContent += " Exit candle unavailable.";
+        continue;
+      }
+      end = Math.max(end, index);
+      const dot = { time: timeOf(bars[index]), value: exit.price };
+      path(index === start ? [dot] : [entry, dot], "#ffc16b");
+    }
+    if (!trade.closedAt) end = bars.length - 1;
+    const padding = Math.max(8, Math.ceil((end - start) * 0.1));
+    chart.timeScale().setVisibleLogicalRange({
+      from: start - padding, to: Math.max(end + padding, start + 20),
     });
-    chart.timeScale().setVisibleLogicalRange({ from: start - 12, to: Math.max(end + 10, start + 30) });
-    el("note").textContent = trade.direction + " · Entry " + fmt(trade.entryPrice) + " · " +
-      (trade.exits || []).map(exit => exit.reason + " " + fmt(exit.price)).join(" · ") +
-      (trade.closedAt ? "" : " · Open at end") + " · UTC";
-  };
+  }
+
+  function paperTrades() {
+    return [...(account.openPositions || []), ...(account.history || [])]
+      .sort((a, b) => Date.parse(a.openedAt) - Date.parse(b.openedAt));
+  }
+
+  async function showPaper(chosen) {
+    if (!account) return;
+    const list = paperTrades();
+    const trade = chosen || list.at(-1);
+    const windowInfo = trade && review.paperWindow(trade);
+    if (trade && windowInfo) {
+      symbol.value = trade.symbol;
+      interval.value = windowInfo.tf;
+    }
+    const signal = begin({}, true);
+    el("fills").disabled = true;
+    status("Paper · " + account.name);
+    setPicker(list, list.indexOf(trade));
+    if (!trade) {
+      el("title").textContent = account.name;
+      el("message").textContent = "No trades in this paper account yet. Choose another account below.";
+      return;
+    }
+    positions = [trade];
+    review.render(el("review"), trade);
+    el("note").textContent = "Paper account · " + account.name + " · " +
+      (account.openPositions || []).length + " open · " + (account.history || []).length +
+      " recent closed trades · Prices and times from the paper ledger.";
+    if (!windowInfo || !/^[A-Z0-9]{3,30}$/.test(trade.symbol)) {
+      el("message").textContent = "Chart unavailable for this instrument or time range. Recorded fills are below.";
+      return;
+    }
+    const params = new URLSearchParams({
+      symbol: trade.symbol, interval: window.MarketTimeframes.binance(windowInfo.tf),
+      startTime: windowInfo.start, endTime: windowInfo.end, limit: 1000,
+    });
+    try {
+      const response = await fetch("https://data-api.binance.vision/api/v3/klines?" + params, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), credentials: "omit", referrerPolicy: "no-referrer",
+      });
+      if (!response.ok) throw new Error("Candles unavailable");
+      const rows = await response.json();
+      if (signal.aborted) return;
+      if (!rows.length) throw new Error("No candles");
+      show(rows.map(candle));
+      el("fills").disabled = false;
+      selectTrade(trade);
+    } catch {
+      if (signal.aborted) return;
+      el("message").textContent = "Binance candles unavailable. Recorded paper fills are below.";
+    }
+  }
+
+  function navigate(index) {
+    if (paperMode) return showPaper(paperTrades()[index]);
+    setPicker(positions, index);
+    selectTrade(positions[index]);
+  }
+  el("jump").onchange = () => navigate(el("jump").selectedIndex);
+  el("prev").onclick = () => navigate(el("jump").selectedIndex - 1);
+  el("next").onclick = () => navigate(el("jump").selectedIndex + 1);
+  el("paper").onclick = () => showPaper();
+  chart.subscribeClick(event => {
+    if (!replay || paperMode || !pressed("fills")) return;
+    const bar = lookup.get(event.time);
+    if (!bar) return;
+    const index = positions.findIndex(t => review.executions(t).some(fill => {
+      const when = Date.parse(fill.at);
+      return when >= bar.openTime && when <= bar.closeTime;
+    }));
+    if (index >= 0) navigate(index);
+  });
 
   let liqRequest;
   el("liq").onclick = async () => {
@@ -451,7 +564,7 @@
   el("signals").onclick = () => { press("signals", !pressed("signals")); markers(); };
   el("fills").onclick = () => {
     press("fills", !pressed("fills"));
-    entryLine?.applyOptions({ lineVisible: pressed("fills"), axisLabelVisible: pressed("fills") });
+    paths.forEach(path => path.applyOptions({ visible: pressed("fills") }));
     markers();
   };
   el("fit").onclick = () => chart.timeScale().fitContent();
@@ -468,10 +581,23 @@
   interval.addEventListener("change", live);
   window.LabChart = {
     showRun,
+    setPaper(detail, accounts) {
+      const previous = account?.id === detail.id ? focus?.id : null;
+      account = detail;
+      el("account").replaceChildren(...accounts.map(a => new Option(a.name, a.id)));
+      el("account").value = account.id;
+      el("paper").disabled = false;
+      if (paperMode) showPaper(paperTrades().find(t => previous && t.id === previous));
+    },
+    get paperAccountId() { return account?.id; },
+    reviewPaper(trade) {
+      showPaper(trade);
+      root.scrollIntoView({ block: "start" });
+    },
     clearRun() {
       snapshot = null;
       el("run").disabled = true;
-      if (replay) live();
+      if (replay && !paperMode) live();
     },
   };
   window.addEventListener("pagehide", () => {

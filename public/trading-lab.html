@@ -51,6 +51,7 @@
         <datalist id="lc-symbols"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option><option>BNBUSDT</option></datalist>
         <div class="lc-group">
           <button id="lc-live" aria-pressed="true">Live</button>
+          <button id="lc-paper" aria-pressed="false" disabled>Paper</button>
           <button id="lc-run" aria-pressed="false" disabled>Backtest</button>
         </div>
         <span id="lc-status" role="status"></span>
@@ -78,9 +79,13 @@
         <button id="lc-liq" aria-pressed="false" title="Largest completed-bar Binance perpetual liquidation totals from api.aggr.trade for this market and date range">● Liquidations</button>
         <button id="lc-signals" aria-pressed="false" disabled title="Strategy signals before risk and position checks">Signals</button>
         <button id="lc-fills" aria-pressed="true" disabled>Fills</button>
-        <select id="lc-jump" aria-label="Find a backtest trade" hidden></select>
+        <select id="lc-account" aria-label="Paper strategy account" hidden></select>
+        <button type="button" id="lc-prev" aria-label="Previous trade" hidden>‹</button>
+        <select id="lc-jump" aria-label="Find a trade" hidden></select>
+        <button type="button" id="lc-next" aria-label="Next trade" hidden>›</button>
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Lightweight Charts™ by TradingView</a>
       </div>
+      <div id="lc-review" aria-label="Trade fills" aria-live="polite" hidden></div>
       <div id="lc-note" role="status"></div>
     </section>
 
@@ -168,7 +173,7 @@
         <table class="de-table">
           <thead>
             <tr>
-              <th>Symbol</th><th>Dir</th><th>Entry</th><th>Now</th><th>Size</th>
+              <th>Review</th><th>Symbol</th><th>Dir</th><th>Entry</th><th>Now</th><th>Size</th>
               <th>Stop</th><th>TP1</th><th>TP2</th><th>Realized</th><th>Unrealized</th><th></th>
             </tr>
           </thead>
@@ -207,7 +212,7 @@
         <table class="de-table">
           <thead>
             <tr>
-              <th>Closed</th><th>Symbol</th><th>Dir</th><th>Entry</th><th>Exit</th>
+              <th>Review</th><th>Closed</th><th>Symbol</th><th>Dir</th><th>Entry</th><th>Exit</th>
               <th>Reason</th><th>Exits</th><th>P&amp;L</th><th>R</th><th>Score</th>
             </tr>
           </thead>
@@ -239,6 +244,7 @@
 <script src="/assets/js/performance-panel.js"></script>
 <script src="/assets/js/market-timeframes.js"></script>
 <script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
+<script src="/assets/js/trade-review.js"></script>
 <script src="/assets/js/lab-chart.js"></script>
 <script src="/assets/js/aggr-flow.js"></script>
 <script src="/assets/js/trading-lab.js"></script>
