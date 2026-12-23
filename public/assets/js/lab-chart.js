@@ -269,7 +269,12 @@
     }
     price.setMarkers(trades.concat(liqs, signals).sort((a, b) => a.time - b.time));
   }
+  // A manual axis drag disables autoscaling, even across symbol changes.
+  function resetPriceScale() {
+    price.priceScale().applyOptions({ autoScale: true });
+  }
   function latest() {
+    resetPriceScale();
     if (bars.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - (root.clientWidth < 600 ? 45 : 105)), to: bars.length + 5 });
   }
   function show(rows, reset = true) {
@@ -480,6 +485,7 @@
   }
 
   function selectTrade(trade) {
+    resetPriceScale();
     clearPath();
     focus = trade;
     review.render(el("review"), trade);
@@ -549,8 +555,8 @@
     positions = [trade];
     review.render(el("review"), trade);
     el("note").textContent = "Paper account · " + account.name + " · " +
-      (account.openPositions || []).length + " open · " + (account.history || []).length +
-      " recent closed trades · Prices and times from the paper ledger.";
+      (account.openPositions || []).length + " open · " + (account.totalTrades ?? (account.history || []).length) +
+      " closed trades · Prices and times from the paper ledger.";
     if (!windowInfo || !/^[A-Z0-9]{3,30}$/.test(trade.symbol)) {
       el("message").textContent = "Chart unavailable for this instrument or time range. Recorded fills are below.";
       return;
@@ -662,7 +668,10 @@
     paths.forEach(path => path.applyOptions({ visible: pressed("fills") }));
     markers();
   };
-  el("fit").onclick = () => chart.timeScale().fitContent();
+  el("fit").onclick = () => {
+    resetPriceScale();
+    chart.timeScale().fitContent();
+  };
   el("reset").onclick = latest;
   el("expand").hidden = !document.fullscreenEnabled;
   el("expand").onclick = () => document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen();
@@ -685,6 +694,11 @@
       el("paper").disabled = false;
       // Picking another account always shows its trades, even from the live chart.
       if (paperMode || (paperPage && changed)) showPaper(paperTrades().find(t => previous && t.id === previous));
+    },
+    updatePaperHistory(detail) {
+      if (!paperMode || account !== detail) return;
+      const list = paperTrades();
+      setPicker(list, list.indexOf(positions[0]));
     },
     get paperAccountId() { return account?.id; },
     reviewPaper(trade) {

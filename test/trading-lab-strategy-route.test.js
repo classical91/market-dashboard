@@ -469,6 +469,15 @@ test("a truncated history window reports the balance it starts from", async () =
     const windowPnl = windowed.items.reduce((sum, t) => sum + t.pnl, 0);
     assert.equal(windowed.openingBalance + windowPnl, 10000 + 2400);
 
+    const older = await (await fetch(`${localBase}/api/trading-lab/history?before=160&limit=100`)).json();
+    assert.equal(older.items[0].id, "t159");
+    assert.equal(older.items.at(-1).id, "t60");
+    assert.equal(older.openingBalance, 10600);
+    const oldest = await (await fetch(`${localBase}/api/trading-lab/history?before=60&limit=100`)).json();
+    assert.equal(oldest.returned, 60);
+    assert.equal(oldest.items.at(-1).id, "t0");
+    assert.equal(oldest.truncated, false);
+
     // A window that covers everything opens at the account's starting balance.
     const whole = await (await fetch(`${localBase}/api/trading-lab/history?limit=1000`)).json();
     assert.equal(whole.truncated, false);

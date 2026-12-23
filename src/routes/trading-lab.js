@@ -141,8 +141,11 @@ function createTradingLabRouter({
     const trader = readLedger(tradingLabService, req.query);
     const limit = Math.min(Math.max(numberOr(req.query.limit, 100), 1), 1000);
     const history = trader.getHistory();
-    const window = history.slice(-limit);
-    const before = history.slice(0, Math.max(0, history.length - window.length));
+    // Page backwards from an exclusive ledger index so new closes cannot shift older pages.
+    const end = Math.min(history.length, Math.max(0, Math.trunc(numberOr(req.query.before, history.length))));
+    const start = Math.max(0, end - Math.trunc(limit));
+    const window = history.slice(start, end);
+    const before = history.slice(0, start);
 
     // The account balance as it stood BEFORE the returned window.
     //

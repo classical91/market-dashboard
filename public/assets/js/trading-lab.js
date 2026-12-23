@@ -1051,6 +1051,34 @@
     });
   }
 
+  var older = document.getElementById("tl-older");
+  var historyDetail;
+  function updateOlder(detail) {
+    historyDetail = detail;
+    var count = detail.history.length;
+    older.hidden = !(count < detail.totalTrades);
+    older.disabled = false;
+    older.textContent = "Load older trades (" + count + " of " + detail.totalTrades + " shown)";
+  }
+  if (older) older.addEventListener("click", function () {
+    var detail = historyDetail;
+    if (!detail || detail.id !== currentStrategy()) return;
+    var before = detail.totalTrades - detail.history.length;
+    older.disabled = true;
+    older.textContent = "Loading older trades…";
+    clearError();
+    getJson("/api/trading-lab/history?strategyId=" + encodeURIComponent(detail.id) + "&limit=100&before=" + before)
+      .then(function (page) {
+        if (detail !== historyDetail || detail.id !== currentStrategy()) return;
+        if (page.total < detail.totalTrades || !page.items.length) throw new Error("History changed. Refresh the account.");
+        detail.history = detail.history.concat(page.items);
+        renderHistory(detail.history);
+        if (window.LabChart) window.LabChart.updatePaperHistory(detail);
+      })
+      .catch(function (err) { if (detail === historyDetail) showError(err.message); })
+      .finally(function () { if (detail === historyDetail) updateOlder(detail); });
+  });
+
   function loadStrategyDetail() {
     if (!accountSelect) return Promise.resolve();
     var strategyId = encodeURIComponent(currentStrategy());
@@ -1069,6 +1097,7 @@
         renderPositions(detail.openPositions);
         renderMetrics(detail.metrics);
         renderHistory(detail.history);
+        if (older) updateOlder(detail);
         renderRegimeMatrix(detail.regimeMetrics);
       }),
     ]);
