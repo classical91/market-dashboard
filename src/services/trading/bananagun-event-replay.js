@@ -29,6 +29,7 @@ const DEFAULT_COSTS = Object.freeze({
 });
 
 function num(value, fallback = null) {
+  if (value == null || typeof value === "boolean" || String(value).trim() === "") return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -55,14 +56,15 @@ function eventKey(event) {
 }
 
 function tokenKey(event) {
-  return String(
+  const key = String(
     event.token_address ||
       event.tokenAddress ||
       event.pair_address ||
       event.pairAddress ||
       event.symbol ||
       "",
-  ).toLowerCase();
+  ).trim();
+  return event.chain === "solana" ? key : key.toLowerCase();
 }
 
 function readJsonDataset(file) {
@@ -140,6 +142,10 @@ function validateEvent(event, seen, cfg) {
   const sellTax = num(safety.sell_tax_pct);
   const contractRisk = num(safety.contract_risk_score);
 
+  for (const field of requiredSafety.filter(f => !["sellable", "honeypot"].includes(f))) {
+    const value = num(safety[field]);
+    if (value === null || value < 0 || (field.endsWith("_pct") && value > 100)) reasons.push("invalid " + field);
+  }
   if (liquidity !== null && liquidity < cfg.minLiquidityUsd) reasons.push("liquidity below minimum");
   if (topHolder !== null && topHolder > cfg.maxTopHolderPct) reasons.push("holder concentration too high");
   if (tokenAge !== null && tokenAge < cfg.minTokenAgeMinutes) reasons.push("token age below minimum");
@@ -158,10 +164,11 @@ function validateEvent(event, seen, cfg) {
     }
   }
 
-  if (!num(event.entry_price_usd || event.entryPriceUsd, null)) reasons.push("missing entry price");
-  const exitPrice = num((event.outcome || {}).exit_price_usd || event.exit_price_usd || event.exitPriceUsd, null);
-  if (exitPrice === null) reasons.push("missing historical exit outcome");
-  if (exitAt && signalAt && exitAt < signalAt) reasons.push("exit outcome predates signal");
+  if (!(num(event.entry_price_usd ?? event.entryPriceUsd) > 0)) reasons.push("missing entry price");
+  const exitPrice = num((event.outcome || {}).exit_price_usd ?? event.exit_price_usd ?? event.exitPriceUsd, null);
+  if (exitPrice === null || exitPrice < 0) reasons.push("missing historical exit outcome");
+  if (!exitAt) reasons.push("missing exit timestamp");
+  if (exitAt && observedAt && exitAt < observedAt) reasons.push("exit outcome predates signal");
 
   return { reasons, observedAt: observedAt || signalAt || 0, signalAt, exitAt, safety };
 }
@@ -170,7 +177,7 @@ function costModel(event, cfg) {
   const outcome = event.outcome || {};
   const notional = num(event.position_usd || event.positionUsd, cfg.positionUsd);
   const entry = num(event.entry_price_usd || event.entryPriceUsd, 0);
-  const exitPrice = num(outcome.exit_price_usd || event.exit_price_usd || event.exitPriceUsd, entry);
+  const exitPrice = num(outcome.exit_price_usd ?? event.exit_price_usd ?? event.exitPriceUsd, entry);
   const riskUsd = num(event.risk_usd || event.riskUsd, Math.max(notional * 0.35, 1));
   const safety = safetySnapshot(event);
   const buyTax = (num(safety.buy_tax_pct, 0) || 0) / 100;
@@ -206,12 +213,8 @@ function costModel(event, cfg) {
   };
 }
 
-function dailyRows(rows, observedAt) {
-  const day = iso(observedAt).slice(0, 10);
-  return rows.filter((row) => String(row.observedAt || "").startsWith(day));
-}
-
-function replayBananaGunEvents({ events, dataSource = "fixture", config = {} } = {}) {
+function replayBananaGunEvents({ events, dataSource = "fixture", config = {}, strategy } = {}) {
+  const strategyId = strategy?.id || STRATEGY_ID;
   const cfg = { ...DEFAULT_COSTS, ...config };
   const ordered = [...(events || [])].sort((a, b) => {
     const atA = parseTime(a.observed_at || a.observedAt || a.signal_timestamp || a.signalTimestamp) || 0;
@@ -220,10 +223,12 @@ function replayBananaGunEvents({ events, dataSource = "fixture", config = {} } =
   });
 
   if (!ordered.length) {
-    return insufficientData({ dataSource, reason: "No historical candidate events available" });
+    return { ...insufficientData({ dataSource, reason: "No historical candidate events available" }),
+      strategy: strategyId, strategyName: strategy?.name || STRATEGY_NAME, costs: cfg };
   }
 
   const seen = { ids: new Set(), tokens: new Map() };
+  const budgets = new Map();
   const candidates = [];
   const trades = [];
   const signals = [];
@@ -233,16 +238,21 @@ function replayBananaGunEvents({ events, dataSource = "fixture", config = {} } =
     const observedAt = checked.observedAt || Date.now();
     const key = tokenKey(event);
     const id = eventKey(event);
-    const sameDay = dailyRows(candidates, observedAt);
+    const day = iso(observedAt).slice(0, 10);
+    const budget = budgets.get(day) || { alerts: 0, exposure: 0 };
     const notional = num(event.position_usd || event.positionUsd, cfg.positionUsd);
-    const exposure = sameDay.reduce((sum, row) => sum + num(row.costModel && row.costModel.notionalUsd, 0), 0);
     const reasons = [...checked.reasons];
-    if (sameDay.length >= cfg.dailyAlertCap) reasons.push("daily alert cap reached");
-    if (exposure + notional > cfg.dailyExposureCapUsd) reasons.push("daily exposure cap reached");
+    if (strategy?.accepts && !strategy.accepts(event)) reasons.push("Trial filter not confirmed");
+    if (budget.alerts >= cfg.dailyAlertCap) reasons.push("daily alert cap reached");
+    if (budget.exposure + notional > cfg.dailyExposureCapUsd) reasons.push("daily exposure cap reached");
 
     const score = num(event.confluence_score || event.confluenceScore, 0);
     const cm = costModel(event, cfg);
     const verdict = reasons.length ? "REJECT" : score >= cfg.paperMinScore ? "PAPER" : "WATCH";
+
+    if (verdict !== "REJECT") budget.alerts++;
+    if (verdict === "PAPER") budget.exposure += notional;
+    budgets.set(day, budget);
 
     const candidate = {
       id: id || `${key}:${iso(observedAt)}`,
@@ -275,12 +285,12 @@ function replayBananaGunEvents({ events, dataSource = "fixture", config = {} } =
 
     if (verdict === "PAPER") {
       trades.push({
-        id: `${STRATEGY_ID}:${candidate.id}`,
+        id: `${strategyId}:${candidate.id}`,
         status: "closed",
         symbol: event.symbol,
         direction: "LONG",
-        strategy: STRATEGY_ID,
-        signalSource: STRATEGY_ID,
+        strategy: strategyId,
+        signalSource: strategyId,
         confidenceScore: score,
         entryPrice: cm.entryPriceUsd,
         exitPrice: cm.exitPriceUsd,
@@ -295,6 +305,7 @@ function replayBananaGunEvents({ events, dataSource = "fixture", config = {} } =
     }
   }
 
+  trades.sort((a, b) => Date.parse(a.closedAt) - Date.parse(b.closedAt));
   const riskMetrics = calculateTradeMetrics(trades, 10_000);
   const winRate = trades.length
     ? round((trades.filter((trade) => num(trade.realizedPnl, 0) > 0).length / trades.length) * 100)
@@ -305,8 +316,8 @@ function replayBananaGunEvents({ events, dataSource = "fixture", config = {} } =
     replayType: "event-replay",
     dataStatus: "available",
     dataSource,
-    strategy: STRATEGY_ID,
-    strategyName: STRATEGY_NAME,
+    strategy: strategyId,
+    strategyName: strategy?.name || STRATEGY_NAME,
     symbol: "ONCHAIN",
     interval: "event",
     bars: ordered.length,

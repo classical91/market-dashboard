@@ -103,6 +103,8 @@ const STRATEGIES = [
   moneyFlowV1,
   ...trialThree,
   ...require("./trial-four"),
+  ...require("./trial-five"),
+  ...require("./trial-six"),
 ].map(assertValidLifecycle);
 assertProfilesCover(STRATEGIES.map((strategy) => strategy.id));
 

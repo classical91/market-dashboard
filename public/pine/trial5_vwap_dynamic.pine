@@ -1,0 +1,39 @@
+//@version=5
+strategy("Trial 5 - Vwap Dynamic - VWAP Reversion v1", overlay=true, process_orders_on_close=true, initial_capital=10000, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+adxLen = input.int(14, "ADX length", minval=2)
+atrLen = input.int(14, "ATR length", minval=2)
+maxAdx = input.float(22, "Maximum ADX")
+entryAtr = input.float(1.8, "Entry stretch ATR")
+stopBufferAtr = input.float(0.5, "Stop buffer ATR")
+minRewardR = input.float(1.0, "Minimum reward R")
+[diPlus, diMinus, adx] = ta.dmi(adxLen, adxLen)
+a = ta.atr(atrLen)
+v = ta.vwap(hlc3)
+stretch = (close-v)/a
+// Signal reference. TradingView fills, sizing and indicator seeds differ from the dashboard.
+
+longSignal = adx < maxAdx and stretch <= -entryAtr and close > close[1]
+shortSignal = adx < maxAdx and stretch >= entryAtr and close < close[1]
+longStop = low-stopBufferAtr*a
+shortStop = high+stopBufferAtr*a
+longRewardR = (v-close)/math.max(close-longStop, syminfo.mintick)
+shortRewardR = (close-v)/math.max(shortStop-close, syminfo.mintick)
+longSignal := bar_index >= 320 and longSignal and true
+shortSignal := bar_index >= 320 and shortSignal and true
+if longSignal and longRewardR >= minRewardR
+    strategy.entry("Long", strategy.long)
+    strategy.exit("Long exit", "Long", stop=longStop, limit=v)
+if shortSignal and shortRewardR >= minRewardR
+    strategy.entry("Short", strategy.short)
+    strategy.exit("Short exit", "Short", stop=shortStop, limit=v)
+plot(v, "Session VWAP", color=color.purple, linewidth=2)
+var float initialStop = na
+if strategy.position_size == 0
+    initialStop := longSignal ? longStop : shortStop
+else
+    if strategy.position_size > 0
+        strategy.exit("Long exit", "Long", stop=initialStop, limit=v)
+    else
+        strategy.exit("Short exit", "Short", stop=initialStop, limit=v)
+    if bar_index-strategy.opentrades.entry_bar_index(0) >= 12
+        strategy.close_all()

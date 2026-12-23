@@ -151,6 +151,24 @@ test("the strategy catalogue is public, so the selector can render before any ke
     "trial4_ema_trail_v1",
     "trial4_ema_trend_v1",
     "trial4_ema_volume_v1",
+    "trial5_don_retest",
+    "trial5_don_trail",
+    "trial5_don_volume",
+    "trial5_mind_higher",
+    "trial5_mind_sweep",
+    "trial5_mind_trend",
+    "trial5_smc_block",
+    "trial5_smc_displacement",
+    "trial5_smc_grab",
+    "trial5_vwap_dynamic",
+    "trial5_vwap_exhaustion",
+    "trial5_vwap_range",
+    "trial6_accumulation",
+    "trial6_baseline",
+    "trial6_combined",
+    "trial6_liquidity",
+    "trial6_momentum",
+    "trial6_pullback",
     "triple_rsi_v1",
     "vwap_reversion_v1",
   ]);
@@ -349,7 +367,7 @@ test("comparison defaults to every registered strategy", async () => {
   const res = await post("/api/trading-lab/backtest/compare", { symbol: "BTCUSDT", interval: "15m" });
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.results.length, 29);
+  assert.equal(body.results.length, 47);
   assert.ok(body.results.some((row) => row.strategy === "shadow_bananagun_v1" && row.status === "insufficient-data"));
 });
 
@@ -541,4 +559,16 @@ test("Trading Lab's interactive backtest requests the exact replay bars over HTT
   assert.equal(interactive.chartBars.length, standard.bars);
   assert.equal(interactive.chartBars[interactive.warmupBars].closeTime, standard.from);
   assert.equal(interactive.chartBars.at(-1).closeTime, standard.to);
+});
+
+test("profile archive and reactivation require admin and preserve the catalogue", async () => {
+  const url = "/api/trading-lab/profiles/trial-1/archive";
+  assert.ok([401, 403].includes((await post(url, { archived: true }, { admin: false })).status));
+  assert.equal((await post(url, { archived: "false" })).status, 400);
+  for (const archived of [true, false]) {
+    assert.equal((await post(url, { archived })).status, 200);
+    const result = await (await fetch(base + "/api/trading-lab/strategies")).json();
+    assert.equal(result.profiles[0].archived, archived);
+    assert.equal(result.profiles[0].strategyIds.length, 7);
+  }
 });

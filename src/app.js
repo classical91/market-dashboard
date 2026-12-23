@@ -524,6 +524,7 @@ function createApp() {
   // ported from TraderClaw. It reuses the same Binance ticker the pattern
   // tracker resolves entries with, so marks and paper fills agree on price.
   const tradingLabService = new TradingLabService({
+    archivedTrials: ["trial-1"],
     dataDir,
     priceFeed: fetchBinancePrice,
     decisionEngineService,
@@ -534,6 +535,11 @@ function createApp() {
   // Backtests replay the same paper-trading engine over historical candles, so
   // a backtest and a forward paper run agree by construction. It reuses the
   // screener's cached klines rather than fetching its own.
+  const { SolanaObserver } = require("./services/trading/solana-observer");
+  tradingLabService.solana = new SolanaObserver({
+    dataDir, paused: () => tradingLabService.archive.ids.has("trial-6"),
+  });
+  app.locals.solanaObserver = tradingLabService.solana;
   const backtestService = new BacktestService({ signalScreenerService, experimentStore, dataDir });
   // Signal transitions are the replacement for the TradingView alert webhooks:
   // the bot already detects FLAT -> LONG/SHORT on closed candles, on a timer,

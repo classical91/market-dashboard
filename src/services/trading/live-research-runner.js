@@ -589,7 +589,8 @@ class CandleLiveResearchRunner {
       }
     }
 
-    if (!allowEntry) {
+    const archived = this._lab.archive?.has(this.strategyId);
+    if (!allowEntry || archived) {
       events.push(...(await this._applyStrategyExits(closed, index, candle)));
       const position = this._ownPositions()[0] || null;
       state.lastProcessedCandle = {
@@ -602,10 +603,10 @@ class CandleLiveResearchRunner {
         close: candle.close,
       };
       state.nextExpectedCandle = isoAt(closeTime(candle) + 1 + timeframeMs(this.timeframe));
-      state.runnerStatus = position ? "POSITION_OPEN" : "CATCHING_UP";
+      state.runnerStatus = position ? "POSITION_OPEN" : archived ? "ARCHIVED" : "CATCHING_UP";
       state.counters = addCounters(state.counters, { candlesProcessed: 1 });
       addActivities(state, [
-        activity("catch-up", `Missed ${this.timeframe} candle replayed for position management; entry skipped`, candleAt),
+        activity(archived ? "archived" : "catch-up", archived ? "Archived trial. Managing existing positions only." : `Missed ${this.timeframe} candle replayed for position management; entry skipped`, candleAt),
         ...events.map((event) => activity("position-event", `${event.type} on ${this.symbol}`, candleAt, event)),
       ]);
       // runOnce persists the completed replay (and persists on error). Writing
@@ -614,7 +615,7 @@ class CandleLiveResearchRunner {
       return;
     }
 
-    const evaluation = this.definition.evaluate(closed, index, {});
+    const evaluation = this.definition.evaluate(closed, index, { interval: this.timeframe });
 
     // The generic market context every strategy's trade is scored against,
     // computed once from the bars this runner already holds.
@@ -829,6 +830,7 @@ class DemoTradingService {
     reservedStrategyIds = [],
     logger = console,
   } = {}) {
+    this.archive = tradingLabService.archive;
     this.enabled = Boolean(enabled);
     this.symbols = (symbols && symbols.length ? symbols : symbol ? [symbol] : DEFAULT_DEMO_SYMBOLS)
       .map((value) => String(value).toUpperCase());
@@ -896,8 +898,9 @@ class DemoTradingService {
       return false;
     }
     if (this._timer) return true;
+    const archived = this.strategyIds.filter(id => this.archive?.has(id));
     this._logger.log(
-      `[DemoTrading] ${this.strategyIds.length} demo accounts watching ${this.symbols.length} markets ` +
+      `[DemoTrading] ${archived.length} exit-only, ${this.strategyIds.length - archived.length} entry-enabled. ${this.strategyIds.length} demo accounts watching ${this.symbols.length} markets ` +
         `(${this._runners.size} runners) every ${Math.round(this.intervalMs / 1000)}s`,
     );
     this._timer = setInterval(() => {
@@ -1058,6 +1061,13 @@ class DemoTradingService {
         };
       }
 
+      if (this.archive?.has(strategyId)) {
+        return {
+          ...headline, ...panel, activity, enabled: true, loopRunning: Boolean(this._timer),
+          runnerStatus: "ARCHIVED", demoTradingStatus: "EXIT_ONLY", currentSignal: "FLAT",
+          currentIntent: { code: "ARCHIVED", title: "No new entries", summary: "Managing existing positions only." },
+        };
+      }
       const healthStatus = errored.length === states.length ? "ERROR" : errored.length ? "DEGRADED" : "RUNNING";
       return {
         enabled: true,

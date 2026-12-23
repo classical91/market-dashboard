@@ -1708,3 +1708,10 @@ a.tl-activity-btn { display: grid; place-items: center; box-sizing: border-box; 
 .tl-validation table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tl-validation tbody th { color: var(--text); text-align: left; text-transform: none; }
 .tl-validation small { display: block; margin-top: 3px; color: var(--muted); }
+
+.tl-archive-tools { margin: 10px 0; color: var(--muted); font-size: 12px; }
+.tl-archive { display: flex; align-items: center; font-size: 12px; color: var(--muted); }
+.tl-archive summary { padding: 10px 6px; cursor: pointer; white-space: nowrap; }
+.tl-archive .tl-profile-tab { margin: 2px; }
+.tl-validation .tl-control { background: var(--blue-bg); }
+.tl-validation .tl-control th { color: var(--blue); }

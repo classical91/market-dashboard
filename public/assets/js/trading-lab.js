@@ -120,7 +120,7 @@
      about a single trial. */
 
   function currentProfile() {
-    return profiles.filter(function (p) { return p.id === selectedProfileId; })[0] || profiles[profiles.length - 1] || null;
+    return profiles.filter(function (p) { return p.id === selectedProfileId; })[0] || profiles.find(function (p) { return p.id === "trial-5" && !p.archived; }) || profiles.find(function (p) { return !p.archived; }) || profiles[0] || null;
   }
 
   function inProfile(items) {
@@ -144,15 +144,20 @@
     if (!profileTabs) return;
     var profile = currentProfile();
     if (!profile) return;
-    profileTabs.innerHTML = profiles
-      .map(function (p) {
+    function tabs(items) {
+      return items.map(function (p) {
         return (
           '<button type="button" class="tl-profile-tab" data-profile="' + escapeHtml(p.id) + '" aria-pressed="' +
           (p.id === profile.id) + '" title="' + escapeHtml(p.label) + '">' + escapeHtml(p.name) + "</button>"
         );
       })
       .join("");
-
+    }
+    var archived = profiles.filter(function (p) { return p.archived; });
+    var wasOpen = profileTabs.querySelector("details")?.open;
+    profileTabs.innerHTML = tabs(profiles.filter(function (p) { return !p.archived; })) +
+      (archived.length ? '<details class="tl-archive"' + (profile.archived || wasOpen ? " open" : "") +
+        '><summary>Archived trials (' + archived.length + ')</summary>' + tabs(archived) + '</details>' : "");
     if (!profileSummary || !strategyAccounts.length) return;
 
     var closed = 0;
@@ -170,6 +175,10 @@
     });
     profileSummary.innerHTML =
       "<p><strong>" + escapeHtml(profile.name + ": " + profile.label) + ".</strong> " + escapeHtml(profile.summary) + "</p>" +
+      '<div class="tl-archive-tools"><button type="button" class="tl-activity-btn" data-archive="' +
+      escapeHtml(profile.id) + '">' + (profile.archived ? "Reactivate trial" : "Archive trial") + "</button>" +
+      (profile.archived ? " Archived · Entries and resets disabled. Open positions continue to their exits." : "") + "</div>" +
+      collectionPanel(profile.collection) +
       '<div class="tl-profile-stats">' +
       statTile("Backtesters", String(accounts.length)) +
       statTile("Closed trades", String(closed)) +
@@ -179,6 +188,29 @@
       "</div>" + validationTable(profile, accounts);
   }
 
+  if (profileSummary) profileSummary.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-archive]");
+    if (!button) return;
+    var profile = currentProfile();
+    var action = profile.archived ? "Reactivate eligible paper runners and collection for " : "Stop new entries and collection for ";
+    if (!window.confirm(action + profile.name + "? Existing positions and history are preserved.")) return;
+    button.disabled = true;
+    postAdmin("/api/trading-lab/profiles/" + encodeURIComponent(profile.id) + "/archive", { archived: !profile.archived })
+      .then(function (data) { setProfiles(data.profiles); renderProfiles(); return refresh(); })
+      .catch(function (err) { button.disabled = false; showError(err.message); });
+  });
+
+  function collectionPanel(c) {
+    if (!c) return "";
+    return '<div class="tl-validation"><h3>Solana observations</h3><p>' +
+      (c.paused ? "Paused" : c.lastFetch ? "Last feed check " + escapeHtml(fmtTime(c.lastFetch)) : "Waiting for first feed check") +
+      (c.error ? " · " + escapeHtml(c.error) : "") + "</p>" +
+      '<div class="tl-profile-stats">' + statTile("Discovered", c.discovered) + statTile("Tracking", c.tracking) +
+      statTile("Safety reports", c.screened) + statTile("Below liquidity floor", c.unchecked) +
+      statTile("Outcomes", c.completed) + statTile("Incomplete", c.incomplete) + "</div>" +
+      "<p>One new pool sampled every five minutes. Outcomes include rejected candidates. Run an event replay in Backtest to inspect results.</p></div>";
+  }
+
   function validationTable(profile, accounts) {
     if (!profile.validation) return "";
     var intervals = ["15m", "1h", "4h"];
@@ -186,24 +218,37 @@
       if (!Number.isFinite(value)) return "—";
       return '<b class="' + pnlClass(value) + '">' + (value > 0 ? "+" : "") + value.toFixed(3) + 'R</b>';
     }
+    if (profile.controls) {
+      accounts = profile.strategyIds.map(function (id) { return accounts.find(function (a) { return a.id === id; }); }).filter(Boolean);
+      var grouped = [];
+      profile.controls.forEach(function (id, i) {
+        var base = strategyAccounts.find(function (a) { return a.id === id; });
+        if (base) grouped.push(base);
+        grouped = grouped.concat(accounts.slice(3 * i, 3 * i + 3));
+      });
+      accounts = grouped;
+    }
     var rows = accounts.map(function (account) {
+      var control = profile.controls?.includes(account.id);
       var results = profile.validation[account.id];
       var cells = intervals.map(function (interval) {
         var r = results[interval];
         if (!r.trades) return '<td class="tl-flat">No closed trades</td>';
         return "<td>" + score(r.average) + " / " + score(r.stress) +
           "<small>" + Number(r.trades) + (r.trades === 1 ? " trade" : " trades") +
-          (r.trades < 30 ? " · low sample" : "") + "</small></td>";
+          (r.trades < 30 ? " · low sample" : "") +
+          (Number.isFinite(r.drawdown) ? " · DD " + r.drawdown.toFixed(1) + "%" : "") + "</small></td>";
       });
       var passed = intervals.filter(function (tf) { return results[tf].qualified; });
-      return '<tr><th scope="row">' + escapeHtml(account.name) + '</th>' + cells.join("") +
-        "<td>" + (passed.join(", ") || "Replay only") + "</td></tr>";
+      return '<tr' + (control ? ' class="tl-control"' : '') + '><th scope="row">' + escapeHtml(account.name) + '</th>' + cells.join("") +
+        "<td>" + (control ? "Trial 1 control" : passed.join(", ") || "Replay only") + "</td></tr>";
     });
     return '<div class="tl-validation"><h3>Historical validation · 20 markets</h3>' +
       '<p>Average per closed trade at baseline / higher costs. 1R is the amount risked. Each test uses the last 180 bars of August and November 2026 after 320 warmup bars.</p>' +
       '<div class="de-table-wrap"><table class="de-table"><thead><tr><th>Strategy</th><th>15m</th><th>1h</th><th>4h</th><th>Qualified</th></tr></thead>' +
       '<tbody>' + rows.join("") + '</tbody></table></div>' +
-      '<p>Paper trading requires positive training results before both tests, at least 30 closed validation trades, gains in each test and a positive average at higher costs.</p></div>';
+      '<p>Paper trading requires positive training results before both tests, at least 30 closed validation trades, gains in each test and a positive average at higher costs.' +
+      (profile.controls ? " DD is the worst market drawdown across baseline windows and must stay below 10%." : "") + "</p></div>";
   }
 
   function rememberProfile(id) {
@@ -335,13 +380,18 @@
   }
 
   function accountStatusText(account) {
-    if (account.profileId === "trial-4" && !account.liveResearchEligible) return "REPLAY ONLY";
+    if (currentProfile()?.archived) return "ARCHIVED";
+    if (account.profileId === "trial-6") return "EVENT REPLAY";
+    if (["trial-4", "trial-5"].includes(account.profileId) && !account.liveResearchEligible) return "REPLAY ONLY";
     if (outOfFunds(account)) return "OUT OF MONEY, NO NEW TRADES";
     return statusLabel((account.liveResearch || {}).runnerStatus || "PAUSED");
   }
 
   function accountIntent(account) {
-    if (account.profileId === "trial-4" && !account.liveResearchEligible) {
+    if (currentProfile()?.archived) return { title: "No new entries", summary: "Existing positions remain under their exit rules." };
+    if (account.profileId === "trial-6") return { title: account.id === "trial6_accumulation" ?
+      "Waiting for tracked address data" : "Collecting pool history", summary: account.shortDescription };
+    if (["trial-4", "trial-5"].includes(account.profileId) && !account.liveResearchEligible) {
       return { title: "Validation criteria unmet", summary: "No timeframe qualified for automated paper trading.",
         nextAction: "Review the historical validation table or run a backtest." };
     }
@@ -2237,8 +2287,8 @@
   if (btStrategy) btStrategy.addEventListener("change", renderStrategyNote);
 
   function validTrialInterval() {
-    if (currentProfile()?.id !== "trial-4" || ["15m", "1h", "4h"].includes(btInterval.value)) return true;
-    showError("Choose 15m, 1h or 4h for Trial 4.");
+    if (!["trial-4", "trial-5"].includes(currentProfile()?.id) || ["15m", "1h", "4h"].includes(btInterval.value)) return true;
+    showError("Choose 15m, 1h or 4h for this trial.");
     return false;
   }
 

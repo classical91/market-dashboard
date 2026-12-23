@@ -985,3 +985,28 @@ test("an account that runs out of money opens nothing new but still closes what 
   ledger.savePositions(positions);
   assert.equal((await enter("SOLUSDT")).accountSafety.code, "OUT_OF_FUNDS");
 });
+
+test("archiving preserves the open position until its stop and prevents re-entry until reactivated", async () => {
+  const lab = tempLab();
+  const rows = candles();
+  const subject = runner({ lab, source: { getCandles: async () => rows }, evaluate: () => signal("LONG") });
+  const ledger = lab.strategyLedger("mindset_v1");
+  await startExperiment(subject);
+  rows.push(candle(130));
+  await subject.runOnce();
+  const original = ledger.getOpenPositions()[0];
+  assert.ok(original);
+  lab.archive.set("trial-1", true);
+  assert.equal(ledger.getOpenPositions()[0].id, original.id);
+  await assert.rejects(lab.resetExperiment("mindset_v1"), /Archived/);
+  await assert.rejects(lab.executeLiveResearch({ strategyId: "mindset_v1" }), /Archived/);
+  rows.push(candle(131, { low: original.stopLoss }));
+  await subject.runOnce();
+  assert.equal(ledger.getHistory()[0].id, original.id);
+  assert.equal(ledger.getOpenPositions().length, 0);
+  lab.archive.set("trial-1", false);
+  rows.push(candle(132));
+  await subject.runOnce();
+  assert.equal(ledger.getOpenPositions().length, 1);
+  assert.equal(ledger.getHistory().length, 1);
+});

@@ -14,7 +14,8 @@
 // *and* ALLOW_LIVE_TRADING=true), which this service deliberately never flips.
 
 const { getTradingConfig } = require("./config");
-const { PROFILES, profileFor, profileRiskConfig } = require("./profiles");
+const { TrialArchive } = require("./trial-archive");
+const { profileFor, profileRiskConfig } = require("./profiles");
 const { getCostScenario } = require("./cost-scenarios");
 const { runChecklist, marketState } = require("./checklist");
 const { assessEdge } = require("./edge-gate");
@@ -105,6 +106,7 @@ function marketStateFromDecision(decision, extra = {}) {
 class TradingLabService {
   constructor({
     dataDir,
+    archivedTrials = [],
     config = getTradingConfig(),
     priceFeed = null,
     decisionEngineService = null,
@@ -113,6 +115,7 @@ class TradingLabService {
     // start, which is the same posture the backtester takes.
     signalScreenerService = null,
   } = {}) {
+    this.archive = new TrialArchive(dataDir, archivedTrials);
     this.config = config;
     this.decisionEngineService = decisionEngineService;
     this.signalScreenerService = signalScreenerService;
@@ -236,6 +239,7 @@ class TradingLabService {
    * on a candle that closed before it.
    */
   async resetExperiment(strategyId) {
+    this.archive.guard(strategyId);
     const account = describeStrategyAccount(strategyId);
     if (!account) {
       throw Object.assign(new Error(`Unknown strategy account: ${strategyId}`), { statusCode: 404, expose: true });
@@ -304,6 +308,7 @@ class TradingLabService {
           expose: true,
         });
       }
+      if (requireForward || requireLiveResearch) this.archive.guard(account.id);
       if (requireForward && !acceptsForwardTrades(account.id)) {
         throw Object.assign(
           new Error(`Strategy "${account.id}" is ${account.label.toLowerCase()} and cannot forward-paper trade`),
@@ -656,6 +661,11 @@ class TradingLabService {
 
   // Every registered strategy's account, with lifecycle and independent live
   // demo runner state side by side.
+  profiles() {
+    return this.archive.list().map(p => p.id === "trial-6" && this.solana
+      ? { ...p, collection: this.solana.status() } : p);
+  }
+
   async strategyAccounts() {
     const accounts = await Promise.all(
       listStrategyAccounts().map(async (account) => {
@@ -672,7 +682,7 @@ class TradingLabService {
     return {
       updatedAt: new Date().toISOString(),
       mode: this.config.liveEnabled ? "live" : "paper",
-      profiles: PROFILES,
+      profiles: this.profiles(),
       accounts,
     };
   }

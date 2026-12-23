@@ -272,3 +272,46 @@ test("a batch writes the cache file once and still lands every key", async () =>
   assert.equal(writes, 1);
   assert.equal(new PersistentReporterCache(file).get("k49"), 49);
 });
+
+test("Trial 5 has a full comparison and enables only the qualifying 4h retest", () => {
+  const p = getProfile("trial-5");
+  const service = new DemoTradingService({ tradingLabService: makeLab(), candleSource: {}, symbols: ["BTCUSDT"], logger: QUIET });
+  assert.equal(p.strategyIds.length, 12);
+  const bars = walk(600);
+  for (const id of [...p.controls, ...p.strategyIds]) {
+    assert.deepEqual(Object.keys(p.validation[id]), ["15m", "1h", "4h"]);
+    if (p.controls.includes(id)) continue;
+    const strategy = getStrategy(id);
+    const allowed = Object.keys(p.validation[id]).filter(tf => p.validation[id][tf].qualified);
+    assert.deepEqual(service.runnersFor(id).map(r => r.timeframe), allowed);
+    assert.equal(strategy.supportsLiveResearch, id === "trial5_don_retest");
+    for (const index of [440, 455, 510]) {
+      assert.deepEqual(strategy.evaluate(bars, index), strategy.evaluate(bars.slice(index - 419, index + 1), 419));
+    }
+  }
+});
+
+test("Trial 5 enters only after a fresh Donchian break and a successful retest", () => {
+  const bars = walk(330).map(b => ({ ...b, open: 100, high: 101, low: 99, close: 100 }));
+  const strategy = getStrategy("trial5_don_retest");
+  Object.assign(bars[328], { high: 104, close: 103 });
+  Object.assign(bars[329], { open: 103, high: 104, low: 101, close: 102 });
+  assert.equal(strategy.evaluate(bars, 328).signal, "FLAT");
+  const read = strategy.evaluate(bars, 329);
+  assert.equal(read.signal, "LONG");
+  assert.equal(read.price, 102);
+  bars[329].low = 102;
+  assert.equal(strategy.evaluate(bars, 329).signal, "FLAT");
+});
+
+test("archive preferences survive restarts and a reactivated trial stays active", () => {
+  const dataDir = tempDir();
+  const create = () => new TradingLabService({ dataDir, archivedTrials: ["trial-1"] });
+  const first = create();
+  assert.equal(first.archive.has("mindset_v1"), true);
+  first.archive.set("trial-1", false);
+  first.archive.set("trial-5", true);
+  const second = create();
+  assert.equal(second.archive.has("mindset_v1"), false);
+  assert.equal(second.archive.has("trial5_don_retest"), true);
+});

@@ -1,0 +1,36 @@
+//@version=5
+strategy("Trial 5 - Don Trail - Donchian Breakout v1", overlay=true, process_orders_on_close=true, initial_capital=10000, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+channelLength = input.int(20, "Channel length", minval=2)
+atrLen = input.int(14, "ATR length", minval=2)
+stopAtr = input.float(2.0, "Stop ATR", minval=0.1)
+rewardR = input.float(3.0, "Reward R", minval=0.1)
+trendLength = input.int(100, "Trend SMA", minval=2)
+useTrend = input.bool(true, "Use trend filter")
+channelHigh = ta.highest(high[1], channelLength)
+channelLow = ta.lowest(low[1], channelLength)
+priorHigh = ta.highest(high[2], channelLength)
+priorLow = ta.lowest(low[2], channelLength)
+trend = ta.sma(close, trendLength)
+a = ta.atr(atrLen)
+freshLong = close > channelHigh and not (close[1] > priorHigh)
+freshShort = close < channelLow and not (close[1] < priorLow)
+// Signal reference. TradingView fills, sizing and indicator seeds differ from the dashboard.
+
+longSignal = freshLong and (not useTrend or close > trend)
+shortSignal = freshShort and (not useTrend or close < trend)
+longSignal := bar_index >= 320 and longSignal and true
+shortSignal := bar_index >= 320 and shortSignal and true
+var float target = na
+var float protective = na
+if strategy.position_size == 0 and (longSignal or shortSignal)
+    side = longSignal ? 1 : -1
+    protective := close - side*stopAtr*a
+    target := close + side*stopAtr*rewardR*a
+    strategy.entry("Break", longSignal ? strategy.long : strategy.short, qty=50/(stopAtr*a*syminfo.pointvalue))
+if strategy.position_size > 0
+    protective := math.max(protective, close-2*a)
+if strategy.position_size < 0
+    protective := math.min(protective, close+2*a)
+strategy.exit("Exit", "Break", stop=protective, limit=target)
+plot(channelHigh)
+plot(channelLow)

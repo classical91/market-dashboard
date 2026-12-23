@@ -113,6 +113,25 @@ const PROFILES = Object.freeze([
       "trial4_bb_control_v1", "trial4_bb_relaxed_v1", "trial4_bb_range_v1", "trial4_bb_reentry_v1",
     ],
   },
+  {
+    id: "trial-5", name: "Trial 5", label: "Technical strategy retests",
+    summary: "Only Donchian Retest qualified for automatic paper trading on 4h candles. The other variants are replay only. Paid AI is off.",
+    timeframes: ["4h"], costScenario: "baseline", executionMode: "demo",
+    validation: require("./trial-five-results.json"),
+    controls: ["mindset_v1", "smc_v1", "donchian_breakout_v1", "vwap_reversion_v1"],
+    strategyIds: [
+      "trial5_mind_trend", "trial5_mind_sweep", "trial5_mind_higher",
+      "trial5_smc_block", "trial5_smc_grab", "trial5_smc_displacement",
+      "trial5_don_volume", "trial5_don_retest", "trial5_don_trail",
+      "trial5_vwap_range", "trial5_vwap_exhaustion", "trial5_vwap_dynamic",
+    ],
+  },
+  {
+    id: "trial-6", name: "Trial 6", label: "Solana pool research",
+    summary: "Read-only collection. No orders or paid AI. A sell quote is evidence of a route, not a guarantee of execution. Smart wallet data is unavailable.",
+    timeframes: [], executionMode: "demo", costScenario: null,
+    strategyIds: ["trial6_baseline", "trial6_liquidity", "trial6_accumulation", "trial6_momentum", "trial6_pullback", "trial6_combined"],
+  },
 ]);
 
 const PROFILE_BY_STRATEGY = new Map();
@@ -146,7 +165,7 @@ function assertProfilesCover(strategyIds) {
 // Apply identical paper limits to replays and forward accounts. Keep tighter
 // deployment limits and leave all other profiles unchanged.
 function profileRiskConfig(strategyId, config) {
-  if (!["trial-3", "trial-4"].includes(profileFor(strategyId)?.id)) return config;
+  if (!["trial-3", "trial-4", "trial-5"].includes(profileFor(strategyId)?.id)) return config;
   const maxRiskPerTrade = Math.min(config.maxRiskPerTrade, 0.005);
   return {
     ...config, accountSize: 10000, maxRiskPerTrade, riskUsdPerTrade: 10000 * maxRiskPerTrade,

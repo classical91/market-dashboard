@@ -91,3 +91,59 @@ test("event replay module has no wallet, signing or live order path", () => {
     assert.equal(source.includes(forbidden), false, `${forbidden} must not appear in event replay`);
   }
 });
+
+test("invalid safety observations and rejected candidates cannot use exposure, zero exits realize the loss", () => {
+  const invalid = Array.from({ length: 11 }, (_, i) => candidate({ id: "i" + i, token_address: "t" + i, liquidity_usd: "unknown" }));
+  const totalLoss = candidate({ outcome: { exit_timestamp: "2026-08-12T10:30:00Z", exit_price_usd: 0 } });
+  const result = replayBananaGunEvents({ events: [...invalid, totalLoss] });
+  assert.equal(result.skipped.length, 11);
+  assert.equal(result.trades[0].exitPrice, 0);
+  assert.ok(result.trades[0].realizedPnl < -100);
+});
+
+test("Solana observations survive restart, freeze entry evidence and replay without candles", async () => {
+  const { SolanaObserver } = require("../src/services/trading/solana-observer");
+  const { BacktestService } = require("../src/services/trading/backtest");
+  const { getProfile } = require("../src/services/trading/profiles");
+  const dataDir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "solana-test-"));
+  const mint = "A".repeat(44);
+  const created = Date.parse("2026-10-01T00:00:00Z");
+  let time = created, price = 1, liquidity = 80000;
+  const read = async url => {
+    if (url.includes("rugcheck")) return { mint, topHolders: [{ pct: 10 }], risks: [], rugged: false,
+      score_normalised: 15, transferFee: { pct: 0 } };
+    if (url.includes("jup.ag")) {
+      const q = new URL(url).searchParams;
+      return { inputMint: q.get("inputMint"), outputMint: q.get("outputMint"), inAmount: q.get("amount"), outAmount: "99000000" };
+    }
+    return { data: [{ attributes: { address: "B".repeat(44), name: "TEST / SOL",
+      pool_created_at: new Date(created).toISOString(), base_token_price_usd: price, reserve_in_usd: liquidity,
+      volume_usd: { m5: 6000 }, price_change_percentage: { m5: 8 } },
+      relationships: { base_token: { data: { id: "solana_" + mint } } } }] };
+  };
+  const make = () => new SolanaObserver({ dataDir, read, now: () => time });
+  await make().tick();
+  time += 20 * 60000;
+  liquidity = 120000;
+  await make().tick();
+  assert.equal(loadEventDataset(dataDir, "trial6_solana").events.length, 0);
+  time += 30 * 60000;
+  price = 0;
+  liquidity = 0;
+  await make().tick();
+  const [event] = loadEventDataset(dataDir, "trial6_solana").events;
+  assert.equal(event.entry_price_usd, 1);
+  assert.equal(event.liquidity_usd, 120000);
+  assert.equal(event.outcome.exit_price_usd, 0);
+  const service = new BacktestService({ dataDir });
+  const ids = getProfile("trial-6").strategyIds;
+  const comparison = await service.compare({ strategies: ids, symbol: "ONCHAIN" });
+  assert.equal(comparison.results.length, 6);
+  for (const id of ids) {
+    const result = await service.backtestSymbol({ strategy: id });
+    assert.equal(result.strategy, id);
+    assert.equal(result.replayType, "event-replay");
+    if (["trial6_accumulation", "trial6_pullback"].includes(id)) assert.equal(result.status, "insufficient-data");
+    else assert.equal(result.trades[0].exitPrice, 0);
+  }
+});

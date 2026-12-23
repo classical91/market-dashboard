@@ -1058,6 +1058,21 @@ class BacktestService {
     }
   }
 
+  replayEvents(strategy) {
+    const solana = strategy.id.startsWith("trial6_");
+    const dataset = loadEventDataset(this.dataDir, solana ? "trial6_solana" : BANANAGUN_STRATEGY_ID);
+    const events = solana ? dataset.events.filter(e => e.chain === "solana" && e.safety_observed_at &&
+      Date.parse(e.safety_observed_at) <= Date.parse(e.signal_timestamp)) : dataset.events;
+    const result = replayBananaGunEvents({ events, dataSource: dataset.path, strategy,
+      config: solana ? { gasUsd: 0.02, failedTxGasUsd: 0.02, slippagePct: 0.02, mevPenaltyPct: 0.005, failedTxPct: 0.002 } : {} });
+    if (solana && result.trades.length === 0) {
+      result.status = "insufficient-data";
+      result.dataset.reason = strategy.id === "trial6_accumulation" ? "Verified tracked-address observations required" :
+        "No completed Solana observations passed all filters";
+    }
+    return result;
+  }
+
   async backtestSymbol({
     includeChart = false,
     symbol,
@@ -1083,11 +1098,8 @@ class BacktestService {
     // it, not after. run() validates again — it is also called directly.
     assertValidExecutionMode(executionMode);
     if (resolved && typeof resolved === "object") assertValidOptions(resolved, options);
-    if (resolved && resolved.id === BANANAGUN_STRATEGY_ID) {
-      const dataset = loadEventDataset(this.dataDir, BANANAGUN_STRATEGY_ID);
-      const result = dataset.status === "available"
-        ? replayBananaGunEvents({ events: dataset.events, dataSource: dataset.path })
-        : replayBananaGunEvents({ events: [], dataSource: dataset.path });
+    if (resolved?.supportsEventReplay) {
+      const result = this.replayEvents(resolved);
       return record && result.status === "ok" ? this.recordExperiment(result, { notes }) : result;
     }
     const candles = await this.getCandles(symbol, interval);
@@ -1163,11 +1175,8 @@ class BacktestService {
     const rows = [];
     for (const id of ids) {
       let result;
-      if (id === BANANAGUN_STRATEGY_ID) {
-        const dataset = loadEventDataset(this.dataDir, BANANAGUN_STRATEGY_ID);
-        result = dataset.status === "available"
-          ? replayBananaGunEvents({ events: dataset.events, dataSource: dataset.path })
-          : replayBananaGunEvents({ events: [], dataSource: dataset.path });
+      if (getStrategy(id).supportsEventReplay) {
+        result = this.replayEvents(getStrategy(id));
       } else {
         result = await this.run({
           symbol,

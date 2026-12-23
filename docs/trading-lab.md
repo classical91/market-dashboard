@@ -1558,3 +1558,61 @@ and these short samples cover different calendar spans at each interval.
 No automatic promotion occurs. A new review is required before enabling
 a paper runner. Pine files are signal references with TradingView fill and
 indicator differences. Banana Gun remains a separate event replay.
+
+### Archiving and reactivating trials
+
+The app starts with Trial 1 archived unless a saved preference exists. The
+Accounts page lists archived trials under **Archived trials**. Select a trial
+and use **Reactivate trial** or **Archive trial** with the admin key. The
+admin endpoint accepts a boolean `archived` at
+`POST /api/trading-lab/profiles/:id/archive`. It saves the selection in
+`trading-lab/trial-archive.json` under the persistent data directory.
+
+Archived accounts reject entries and resets. The demo loop still handles
+stops, targets and strategy exits. Reactivation preserves the account and
+its risk limits. The history, strategy rules and chart links remain available.
+Historical chart candles still depend on Binance availability.
+
+### Trial 5 — technical strategy retests
+
+The validation table puts each of the four original strategies above its
+three variants. Run `node scripts/trial-four.js /tmp/binance-archive trial-5`
+to reproduce the results in a new output file. The same four windows, 20
+markets, three intervals and validation criteria as Trial 4 apply. Trial 5
+also requires peak-to-trough equity drawdown below 10% in every baseline
+market window. The controls share the same sizing and cost assumptions.
+These short, correlated windows provide limited evidence. One paper account
+shares its risk budget across markets in forward operation.
+
+Only the 4h Donchian retest passed among the variants. It waits one candle
+after a fresh breakout for a touch and a close beyond the original boundary.
+Its 77 validation trades averaged +0.269R after baseline costs and +0.235R
+with stress costs. The original control averaged +0.279R over 166 trades.
+It remains archived. The retest uses a $10,000 virtual balance and the same
+risk limits as Trial 3. Other variants are replay only. TradingView scripts
+are signal references and can differ in fills, sizing and indicator seeds.
+
+### Trial 6 — Solana observation and event replay
+
+Every five minutes the observer samples up to one new Solana pool from
+GeckoTerminal, choosing the most liquid eligible pool in the response,
+at most ten minutes old. It tracks at most 16 active samples. Pool age
+is a proxy for token age. At 20–32 minutes it records the price, liquidity,
+change and volume. Pools below $75,000 skip screening. Higher liquidity
+candidates need a RugCheck report, acceptable holder concentration and risk,
+zero reported transfer fee, and a Jupiter $100 USDC round-trip quote worth
+at least $95. These are screening heuristics. A route can fail in practice.
+There is no wallet, signing, paid AI or order submission.
+
+The observer records the first pool price observed 30–40 minutes after
+entry, including a quoted zero. Missing observations are counted as
+incomplete. Survivorship and sampling bias are possible. Archive Trial 6
+to pause polling. State and completed events persist in `observer.json` and
+`candidates.jsonl` under `trading-lab/event-replay/trial6_solana/`.
+Counters include rejected candidates. The six strategies replay the same
+observations with simulated costs per side of $0.02 gas, 2% slippage, 0.5%
+MEV and a 0.2% failure allowance. The score is 100 minus the normalized risk
+score when a round-trip route qualifies, zero otherwise. Replay requires
+a score of 75 or higher. No strategy places trades. BG 03 needs externally
+verified tracked-address counts and timestamps. Public pool volume cannot
+identify specific buyers, so it remains unscored without those observations.

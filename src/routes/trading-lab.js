@@ -94,7 +94,7 @@ function createTradingLabRouter({
   // The strategies the backtester can run. Public: it is a static catalogue,
   // and the UI needs it to populate the selector before any admin key exists.
   router.get("/strategies", (req, res) => {
-    res.json({ default: DEFAULT_STRATEGY_ID, profiles: PROFILES, strategies: listStrategies() });
+    res.json({ default: DEFAULT_STRATEGY_ID, profiles: tradingLabService.profiles?.() || PROFILES, strategies: listStrategies() });
   });
 
   // ── Research history ──────────────────────────────────────────────────────
@@ -440,6 +440,11 @@ function createTradingLabRouter({
   // ── Mutations ─────────────────────────────────────────────────────────────
   // Admin-gated like every other state-changing route: a public deploy must
   // not let anonymous visitors write to the trading ledger.
+
+  router.post("/profiles/:id/archive", requireAdmin, asyncRoute(async (req, res) => {
+    tradingLabService.archive.set(req.params.id, req.body?.archived);
+    res.json({ profiles: tradingLabService.profiles() });
+  }));
 
   router.post("/positions", requireAdmin, asyncRoute(async (req, res) => {
     const body = req.body || {};
