@@ -2,13 +2,14 @@
   "use strict";
 
   var STORAGE_KEY = "market_command_bot_commands";
-  var COLLAPSED_KEY = "market_command_bot_commands_collapsed";
   var UNGROUPED = "Untitled bot";
   var state = {
     commands: [],
     search: "",
     editingId: null,
-    collapsed: {},
+    // Bot groups opened during this visit. Deliberately not persisted: every
+    // group starts collapsed on page load.
+    expanded: {},
   };
   var toastTimer = null;
   var confirmResolve = null;
@@ -38,24 +39,6 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.commands));
     } catch {
       // Storage full or blocked — the server copy still has it.
-    }
-  }
-
-  function loadCollapsed() {
-    try {
-      var parsed = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]");
-      state.collapsed = {};
-      (Array.isArray(parsed) ? parsed : []).forEach(function (name) { state.collapsed[name] = true; });
-    } catch {
-      state.collapsed = {};
-    }
-  }
-
-  function saveCollapsed() {
-    try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(Object.keys(state.collapsed)));
-    } catch {
-      // Cosmetic preference only.
     }
   }
 
@@ -206,6 +189,8 @@
     if (index >= 0) state.commands[index] = entry;
     else state.commands.unshift(entry);
 
+    // Open the saved command's group so the result is visible.
+    state.expanded[groupName(entry)] = true;
     saveCommands();
     closeForm();
     toast(editing ? "Command updated." : "Command saved.", "success");
@@ -410,7 +395,7 @@
   }
 
   function groupHtml(name, items) {
-    var collapsed = state.collapsed[name] && !state.search;
+    var collapsed = !state.expanded[name] && !state.search;
     var addTitle = name === UNGROUPED ? "" : name;
     return (
       '<div class="bot-folder-group' + (collapsed ? " collapsed" : "") + '">' +
@@ -456,9 +441,8 @@
   }
 
   function toggleGroup(name) {
-    if (state.collapsed[name]) delete state.collapsed[name];
-    else state.collapsed[name] = true;
-    saveCollapsed();
+    if (state.expanded[name]) delete state.expanded[name];
+    else state.expanded[name] = true;
     render();
   }
 
@@ -490,7 +474,6 @@
 
   function init() {
     loadCommands();
-    loadCollapsed();
     $("botCommandForm").addEventListener("submit", upsertCommand);
     $("newCommandBtn").addEventListener("click", function () { openNewForm(""); });
     $("resetCommandBtn").addEventListener("click", closeForm);

@@ -176,7 +176,7 @@ test("Intelligent Portal and Settings are the only featured sidebar items", () =
 });
 
 test("Trading and tools section has one copy of every item in the requested order", () => {
-  const labels = ["Bot Commands", "Market Glossary", "Settings"];
+  const labels = ["AI/Bot Commands", "Market Glossary", "Settings"];
   let cursor = sidebar.indexOf("var tools");
   for (const label of labels) {
     const next = sidebar.indexOf(`label: "${label}"`, cursor);

@@ -278,7 +278,7 @@
       children: [
         {
           href: "https://market-dashboard-production-b2f4.up.railway.app/bot-commands.html",
-          label: "Bot Commands",
+          label: "AI/Bot Commands",
           newTab: false,
         },
         { href: "https://docs.openclaw.ai/cli", label: "OpenClaw CLI" },
