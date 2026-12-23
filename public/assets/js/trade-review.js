@@ -41,6 +41,12 @@
     return { tf, start: Math.max(0, start - pad), end: Math.min(now, end + pad) };
   }
 
+  // What an account opens on: its newest open trade, or its newest closed one.
+  // Expects trades sorted oldest first.
+  function defaultTrade(trades) {
+    return trades.filter(trade => !trade.closedAt).at(-1) || trades.at(-1);
+  }
+
   function stamp(at) {
     return Number.isFinite(Date.parse(at)) ? new Date(at).toISOString().slice(0, 19).replace("T", " ") : "Time unavailable";
   }
@@ -74,7 +80,7 @@
       (trade.rMultiple == null ? "Closed" : trade.rMultiple + "R · Closed") : (trade.remainingSize == null ? "Open" : "Open · " + trade.remainingSize + " remaining"),
     pnl > 0 ? "tl-up" : pnl < 0 ? "tl-down" : "");
   }
-  const api = { barIndex, executions, paperWindow, stamp, render };
+  const api = { barIndex, executions, paperWindow, defaultTrade, stamp, render };
   if (typeof module !== "undefined") module.exports = api;
   else window.TradeReview = api;
 })();

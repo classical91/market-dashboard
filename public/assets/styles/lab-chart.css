@@ -82,3 +82,33 @@
 @media(max-width:1024px) { #lab-chart { scroll-margin-top: 118px; } }
 /* The page's own account menu does this job; fullscreen is where it is out of reach. */
 #lab-chart:not(:fullscreen) #lc-account { display: none; }
+
+/* Account performance, above the trade chart. */
+#lab-equity {
+  border: 1px solid #233044; border-radius: 12px; overflow: hidden; margin-bottom: 16px;
+  background: #07090f; color: #cbd6e6; font: 12px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.le-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 14px 4px; }
+.le-group { display: flex; padding: 3px; gap: 2px; border-radius: 8px; background: #1b1f27; }
+#lab-equity button {
+  height: 28px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent;
+  color: #aeb7c4; font: 600 12px system-ui; cursor: pointer;
+}
+#lab-equity button:hover { color: #fff; }
+#lab-equity button[aria-pressed=true] { background: #3a404b; color: #fff; }
+#lab-equity button:focus-visible { outline: 2px solid #6eadff; outline-offset: 1px; }
+#lab-equity .le-expand { display: inline-flex; align-items: center; height: 34px; border: 1px solid #2c333f; }
+#lab-equity .le-expand[hidden] { display: none; }
+.le-range { margin-right: auto; padding-left: 4px; color: #96a8c2; font-size: 11px; }
+.le-stage { position: relative; height: clamp(260px, 36vh, 420px); }
+#lab-equity:fullscreen { display: flex; flex-direction: column; border-radius: 0; }
+#lab-equity:fullscreen .le-stage { flex: 1; height: auto; }
+#le-plot, .le-message { position: absolute; inset: 0; }
+.le-legend { position: absolute; z-index: 2; top: 8px; left: 14px; padding: 2px 6px; background: #07090fcc; pointer-events: none; }
+.le-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: #1fa88c; }
+.le-legend strong { color: #26c2a2; }
+.le-legend[data-tone=down] i { background: #f23645; }
+.le-legend[data-tone=down] strong { color: #ff5a67; }
+.le-legend small { color: #96a8c2; }
+.le-message { display: grid; place-items: center; z-index: 3; padding: 20px; text-align: center; background: #07090f; }
+.le-message:empty { display: none; }

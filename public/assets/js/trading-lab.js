@@ -417,7 +417,7 @@
 
         return (
           '<article class="tl-account-card tl-acct' + selected + (runner.enabled ? " tl-acct--live" : "") +
-          '" data-strategy="' + escapeHtml(account.id) + '" tabindex="0">' +
+          '" data-strategy="' + escapeHtml(account.id) + '" tabindex="0" title="Open ' + escapeHtml(account.name) + ' on the trade chart">' +
           '<div class="tl-account-body">' +
           '<div class="tl-account-head"><span>' + escapeHtml(account.name) + "</span></div>" +
           '<div class="' + accountStatusClass(account) + '">' +
@@ -822,6 +822,38 @@
     }).join("") + "</dl>";
   }
 
+  /* The strategy behind the chart: what it does, then the script itself. It is
+     redrawn only when the account changes, so a refresh cannot close the script
+     or lose the reader's place in it. */
+  var guideEl = document.getElementById("tl-strategy-guide");
+  var guideStrategyId = "";
+
+  function renderStrategyGuide(detail) {
+    if (!guideEl || guideStrategyId === detail.id) return;
+    guideStrategyId = detail.id;
+    guideEl.hidden = false;
+    guideEl.innerHTML =
+      '<div class="de-card-title">How ' + escapeHtml(detail.name || detail.id) + " trades</div>" +
+      '<div class="de-card-note">' + escapeHtml(detail.description || detail.shortDescription || "") + "</div>" +
+      renderRules(detail.rules) +
+      '<div class="tl-script-head"><strong>Pine Script</strong>' +
+      (detail.supportsBacktest
+        ? '<button class="tl-activity-btn" type="button" data-copy-pine="' + escapeHtml(detail.id) + '">Copy Pine Script</button>'
+        : "") + "</div>" +
+      '<pre class="tl-script" tabindex="0" aria-label="Pine Script source">' +
+      (detail.supportsBacktest ? "Loading script…" : "No Pine Script: this strategy trades live event data, which TradingView candles cannot replay.") +
+      "</pre>";
+    if (!detail.supportsBacktest) return;
+    var source = guideEl.querySelector(".tl-script");
+    fetchPine(detail.id)
+      .then(function (text) { source.textContent = text; })
+      .catch(function (err) {
+        source.textContent = err.message + ". Press Refresh to try again.";
+        // Let the next refresh retry, unless another account took over.
+        if (guideStrategyId === detail.id) guideStrategyId = "";
+      });
+  }
+
   function renderMarketRead(runner) {
     var read = runner.marketRead || {};
     var specific = runner.strategyRead || {};
@@ -999,10 +1031,15 @@
     return Promise.all([
       getJson(
         "/api/trading-lab/strategy-accounts/" + strategyId +
-          "?limit=50&min_trades=" + encodeURIComponent(currentRegimeMinTrades()),
+          "?limit=" + (window.LabEquity ? 1000 : 50) + "&min_trades=" + encodeURIComponent(currentRegimeMinTrades()),
       ).then(function (detail) {
         if (strategyId !== encodeURIComponent(currentStrategy())) return;
+        // The performance curve needs the long history; the trade list and the
+        // table stay at the latest 50.
+        if (window.LabEquity) window.LabEquity.set(detail);
+        detail.history = (detail.history || []).slice(0, 50);
         if (window.LabChart) window.LabChart.setPaper(detail, inProfile(strategyAccounts));
+        renderStrategyGuide(detail);
         renderPositions(detail.openPositions);
         renderMetrics(detail.metrics);
         renderHistory(detail.history);
@@ -2192,16 +2229,20 @@
     return copied ? Promise.resolve() : Promise.reject(new Error("Clipboard unavailable"));
   }
 
+  function fetchPine(strategyId) {
+    return fetch("/pine/" + encodeURIComponent(strategyId) + ".pine", { credentials: "same-origin" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("Pine Script is unavailable for this strategy");
+        return response.text();
+      });
+  }
+
   function copyPineScript(button) {
     var strategyId = button.dataset.copyPine;
     var original = button.textContent;
     button.disabled = true;
     button.textContent = "Copying...";
-    fetch("/pine/" + encodeURIComponent(strategyId) + ".pine", { credentials: "same-origin" })
-      .then(function (response) {
-        if (!response.ok) throw new Error("Pine Script is unavailable for this strategy");
-        return response.text();
-      })
+    fetchPine(strategyId)
       .then(copyText)
       .then(function () { button.textContent = "Copied"; })
       .catch(function (err) {
@@ -2216,6 +2257,12 @@
       });
   }
 
+  // The whole card opens the account's chart, which starts on its open trade.
+  function openTrades(strategyId) {
+    selectStrategy(strategyId);
+    window.location.href = "/trading-lab-trades.html?strategy=" + encodeURIComponent(strategyId);
+  }
+
   if (strategyAccountsEl) strategyAccountsEl.addEventListener("click", function (event) {
     var pineButton = event.target.closest("[data-copy-pine]");
     if (pineButton) {
@@ -2228,9 +2275,13 @@
       return;
     }
     var card = event.target.closest("[data-strategy]");
-    if (event.target.closest("a, details") || !card || !card.dataset.strategy || card.dataset.strategy === currentStrategy()) return;
-    selectStrategy(card.dataset.strategy);
-    refresh();
+    if (event.target.closest("a, details") || !card || !card.dataset.strategy) return;
+    openTrades(card.dataset.strategy);
+  });
+
+  if (guideEl) guideEl.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-copy-pine]");
+    if (button) copyPineScript(button);
   });
 
   // "toggle" does not bubble, so it is caught on the way down.
@@ -2244,8 +2295,7 @@
     // Only the card itself: Enter on a button or link inside it is theirs.
     if (!card.matches("[data-strategy]") || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
-    selectStrategy(card.dataset.strategy);
-    refresh();
+    openTrades(card.dataset.strategy);
   });
 
   if (profileTabs) {

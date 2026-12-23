@@ -326,6 +326,13 @@ test("every candle-backtest account offers a Pine Script copy action", () => {
   assert.match(js, /navigator\.clipboard\.writeText/);
 });
 
+test("a card opens its account's chart, with the strategy explained and its script below", () => {
+  const js = read("public/assets/js/trading-lab.js");
+  assert.match(js, /window\.location\.href = "\/trading-lab-trades\.html\?strategy="/);
+  assert.match(js, /renderStrategyGuide\(detail\)/);
+  assert.match(read("public/trading-lab-trades.html"), /id="tl-strategy-guide"/);
+});
+
 test("zero trades can never be confused with a dead runner", () => {
   const js = read("public/assets/js/trading-lab.js");
   const css = read("public/assets/styles/trading-lab.css");
