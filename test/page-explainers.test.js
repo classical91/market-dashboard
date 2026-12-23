@@ -12,7 +12,10 @@ function read(relativePath) {
 const pages = [
   ["public/ai-analysis.html", 'id="aia-log"'],
   ["public/layout-analysis.html", 'id="aia-log"'],
-  ["public/trading-lab.html", 'id="tl-history-tbody"'],
+  ["public/trading-lab.html", 'id="tl-metrics"'],
+  ["public/trading-lab-backtest.html", 'id="tl-bt-compare-result"'],
+  ["public/trading-lab-trades.html", 'id="tl-history-tbody"'],
+  ["public/trading-lab-market.html", 'id="tl-regime-matrix"'],
   ["public/signal-diagnostics.html", 'id="sd-legacy-books"'],
   ["public/pattern-scanner.html", 'class="ps-beta-section"'],
   ["public/pattern-scanner-trades.html", 'id="ps-grid"'],

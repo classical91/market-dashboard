@@ -302,6 +302,8 @@
     if (path === "/cross-market-oi.html" || path === "/rsi-matrix.html") return "/";
     if (path === "/index.html" || path === "/overview-v1.html") return "/overview-v1";
     if (path === "/trade-notes.html") return "/pattern-scanner-trades.html";
+    // The Backtest Lab pages share one sidebar entry; the Lab menu does the rest.
+    if (/^\/trading-lab-(backtest|trades|market)\.html$/.test(path)) return "/trading-lab.html";
     // Single-concept and topic explainer pages belong to the Market Glossary.
     if (path === "/concept.html" || path === "/topic.html") return "/indicators.html";
     if (path === "/qa" || path === "/knowledge-base") return "/qa.html";

@@ -25,25 +25,78 @@
 
 /* ── Test profiles ──────────────────────────────────────── */
 
-.tl-profiles { margin-bottom: 16px; }
-.tl-profile-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The Lab menu and the profile switcher share one bar. It stays in reach while
+   the page scrolls; on narrow screens only the menu row does, below the site's
+   own sticky top bar. */
+.lab-bar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  margin-bottom: 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.lab-nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.lab-nav::-webkit-scrollbar { display: none; }
+.lab-nav a {
+  flex: none;
+  padding: 14px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.lab-nav a:hover { color: var(--text); }
+.lab-nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--blue); }
+.lab-nav a:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.alpha-review-mode .lab-bar { display: none; }
+
+.tl-profile-tabs { display: flex; gap: 6px; }
 .tl-profile-tab {
-  flex: 1 1 200px;
-  display: grid;
-  gap: 2px;
-  padding: 10px 14px;
-  text-align: left;
+  min-height: 36px;
+  padding: 0 14px;
   font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
   color: var(--muted);
   background: transparent;
   border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
 }
-.tl-profile-tab strong { font-size: 14px; color: var(--text); }
-.tl-profile-tab span { font-size: 12px; }
-.tl-profile-tab[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-bg); }
+.tl-profile-tab:hover { color: var(--text); }
+.tl-profile-tab[aria-pressed="true"] { color: var(--text); border-color: var(--blue); background: var(--blue-bg); }
 .tl-profile-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+@media (max-width: 1024px) { .lab-bar { top: 56px; } }
+@media (max-width: 700px) {
+  .lab-bar { display: contents; }
+  .lab-nav {
+    position: sticky;
+    top: 56px;
+    z-index: 90;
+    gap: 0;
+    margin: 0 -16px 12px;
+    padding: 0 8px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .lab-nav a { padding: 12px 9px; }
+  .tl-profile-tabs { min-height: 44px; margin-bottom: 14px; }
+  .tl-profile-tab { flex: 1; min-height: 44px; }
+}
+
+.tl-profile-summary { margin-bottom: 16px; }
+.de-card + .de-toolbar,
+.tl-activity-shell + .de-toolbar { margin-top: 20px; }
 .tl-profile-summary p { margin: 10px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .tl-profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 
@@ -1266,6 +1319,8 @@
   cursor: pointer;
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
+
+a.tl-activity-btn { display: grid; place-items: center; box-sizing: border-box; text-decoration: none; }
 
 .tl-activity-btn:hover,
 .tl-activity-btn:focus-visible {

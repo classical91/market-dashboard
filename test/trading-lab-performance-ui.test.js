@@ -18,7 +18,8 @@ function read(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
 }
 
-const html = read("public/trading-lab.html");
+const html = read("public/trading-lab-backtest.html");
+const chart = read("public/assets/js/lab-chart.js");
 const js = read("public/assets/js/trading-lab.js");
 const css = read("public/assets/styles/trading-lab.css");
 const panel = read("public/assets/js/performance-panel.js");
@@ -200,7 +201,8 @@ test("the Backtest Lab controls are all still there", () => {
     "tl-bt-result",
     "tl-bt-compare-result",
   ]) {
-    assert.ok(html.includes(`id="${id}"`), `the ${id} control is gone`);
+    // The symbol and timeframe pickers belong to the chart the page mounts.
+    assert.ok((html + chart).includes(`id="${id}"`), `the ${id} control is gone`);
   }
   assert.match(js, /options:\s*selectedOptions\(\)/);
   assert.match(js, /executionMode: btMode\.value/);

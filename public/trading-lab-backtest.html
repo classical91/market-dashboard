@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Backtest &middot; Backtest Lab &middot; Market Command</title>
+  <script src="/assets/js/settings.js"></script>
+  <link rel="stylesheet" href="/assets/styles/command.css" />
+  <link rel="stylesheet" href="/assets/styles/ai-analysis.css" />
+  <link rel="stylesheet" href="/assets/styles/decision.css" />
+  <link rel="stylesheet" href="/assets/styles/trading-lab.css" />
+  <link rel="stylesheet" href="/assets/styles/lab-chart.css" />
+</head>
+<body>
+<div class="app">
+  <aside class="cmd-sidebar"></aside>
+  <main class="cmd-main">
+
+    <div class="cmd-page-header">
+      <div>
+        <div class="cmd-page-title">Backtest Lab</div>
+        <div class="cmd-page-subtitle">Replay a strategy over past candles.</div>
+      </div>
+    </div>
+
+    <div class="lab-bar" id="lab-bar" data-profiles></div>
+
+    <div class="aia-notice" id="tl-notice" style="display:none"></div>
+
+    <section id="lab-chart" data-mode="backtest" aria-label="Market and backtest chart"></section>
+
+    <div class="de-card">
+      <div class="de-card-title">Backtest</div>
+      <div class="de-card-note">Replays historical candles through the same paper-trading engine, so a backtest and a forward paper run agree by construction. Entries fill at the signalling bar's close, and when one bar contains both the stop and a target the stop is taken &mdash; results are pessimistic by design.</div>
+      <div class="de-toolbar">
+        <select class="aia-select" id="tl-bt-strategy" title="Which strategy to replay"></select>
+        <select class="aia-select" id="tl-bt-mode" title="Which exit rules the replay uses">
+          <option value="shared" selected>Shared execution</option>
+          <option value="native">Native strategy exits</option>
+          <option value="demo">Same as demo account (strategy decides)</option>
+        </select>
+        <select class="aia-select" id="tl-bt-costs" title="Fees and slippage applied to every fill">
+          <option value="baseline" selected>Baseline costs (0.06% fee + 0.02% slippage)</option>
+          <option value="stress">Stress costs (0.10% fee + 0.05% slippage)</option>
+          <option value="frictionless">Frictionless (diagnostic only)</option>
+        </select>
+        <button class="aia-run-btn" type="button" id="tl-bt-run">Run backtest</button>
+        <button class="aia-run-btn" type="button" id="tl-bt-compare" title="Run every strategy in this profile over the same symbol, interval and candles">Compare strategies</button>
+      </div>
+      <div class="de-card-note" id="tl-bt-strategy-note"></div>
+      <div class="de-toolbar" id="tl-bt-options" hidden></div>
+      <div id="tl-bt-result"><div class="de-empty">No backtest run yet.</div></div>
+    </div>
+
+    <div class="de-card">
+      <div class="de-card-title">Strategy Comparison</div>
+      <div class="de-card-note">Every strategy in the selected profile replayed over the same symbol, interval and candles. Backtest only &mdash; nothing here changes what the live scanner runs.</div>
+      <div id="tl-bt-compare-result"><div class="de-empty">No comparison run yet.</div></div>
+    </div>
+
+    <details class="aia-how aia-how--footer" open>
+      <summary>&#8505;&#65039; How this page works</summary>
+      <div class="aia-how-body">
+        <ol class="aia-how-steps">
+          <li><strong>Choose a market and timeframe.</strong> Set them above the chart, which shows live Binance spot candles until a run finishes.</li>
+          <li><strong>Run a backtest or comparison.</strong> Historical replays use disposable ledgers, so they never change demo balances or live-scanner eligibility.</li>
+          <li><strong>Inspect the trades.</strong> The finished run replaces the live chart. Select a trade or click its candle to see the fills.</li>
+        </ol>
+        <ul class="aia-how-notes">
+          <li><strong>AI use: No.</strong> Strategy signals, account metrics, regime tables, and backtests are produced by deterministic rules and calculations.</li>
+        </ul>
+      </div>
+    </details>
+
+    <footer>Backtest Lab &mdash; <a href="/decision.html">Decision Engine</a> &mdash; <a href="/directional-bias.html">Directional Bias</a> &mdash; <a href="/">Overview</a></footer>
+
+  </main>
+</div>
+<script src="/assets/js/sidebar.js"></script>
+<script src="/assets/js/lab-nav.js"></script>
+<script src="/assets/js/admin-key.js"></script>
+<script src="/assets/js/performance-panel.js"></script>
+<script src="/assets/js/market-timeframes.js"></script>
+<script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
+<script src="/assets/js/trade-review.js"></script>
+<script src="/assets/js/lab-chart.js"></script>
+<script src="/assets/js/aggr-flow.js"></script>
+<script src="/assets/js/trading-lab.js"></script>
+</body>
+</html>
