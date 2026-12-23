@@ -786,7 +786,10 @@ the amount risked.
 ### Demo-mode replay
 
 `executionMode: "demo"` replays the live demo contract: the strategy's own stop,
-target and exits, with only account safety limits able to refuse a trade. The
+target and exits, with only account safety limits able to refuse a trade. One of
+those limits, in the demo accounts and in this replay alike, is running out of
+money: at zero equity or below an account opens nothing new (`OUT_OF_FUNDS`),
+while trades already open run to their own exits. The
 other two modes still apply the checklist and edge gate. A strategy that exports
 `managePosition` now has it applied by the live runner too, and
 `test/trading-profiles.test.js` asserts that the runner and the replay produce

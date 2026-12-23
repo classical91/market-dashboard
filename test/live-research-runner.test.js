@@ -950,3 +950,38 @@ test("an execution fault reports ERROR, never a risk refusal", async () => {
   assert.notEqual(status.runnerStatus, "BLOCKED_BY_RISK", "a crash must not be reported as a risk decision");
   assert.match(status.currentIntent.reason, /ledger exploded/);
 });
+
+test("an account that runs out of money opens nothing new but still closes what it holds", async () => {
+  const lab = tempLab();
+  const ledger = lab.strategyLedger("smc_v1");
+  const enter = (symbol) => lab.executeLiveResearch({
+    strategyId: "smc_v1", symbol, direction: "LONG", entryPrice: 100, atr: 2, state: { ...TRADEABLE_STATE },
+  });
+  const drain = (balance) => {
+    const account = ledger.getAccount();
+    account.balance = balance;
+    ledger.saveAccount(account);
+  };
+
+  drain(1);
+  assert.ok((await enter("BTCUSDT")).opened, "a dollar left is still an account");
+
+  drain(0);
+  const refused = await enter("ETHUSDT");
+  assert.equal(refused.opened, null);
+  assert.equal(refused.accountSafety.code, "OUT_OF_FUNDS");
+  assert.equal(refused.refusedValidSignal, true);
+
+  const [position] = ledger.getOpenPositions();
+  await ledger.closePosition(position.id, { exitPrice: 110, reason: "TARGET" });
+  assert.equal(ledger.getOpenPositions().length, 0);
+  assert.ok(ledger.getRiskState().equity > 0, "a winning exit puts money back");
+  assert.ok((await enter("ETHUSDT")).opened);
+
+  // Judged on equity: an open loss bigger than the balance counts too.
+  const [losing] = ledger.getOpenPositions();
+  const positions = ledger.getPositions();
+  positions.find((one) => one.id === losing.id).unrealizedPnl = -1e6;
+  ledger.savePositions(positions);
+  assert.equal((await enter("SOLUSDT")).accountSafety.code, "OUT_OF_FUNDS");
+});

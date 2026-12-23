@@ -23,6 +23,7 @@
 //
 // Only facts about the ACCOUNT, never opinions about the setup:
 //
+//   * no money left (equity at or below zero)
 //   * a breached daily or weekly loss limit
 //   * a consecutive-loss streak
 //   * the open-position cap
@@ -47,6 +48,7 @@
 // Codes are stable strings so a dashboard can group refusals without parsing
 // prose.
 const SAFETY_CODES = Object.freeze({
+  OUT_OF_FUNDS: "OUT_OF_FUNDS",
   DAILY_LOSS_LIMIT: "DAILY_LOSS_LIMIT",
   WEEKLY_LOSS_LIMIT: "WEEKLY_LOSS_LIMIT",
   CONSECUTIVE_LOSSES: "CONSECUTIVE_LOSSES",
@@ -71,7 +73,14 @@ function refuse(code, reason) {
 function checkAccountSafety({ riskState, config, symbol = null, openSymbols = [] }) {
   const state = riskState || {};
 
-  // Loss limits first: a breached limit means the account should not be
+  // Position size comes from the configured account size, not from what is
+  // left, so without this an account keeps trading money it no longer has.
+  // Only entries stop: positions already open still run to their own exits.
+  if (Number.isFinite(state.equity) && state.equity <= 0) {
+    return refuse(SAFETY_CODES.OUT_OF_FUNDS, "Account is out of money, so it takes no new trades");
+  }
+
+  // Loss limits next: a breached limit means the account should not be
   // trading at all, whatever the geometry looks like.
   if (Number(state.dailyLossPct) >= config.dailyLossLimitPct) {
     return refuse(
