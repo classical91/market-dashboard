@@ -345,13 +345,30 @@
           escapeHtml(refused.direction + " " + refused.symbol) + " — " + escapeHtml(refused.reason || "") +
           "</div>"
         : "") +
+      "</div>"
+    );
+  }
+
+  /* The closed card's one-line version of the panel. An empty account must
+   * still be attributable without opening Details, so the counts and any
+   * failure stay on the face of the card. */
+  function runnerLine(runner) {
+    var c = runner.counters || {};
+    if (!runner.runnerCount) return '<div class="tl-acct-line">No demo runner</div>';
+    var count = function (value, noun) {
+      return Number(value || 0).toLocaleString() + " " + noun + (Number(value) === 1 ? "" : "s");
+    };
+    return (
+      '<div class="tl-acct-line">' + count(c.candlesProcessed, "candle") + " · " + count(c.signalsGenerated, "signal") +
+      (c.signalsBlockedByRisk ? ' · <b class="tl-acct-line--warn">' + count(c.signalsBlockedByRisk, "signal") + " blocked</b>" : "") +
+      (c.executionErrors ? ' · <b class="tl-acct-line--error">' + count(c.executionErrors, "error") + "</b>" : "") +
+      "</div>" +
       (runner.runnersErrored
         ? '<div class="tl-acct-refused tl-acct-refused--error">' +
           escapeHtml(String(runner.runnersErrored)) + " of " + escapeHtml(String(runner.runnerCount)) +
           " market runners are failing" + (runner.lastError ? ": " + escapeHtml(runner.lastError) : "") +
           "</div>"
-        : "") +
-      "</div>"
+        : "")
     );
   }
 
@@ -366,6 +383,10 @@
   // disable Mark to market for them. Derived from the same payload the cards
   // render, not from a second source that could disagree.
   var autonomousAccounts = {};
+
+  // Cards whose Details are open. The grid is rebuilt on every poll, so the
+  // choice has to live outside the markup or it would snap shut mid-read.
+  var openCardDetails = {};
 
   function renderStrategyAccounts(data) {
     var accounts = (data && data.accounts) || [];
@@ -398,8 +419,30 @@
           '<article class="tl-account-card tl-acct' + selected + (runner.enabled ? " tl-acct--live" : "") +
           '" data-strategy="' + escapeHtml(account.id) + '" tabindex="0">' +
           '<div class="tl-account-body">' +
-          '<div class="tl-account-head"><span>' + escapeHtml(account.name) + "</span>" +
-          '<small class="tl-acct-research">Research: ' + escapeHtml(String(account.status || "unknown").toUpperCase()) + "</small></div>" +
+          '<div class="tl-account-head"><span>' + escapeHtml(account.name) + "</span></div>" +
+          '<div class="' + accountStatusClass(account) + '">' +
+          accountStatusDot(account) + " LIVE DEMO: " + escapeHtml(statusLabel(runner.runnerStatus || "PAUSED")) +
+          "</div>" +
+          '<div class="tl-account-equity"><span>Equity</span><strong>' + (Number(s.equity) < 0 ? "-$" : "$") +
+          Math.abs(Number(s.equity || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
+          "</strong></div>" +
+          '<div class="tl-acct-intent"><span>Current intent</span><strong>' +
+          escapeHtml(intent.title || "Waiting for runner state") + "</strong></div>" +
+          '<div class="tl-account-metrics">' +
+          accountMetric("Net P&L", fmtUsd(netPnl), pnlClass(netPnl)) +
+          accountMetric("Win rate", traded ? s.winRate + "%" : "—") +
+          accountMetric("Expectancy", m.closedTrades ? (m.expectancyR > 0 ? "+" : "") + m.expectancyR + "R" : "—", pnlClass(m.expectancyR)) +
+          accountMetric("Trades", (s.totalTrades || 0) + " closed / " + (s.openPositions || 0) + " open") +
+          "</div>" +
+          runnerLine(runner) +
+          '<div class="tl-acct-actions">' +
+          '<a class="tl-activity-btn" href="/trading-lab-trades.html?strategy=' + encodeURIComponent(account.id) + '">See its trades</a>' +
+          '<button class="tl-activity-btn" type="button" data-activity-strategy="' + escapeHtml(account.id) + '">' +
+          "What is it doing?</button>" +
+          "</div>" +
+          '<details class="tl-acct-more"' + (openCardDetails[account.id] ? " open" : "") + "><summary>Details</summary>" +
+          '<div class="tl-acct-more-body">' +
+          '<small class="tl-acct-research">Research: ' + escapeHtml(String(account.status || "unknown").toUpperCase()) + "</small>" +
           // What the strategy IS, straight from registry metadata. Distinct
           // from Current intent below, which is what it is doing right now:
           // this line does not change between refreshes, and that difference
@@ -407,20 +450,12 @@
           (account.shortDescription
             ? '<p class="tl-acct-desc">' + escapeHtml(account.shortDescription) + "</p>"
             : "") +
-          '<div class="' + accountStatusClass(account) + '">' +
-          accountStatusDot(account) + " LIVE DEMO: " + escapeHtml(statusLabel(runner.runnerStatus || "PAUSED")) +
-          "</div>" +
-          '<div class="tl-account-equity"><span>Equity</span><strong>' + (Number(s.equity) < 0 ? "-$" : "$") +
-          Math.abs(Number(s.equity || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
-          "</strong></div>" +
           (autonomousAccounts[account.id]
             ? '<div class="tl-autonomous-banner">LIVE DEMO — AUTONOMOUS<small>Managed by ' +
               escapeHtml(ownerLabel(
                 ((account.openPositions || []).map(autonomousOwner).find(Boolean)) || "live-research",
               )) + " · the dashboard observes this experiment and cannot alter it</small></div>"
             : "") +
-          '<div class="tl-acct-intent"><span>Current intent</span><strong>' +
-          escapeHtml(intent.title || "Waiting for runner state") + "</strong></div>" +
           archiveLine(account) +
           (backtest
             ? '<div class="tl-backtest-summary"><span>LATEST HISTORICAL BACKTEST</span><strong>' +
@@ -431,20 +466,14 @@
               escapeHtml(fmtTime(backtest.createdAt)) + " · " + escapeHtml(backtest.id) + "</small></strong></div>"
             : '<div class="tl-backtest-summary tl-backtest-summary--empty"><span>LATEST HISTORICAL BACKTEST</span><strong>Not run yet</strong></div>') +
           '<div class="tl-account-metrics">' +
-          accountMetric("Net P&L", fmtUsd(netPnl), pnlClass(netPnl)) +
           accountMetric("Signal", escapeHtml(runner.currentSignal || "FLAT")) +
-          accountMetric("Win rate", traded ? s.winRate + "%" : "—") +
-          accountMetric("Expectancy", m.closedTrades ? (m.expectancyR > 0 ? "+" : "") + m.expectancyR + "R" : "—", pnlClass(m.expectancyR)) +
-          accountMetric("Trades", (s.totalTrades || 0) + " closed / " + (s.openPositions || 0) + " open") +
           "</div>" +
           statusPanel(runner) +
           '<div class="tl-acct-updated">Updated ' + escapeHtml(fmtAgo(runner.lastSuccessfulEvaluationAt)) + "</div>" +
           (account.supportsBacktest
             ? '<button class="tl-activity-btn" type="button" data-copy-pine="' + escapeHtml(account.id) + '">Copy Pine Script</button>'
             : "") +
-          '<a class="tl-activity-btn" href="/trading-lab-trades.html?strategy=' + encodeURIComponent(account.id) + '">See its trades</a>' +
-          '<button class="tl-activity-btn" type="button" data-activity-strategy="' + escapeHtml(account.id) + '">' +
-          "What is it doing?</button>" +
+          "</div></details>" +
           "</div></article>"
         );
       })
@@ -2199,10 +2228,16 @@
       return;
     }
     var card = event.target.closest("[data-strategy]");
-    if (event.target.closest("a") || !card || !card.dataset.strategy || card.dataset.strategy === currentStrategy()) return;
+    if (event.target.closest("a, details") || !card || !card.dataset.strategy || card.dataset.strategy === currentStrategy()) return;
     selectStrategy(card.dataset.strategy);
     refresh();
   });
+
+  // "toggle" does not bubble, so it is caught on the way down.
+  if (strategyAccountsEl) strategyAccountsEl.addEventListener("toggle", function (event) {
+    var card = event.target.closest("[data-strategy]");
+    if (card) openCardDetails[card.dataset.strategy] = event.target.open;
+  }, true);
 
   if (strategyAccountsEl) strategyAccountsEl.addEventListener("keydown", function (event) {
     var card = event.target;
