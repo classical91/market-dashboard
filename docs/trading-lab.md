@@ -42,7 +42,7 @@ follows, and records what happened so the next answer is better informed.
 | — | `src/services/trading/experiment-record.js` | New: turns a finished run into a research record. Pure. |
 | — | `src/services/trading/experiment-store.js` | New: where experiments are persisted. The seam a database would replace. |
 | `shadow_trader.py`, `alts_trader.py` | archived ledgers in `trading-lab.js` | Main / Shadow SMC / Alts remain readable as unattributed legacy history, but are read-only and receive no new positions, marks, closes or resets. |
-| `app.py`, `dashboard.py`, Flask routes | `src/routes/trading-lab.js`, `public/trading-lab.html` | Retired; Market Dashboard's Express + vanilla JS replaces them. |
+| `app.py`, `dashboard.py`, Flask routes | `src/routes/trading-lab.js`, `public/trading-lab*.html` | Retired; Market Dashboard's Express + vanilla JS replaces them. |
 
 ### Behaviour deliberately preserved
 
@@ -683,6 +683,25 @@ Two separations are deliberate:
 * **Behind an interface.** Routes and the backtester speak only
   `record` / `get` / `list` / `count`. Moving this to SQLite or Postgres later
   is a swap of one file, not a rewrite of the backtester.
+
+## Pages
+
+The Lab is four pages plus Signal Diagnostics, joined by the menu in
+`public/assets/js/lab-nav.js`.
+
+| Page | Panels |
+|---|---|
+| `/trading-lab.html` | Profile totals, strategy accounts, account activity, strategy metrics |
+| `/trading-lab-backtest.html` | Chart, backtest controls and result, strategy comparison |
+| `/trading-lab-trades.html` | Trade-review chart, open positions, closed trades |
+| `/trading-lab-market.html` | Market environment, regime analysis |
+| `/signal-diagnostics.html` | Signal sources, loop health, archived ledgers |
+
+The four Lab pages load the same `trading-lab.js`, which draws only the panels
+it finds and requests only the data they need. Backtest and Trades share one
+chart: `lab-chart.js` owns its markup, and `data-mode` on `#lab-chart` picks the
+controls. The chosen profile and account are remembered in the browser;
+`?strategy=<id>` opens any of the pages on that account and its profile.
 
 ## Test profiles
 

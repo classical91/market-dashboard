@@ -6,6 +6,7 @@
   border-radius: 12px;
   overflow: hidden;
   margin-bottom: 16px;
+  scroll-margin-top: 64px;
   font: 12px/1.45 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
@@ -74,8 +75,10 @@
 .tl-view-trade { background:#142c47; border:1px solid #295078; color:#9ccdff; padding:4px 9px; border-radius:5px; cursor:pointer; }
 .tl-view-trade:hover { background:#20416a; }
 @media(max-width:640px) {
-  #lab-chart { scroll-margin-top: 70px; }
   #lc-review { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #lc-review > div { padding:7px 9px; overflow-wrap:anywhere; }
   #lc-review small { font-size:10px; }
 }
+@media(max-width:1024px) { #lab-chart { scroll-margin-top: 118px; } }
+/* The page's own account menu does this job; fullscreen is where it is out of reach. */
+#lab-chart:not(:fullscreen) #lc-account { display: none; }

@@ -1,10 +1,13 @@
+// Shared by the Backtest Lab pages (Accounts, Backtest, Trades, Market). Each
+// page holds only its own panels, so anything that draws or wires a panel first
+// checks that the panel is there, and data no panel shows is not requested.
 (function () {
   "use strict";
 
   var notice = document.getElementById("tl-notice");
   var updatedEl = document.getElementById("tl-updated");
   var modeEl = document.getElementById("tl-mode");
-  var selectedAccountEl = document.getElementById("tl-selected-account");
+  var accountSelect = document.getElementById("tl-account-select");
   var refreshBtn = document.getElementById("tl-refresh-btn");
   var markBtn = document.getElementById("tl-mark-btn");
   var positionsTbody = document.getElementById("tl-positions-tbody");
@@ -39,7 +42,15 @@
   var profiles = [];
   var selectedProfileId = "";
   try { selectedProfileId = localStorage.getItem(PROFILE_KEY) || ""; } catch (err) { /* storage blocked */ }
-  var selectedStrategyId = "mindset_v1";
+  var STRATEGY_KEY = "tl-strategy";
+  // A ?strategy= link wins over the remembered account, and brings its profile
+  // with it once the profiles are known.
+  var linkedStrategyId = new URLSearchParams(window.location.search).get("strategy") || "";
+  var selectedStrategyId = linkedStrategyId;
+  try { selectedStrategyId = selectedStrategyId || localStorage.getItem(STRATEGY_KEY) || ""; } catch (err) { /* storage blocked */ }
+  selectedStrategyId = selectedStrategyId || "mindset_v1";
+  var activityStrategyId = "";
+  var accountOptions = "";
 
   function escapeHtml(str) {
     return String(str == null ? "" : str).replace(/[&<>"']/g, function (ch) {
@@ -85,6 +96,11 @@
     notice.textContent = "";
   }
 
+  function selectStrategy(id) {
+    selectedStrategyId = id;
+    try { localStorage.setItem(STRATEGY_KEY, id); } catch (err) { /* storage blocked */ }
+  }
+
   function currentStrategy() {
     return selectedStrategyId || "mindset_v1";
   }
@@ -114,6 +130,12 @@
 
   function setProfiles(list) {
     if (list && list.length) profiles = list;
+    var linked = profiles.filter(function (p) { return p.strategyIds.indexOf(linkedStrategyId) > -1; })[0];
+    if (linked) {
+      linkedStrategyId = "";
+      rememberProfile(linked.id);
+      selectStrategy(selectedStrategyId);
+    }
     var profile = currentProfile();
     if (profile) selectedProfileId = profile.id;
   }
@@ -126,10 +148,12 @@
       .map(function (p) {
         return (
           '<button type="button" class="tl-profile-tab" data-profile="' + escapeHtml(p.id) + '" aria-pressed="' +
-          (p.id === profile.id) + '"><strong>' + escapeHtml(p.name) + "</strong><span>" + escapeHtml(p.label) + "</span></button>"
+          (p.id === profile.id) + '" title="' + escapeHtml(p.label) + '">' + escapeHtml(p.name) + "</button>"
         );
       })
       .join("");
+
+    if (!profileSummary || !strategyAccounts.length) return;
 
     var closed = 0;
     var wins = 0;
@@ -145,7 +169,7 @@
       if (pnl > 0) ahead += 1;
     });
     profileSummary.innerHTML =
-      "<p>" + escapeHtml(profile.summary) + "</p>" +
+      "<p><strong>" + escapeHtml(profile.name + ": " + profile.label) + ".</strong> " + escapeHtml(profile.summary) + "</p>" +
       '<div class="tl-profile-stats">' +
       statTile("Backtesters", String(accounts.length)) +
       statTile("Closed trades", String(closed)) +
@@ -155,9 +179,14 @@
       "</div>";
   }
 
-  function chooseProfile(id) {
+  function rememberProfile(id) {
     selectedProfileId = id;
     try { localStorage.setItem(PROFILE_KEY, id); } catch (err) { /* storage blocked */ }
+  }
+
+  function chooseProfile(id) {
+    rememberProfile(id);
+    renderProfiles();
     renderBacktestStrategies();
     refresh();
   }
@@ -339,7 +368,6 @@
   var autonomousAccounts = {};
 
   function renderStrategyAccounts(data) {
-    if (!strategyAccountsEl) return;
     var accounts = (data && data.accounts) || [];
     autonomousAccounts = {};
     accounts.forEach(function (account) {
@@ -349,6 +377,7 @@
       if (live || holdsAutonomous) autonomousAccounts[account.id] = true;
     });
     syncAutonomousControls();
+    if (!strategyAccountsEl) return;
     if (!accounts.length) {
       strategyAccountsEl.innerHTML = '<div class="de-empty">No strategies registered.</div>';
       return;
@@ -413,6 +442,7 @@
           (account.supportsBacktest
             ? '<button class="tl-activity-btn" type="button" data-copy-pine="' + escapeHtml(account.id) + '">Copy Pine Script</button>'
             : "") +
+          '<a class="tl-activity-btn" href="/trading-lab-trades.html?strategy=' + encodeURIComponent(account.id) + '">See its trades</a>' +
           '<button class="tl-activity-btn" type="button" data-activity-strategy="' + escapeHtml(account.id) + '">' +
           "What is it doing?</button>" +
           "</div></article>"
@@ -440,6 +470,7 @@
   }
 
   function renderPositions(positions) {
+    if (!positionsTbody) return;
     var open = (positions || []).filter(function (p) { return p.status === "open"; });
     paperRows.open = open;
     if (!open.length) {
@@ -476,6 +507,7 @@
   }
 
   function renderMetrics(data) {
+    if (!metricsEl) return;
     var groups = (data && data.groups) || {};
     // By market and by timeframe are the two breakdowns a multi-market demo
     // account exists to produce: an account watching twenty pairs on 1h has an
@@ -713,6 +745,7 @@
   }
 
   function renderHistory(items) {
+    if (!historyTbody) return;
     paperRows.closed = items || [];
     if (!items || !items.length) {
       historyTbody.innerHTML = '<tr><td colspan="11" class="de-empty">No closed trades yet.</td></tr>';
@@ -874,7 +907,7 @@
   }
 
   function openAccountActivity(strategyId) {
-    selectedStrategyId = strategyId;
+    activityStrategyId = strategyId;
     activityShell.hidden = false;
     document.body.classList.add("tl-activity-open");
     activityTitle.textContent = strategyId;
@@ -901,6 +934,7 @@
   }
 
   function loadOverview() {
+    if (!accountSelect) return Promise.resolve();
     return getJson("/api/trading-lab").then(function (data) {
       strategyAccounts = data.accounts || [];
       setProfiles(data.profiles);
@@ -911,19 +945,27 @@
         shown.sort(function (a, b) { return order.indexOf(a.id) - order.indexOf(b.id); });
       }
       if (!shown.some(function (account) { return account.id === currentStrategy(); })) {
-        selectedStrategyId = shown.length ? shown[0].id : "mindset_v1";
+        selectStrategy(shown.length ? shown[0].id : "mindset_v1");
       }
       renderProfiles();
       modeEl.textContent = data.mode === "live" ? "LIVE" : "PAPER";
       modeEl.className = "tl-mode " + (data.mode === "live" ? "tl-mode--live" : "tl-mode--paper");
       updatedEl.textContent = "Updated " + fmtTime(data.updatedAt);
       renderStrategyAccounts({ accounts: shown });
-      var selected = strategyAccounts.filter(function (account) { return account.id === currentStrategy(); })[0];
-      if (selectedAccountEl) selectedAccountEl.textContent = selected ? selected.name : currentStrategy();
+      var options = shown
+        .map(function (account) {
+          return '<option value="' + escapeHtml(account.id) + '">' + escapeHtml(account.name) + "</option>";
+        })
+        .join("");
+      // Rebuilt only when the list changes, so a background refresh cannot
+      // close the menu under someone who has it open.
+      if (options !== accountOptions) accountSelect.innerHTML = accountOptions = options;
+      accountSelect.value = currentStrategy();
     });
   }
 
   function loadStrategyDetail() {
+    if (!accountSelect) return Promise.resolve();
     var strategyId = encodeURIComponent(currentStrategy());
     return Promise.all([
       getJson(
@@ -976,12 +1018,12 @@
 
   function refresh() {
     clearError();
-    refreshBtn.disabled = true;
+    if (refreshBtn) refreshBtn.disabled = true;
     return loadOverview()
       .then(loadStrategyDetail)
       .then(loadRegime)
       .catch(function (err) { showError(err.message); })
-      .then(function () { refreshBtn.disabled = false; });
+      .then(function () { if (refreshBtn) refreshBtn.disabled = false; });
   }
 
   /* ── Actions (admin-gated) ─────────────────────────────── */
@@ -1820,14 +1862,16 @@
       .then(function (data) {
         strategies = (data && data.strategies) || [];
         setProfiles(data && data.profiles);
+        renderProfiles();
         renderBacktestStrategies();
       })
       .catch(function () {
-        btStrategy.innerHTML = '<option value="mindset_v1" selected>Mindset v1</option>';
+        if (btStrategy) btStrategy.innerHTML = '<option value="mindset_v1" selected>Mindset v1</option>';
       });
   }
 
   function renderBacktestStrategies() {
+    if (!btStrategy) return;
     var shown = inProfile(strategies);
     if (!shown.length) return;
     btStrategy.innerHTML = shown
@@ -1836,6 +1880,7 @@
         return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.name + suffix) + "</option>";
       })
       .join("");
+    if (shown.some(function (s) { return s.id === currentStrategy(); })) btStrategy.value = currentStrategy();
     if (currentProfile()) btMode.value = currentProfile().executionMode;
     renderStrategyNote();
   }
@@ -2033,9 +2078,9 @@
       costsLine(rows[0] && rows[0].costs, data.costScenario || (rows[0] && rows[0].costScenario));
   }
 
-  btStrategy.addEventListener("change", renderStrategyNote);
+  if (btStrategy) btStrategy.addEventListener("change", renderStrategyNote);
 
-  btCompareBtn.addEventListener("click", function () {
+  if (btCompareBtn) btCompareBtn.addEventListener("click", function () {
     var symbol = (btSymbol.value || "").trim().toUpperCase();
     if (!symbol) {
       showError("Enter a symbol to compare.");
@@ -2057,7 +2102,7 @@
       .then(function () { btCompareBtn.disabled = false; });
   });
 
-  btRunBtn.addEventListener("click", function () {
+  if (btRunBtn) btRunBtn.addEventListener("click", function () {
     var symbol = (btSymbol.value || "").trim().toUpperCase();
     if (!symbol) {
       showError("Enter a symbol to backtest.");
@@ -2102,7 +2147,7 @@
     });
   }
 
-  refreshBtn.addEventListener("click", refresh);
+  if (refreshBtn) refreshBtn.addEventListener("click", refresh);
 
   function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
@@ -2142,7 +2187,7 @@
       });
   }
 
-  strategyAccountsEl.addEventListener("click", function (event) {
+  if (strategyAccountsEl) strategyAccountsEl.addEventListener("click", function (event) {
     var pineButton = event.target.closest("[data-copy-pine]");
     if (pineButton) {
       copyPineScript(pineButton);
@@ -2154,16 +2199,17 @@
       return;
     }
     var card = event.target.closest("[data-strategy]");
-    if (!card || !card.dataset.strategy || card.dataset.strategy === currentStrategy()) return;
-    selectedStrategyId = card.dataset.strategy;
+    if (event.target.closest("a") || !card || !card.dataset.strategy || card.dataset.strategy === currentStrategy()) return;
+    selectStrategy(card.dataset.strategy);
     refresh();
   });
 
-  strategyAccountsEl.addEventListener("keydown", function (event) {
-    var card = event.target.closest("[data-strategy]");
-    if (!card || (event.key !== "Enter" && event.key !== " ")) return;
+  if (strategyAccountsEl) strategyAccountsEl.addEventListener("keydown", function (event) {
+    var card = event.target;
+    // Only the card itself: Enter on a button or link inside it is theirs.
+    if (!card.matches("[data-strategy]") || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
-    selectedStrategyId = card.dataset.strategy;
+    selectStrategy(card.dataset.strategy);
     refresh();
   });
 
@@ -2196,7 +2242,7 @@
     markBtn.classList.toggle("is-locked", locked);
   }
 
-  markBtn.addEventListener("click", function () {
+  if (markBtn) markBtn.addEventListener("click", function () {
     if (markBtn.disabled) return;
     markBtn.disabled = true;
     postAdmin("/api/trading-lab/mark", { strategyId: currentStrategy() })
@@ -2218,13 +2264,17 @@
 
   var paperAccount = document.getElementById("lc-account");
   if (paperAccount) paperAccount.addEventListener("change", function () {
-    selectedStrategyId = paperAccount.value;
+    selectStrategy(paperAccount.value);
     // Keep the displayed ledger paired with its account until the new data arrives.
     paperAccount.value = window.LabChart.paperAccountId;
     paperAccount.disabled = true;
     refresh().finally(function () { paperAccount.disabled = false; });
   });
-  [positionsTbody, historyTbody].forEach(function (table) {
+  if (accountSelect) accountSelect.addEventListener("change", function () {
+    selectStrategy(accountSelect.value);
+    refresh();
+  });
+  [positionsTbody, historyTbody].filter(Boolean).forEach(function (table) {
     table.addEventListener("click", function (event) {
       var btn = event.target.closest(".tl-view-trade");
       if (!btn || !window.LabChart) return;
@@ -2233,7 +2283,7 @@
     });
   });
 
-  positionsTbody.addEventListener("click", function (event) {
+  if (positionsTbody) positionsTbody.addEventListener("click", function (event) {
     var btn = event.target.closest(".tl-close-btn");
     if (!btn) return;
     btn.disabled = true;
@@ -2248,7 +2298,7 @@
   loadStrategies();
   refresh();
   window.setInterval(function () {
-    loadOverview().catch(function () {});
-    if (activityShell && !activityShell.hidden) openAccountActivity(currentStrategy());
+    if (strategyAccountsEl) loadOverview().catch(function () {});
+    if (activityShell && !activityShell.hidden) openAccountActivity(activityStrategyId);
   }, 30000);
 })();

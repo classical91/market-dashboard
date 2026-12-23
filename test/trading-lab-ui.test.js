@@ -9,6 +9,13 @@ function read(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
 }
 
+const LAB_PAGES = [
+  "public/trading-lab.html",
+  "public/trading-lab-backtest.html",
+  "public/trading-lab-trades.html",
+  "public/trading-lab-market.html",
+];
+
 test("Backtest Lab is strategy-account first and has no active legacy selector", () => {
   const html = read("public/trading-lab.html");
   const js = read("public/assets/js/trading-lab.js");
@@ -31,7 +38,7 @@ test("the archived ledgers are still readable, on the page that now owns them", 
   assert.match(html, /read-only/i);
   assert.match(js, /data\.legacyBooks/);
   // And it is gone from the Lab rather than duplicated across both pages.
-  assert.doesNotMatch(read("public/trading-lab.html"), /Legacy Paper History/i);
+  for (const page of LAB_PAGES) assert.doesNotMatch(read(page), /Legacy Paper History/i, page);
 });
 
 test("no page offers an unattributed persistent trade action", () => {
@@ -70,18 +77,21 @@ test("the Lab is renamed and points at where the moved panels went", () => {
   // phrases: the regime note legitimately explains that the live scanner
   // decides its own eligibility, and banning the words would forbid the
   // sentence that says these systems are separate.
-  for (const title of ["Decision Engine Candidates", "Signal Bot Would-Have-Traded", "Live Scanner"]) {
-    assert.ok(
-      !html.includes(`<div class="de-card-title">${title}</div>`),
-      `the ${title} card is still on the Lab page`,
-    );
-  }
-  // And their mount points went with them.
-  for (const id of ["tl-candidates-tbody", "tl-signal-actions-tbody", "tl-scanner", "tl-legacy-books"]) {
-    assert.ok(!html.includes(id), `${id} is orphaned on the Lab page`);
+  for (const page of LAB_PAGES) {
+    const labHtml = read(page);
+    for (const title of ["Decision Engine Candidates", "Signal Bot Would-Have-Traded", "Live Scanner"]) {
+      assert.ok(
+        !labHtml.includes(`<div class="de-card-title">${title}</div>`),
+        `the ${title} card is still on ${page}`,
+      );
+    }
+    // And their mount points went with them.
+    for (const id of ["tl-candidates-tbody", "tl-signal-actions-tbody", "tl-scanner", "tl-legacy-books"]) {
+      assert.ok(!labHtml.includes(id), `${id} is orphaned on ${page}`);
+    }
   }
   // ...and reachable rather than simply deleted.
-  assert.match(html, /signal-diagnostics\.html/);
+  assert.match(read("public/assets/js/lab-nav.js"), /signal-diagnostics\.html/);
 });
 
 test("Signal Diagnostics is reachable from the sidebar under the screeners", () => {
@@ -94,8 +104,58 @@ test("Signal Diagnostics is reachable from the sidebar under the screeners", () 
   assert.ok(diagnostics > screener, "it should sit below the screeners");
 });
 
+test("the Lab is split into pages and every panel lives on exactly one of them", () => {
+  const nav = read("public/assets/js/lab-nav.js");
+  for (const page of [...LAB_PAGES, "public/signal-diagnostics.html"]) {
+    const html = read(page);
+    assert.ok(nav.includes(`"${page.replace("public", "")}"`), `${page} is missing from the Lab menu`);
+    assert.match(html, /id="lab-bar"/, `${page} has no Lab menu`);
+    assert.match(html, /assets\/js\/lab-nav\.js/, page);
+  }
+
+  // Splitting must not lose a panel, and must not put one in two places.
+  const home = {
+    "tl-profile-summary": "trading-lab.html",
+    "tl-strategy-accounts": "trading-lab.html",
+    "tl-activity-shell": "trading-lab.html",
+    "tl-metrics": "trading-lab.html",
+    "tl-bt-result": "trading-lab-backtest.html",
+    "tl-bt-compare-result": "trading-lab-backtest.html",
+    "tl-mark-btn": "trading-lab-trades.html",
+    "tl-positions-tbody": "trading-lab-trades.html",
+    "tl-history-tbody": "trading-lab-trades.html",
+    "tl-regime": "trading-lab-market.html",
+    "tl-regime-matrix": "trading-lab-market.html",
+  };
+  for (const [id, page] of Object.entries(home)) {
+    const owners = LAB_PAGES.filter((file) => read(file).includes(`id="${id}"`));
+    assert.deepStrictEqual(owners, [`public/${page}`], id);
+  }
+});
+
+test("Backtest and Trades share one chart, and the profile switcher is on every Lab page", () => {
+  assert.match(read("public/trading-lab-backtest.html"), /id="lab-chart" data-mode="backtest"/);
+  assert.match(read("public/trading-lab-trades.html"), /id="lab-chart" data-mode="paper"/);
+  // The chart's markup has one source, so the two pages cannot drift apart.
+  for (const page of LAB_PAGES) {
+    assert.doesNotMatch(read(page), /id="lc-/, page);
+    assert.match(read(page), /id="lab-bar" data-profiles/, page);
+  }
+  // Diagnostics is not about a profile, so it offers no switcher.
+  assert.doesNotMatch(read("public/signal-diagnostics.html"), /data-profiles/);
+});
+
+test("the sidebar keeps one Backtest Lab entry, active on all of its pages", () => {
+  const sidebar = read("public/assets/js/sidebar.js");
+  assert.doesNotMatch(sidebar, /href: "\/trading-lab-/);
+  const rule = sidebar.match(/if \((\/.*?\/)\.test\(path\)\) return "\/trading-lab\.html"/);
+  assert.ok(rule, "the split pages do not map to the Lab entry");
+  const pattern = new RegExp(rule[1].slice(1, -1));
+  for (const page of LAB_PAGES.slice(1)) assert.match(page.replace("public", ""), pattern);
+});
+
 test("the Lab offers the timeframes the screener can actually fetch", () => {
-  const html = read("public/trading-lab.html");
+  const html = read("public/assets/js/lab-chart.js");
   const { INTERVAL_MAP } = require("../src/services/signal-screener");
 
   // Every interval the backtest selector offers must be one the candle source

@@ -82,8 +82,10 @@ test("Alpha Team access stays read-only and does not widen with the new pages", 
   const { cookie } = await login("alpha-password", "/directional-bias.html?view=alpha");
 
   // Trading Lab, settings and the rest of the dashboard stay closed.
-  const blockedPage = await fetch(`${base}/trading-lab.html`, { redirect: "manual", headers: { cookie } });
-  assert.equal(blockedPage.status, 302);
+  for (const page of ["", "-backtest", "-trades", "-market"]) {
+    const blockedPage = await fetch(`${base}/trading-lab${page}.html`, { redirect: "manual", headers: { cookie } });
+    assert.equal(blockedPage.status, 302);
+  }
 
   // Journal mutation, watchlist mutation and broadcast endpoints stay closed.
   const blockedWrite = await fetch(`${base}/api/watchlist`, {

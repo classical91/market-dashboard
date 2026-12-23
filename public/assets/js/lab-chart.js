@@ -71,13 +71,82 @@
     return;
   }
 
+  // Backtest and Trades share this chart. The page says which one it is with
+  // data-mode, and only the controls that belong to that page are shown.
+  const root = document.getElementById("lab-chart");
+  const paperPage = root.dataset.mode === "paper";
+  root.innerHTML = `
+  <div class="lc-tools">
+    <input class="aia-select tl-input" id="tl-bt-symbol" type="text" value="BTCUSDT" aria-label="Binance spot symbol" list="lc-symbols" maxlength="30" />
+    <select class="aia-select" id="tl-bt-interval" aria-label="Chart and backtest timeframe" title="m = minutes, M = calendar months">
+      <option value="1m">1m</option>
+      <option value="2m">2m</option>
+      <option value="3m">3m</option>
+      <option value="5m">5m</option>
+      <option value="10m">10m</option>
+      <option value="15m">15m</option>
+      <option value="30m">30m</option>
+      <option value="1h">1h</option>
+      <option value="2h">2h</option>
+      <option value="4h" selected>4h</option>
+      <option value="6h">6h</option>
+      <option value="8h">8h</option>
+      <option value="12h">12h</option>
+      <option value="1D">1D</option>
+      <option value="3D">3D</option>
+      <option value="1W">1W</option>
+      <option value="1M">1M</option>
+      <option value="3M">3M</option>
+    </select>
+    <datalist id="lc-symbols"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option><option>BNBUSDT</option></datalist>
+    <div class="lc-group">
+      <button id="lc-live" aria-pressed="true">Live</button>
+      <button id="lc-paper" aria-pressed="false" disabled>Paper</button>
+      <button id="lc-run" aria-pressed="false" disabled>Backtest</button>
+    </div>
+    <span id="lc-status" role="status"></span>
+    <div class="lc-actions">
+      <button id="lc-fit" title="Fit all candles">Fit</button>
+      <button id="lc-reset" title="Show latest candles">Latest</button>
+      <button id="lc-expand" aria-label="Toggle fullscreen" title="Fullscreen"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5"/></svg></button>
+    </div>
+  </div>
+  <div class="lc-heading">
+    <strong id="lc-title"></strong>
+    <span id="lc-price"></span><span id="lc-change"></span>
+    <span id="lc-ohlc"></span>
+  </div>
+  <div class="lc-stage">
+    <div id="lc-plot"></div>
+    <div id="lc-bubbles"></div>
+    <div id="lc-volume"></div>
+    <div id="lc-cvd"></div>
+    <div id="lc-detail"></div>
+    <div id="lc-message" role="status"></div>
+  </div>
+  <div class="lc-tools lc-bottom">
+    <button id="lc-prints" aria-pressed="true" title="Live Binance aggregate trades of at least 100,000 in quote currency">● Prints ≥100k</button>
+    <button id="lc-liq" aria-pressed="false" title="Largest completed-bar Binance perpetual liquidation totals from api.aggr.trade for this market and date range">● Liquidations</button>
+    <button id="lc-signals" aria-pressed="false" disabled title="Strategy signals before risk and position checks">Signals</button>
+    <button id="lc-fills" aria-pressed="true" disabled>Fills</button>
+    <select id="lc-account" aria-label="Paper strategy account" hidden></select>
+    <button type="button" id="lc-prev" aria-label="Previous trade" hidden>‹</button>
+    <select id="lc-jump" aria-label="Find a trade" hidden></select>
+    <button type="button" id="lc-next" aria-label="Next trade" hidden>›</button>
+    <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Lightweight Charts™ by TradingView</a>
+  </div>
+  <div id="lc-review" aria-label="Trade fills" aria-live="polite" hidden></div>
+  <div id="lc-note" role="status"></div>
+  `;
+
   const el = id => document.getElementById("lc-" + id);
+  el(paperPage ? "run" : "paper").hidden = true;
+  if (paperPage) el("live").setAttribute("aria-pressed", "false");
   const symbol = document.getElementById("tl-bt-symbol");
   const interval = document.getElementById("tl-bt-interval");
-  const root = document.getElementById("lab-chart");
   const L = window.LightweightCharts;
   if (!L) {
-    el("message").textContent = "Chart unavailable. Backtests remain available below.";
+    el("message").textContent = "Chart unavailable. Everything else on this page still works.";
     return;
   }
 
@@ -101,7 +170,7 @@
   cvd.priceScale().applyOptions({ scaleMargins: { top: 0.86, bottom: 0.02 } });
 
   let bars = [], lookup = new Map(), positions = [], prints = [], liqs = [];
-  let paperMode = false, account, focus;
+  let paperMode = paperPage, account, focus;
   const paths = [];
   function clearPath() {
     while (paths.length) chart.removeSeries(paths.pop());
@@ -473,7 +542,7 @@
     setPicker(list, list.indexOf(trade));
     if (!trade) {
       el("title").textContent = account.name;
-      el("message").textContent = "No trades in this paper account yet. Choose another account below.";
+      el("message").textContent = "No trades in this paper account yet. Choose another account above.";
       return;
     }
     positions = [trade];
@@ -582,12 +651,14 @@
   window.LabChart = {
     showRun,
     setPaper(detail, accounts) {
-      const previous = account?.id === detail.id ? focus?.id : null;
+      const changed = account?.id !== detail.id;
+      const previous = changed ? null : focus?.id;
       account = detail;
       el("account").replaceChildren(...accounts.map(a => new Option(a.name, a.id)));
       el("account").value = account.id;
       el("paper").disabled = false;
-      if (paperMode) showPaper(paperTrades().find(t => previous && t.id === previous));
+      // Picking another account always shows its trades, even from the live chart.
+      if (paperMode || (paperPage && changed)) showPaper(paperTrades().find(t => previous && t.id === previous));
     },
     get paperAccountId() { return account?.id; },
     reviewPaper(trade) {
@@ -606,6 +677,8 @@
     clearTimeout(retry);
     socket?.close();
   });
-  window.addEventListener("pageshow", event => { if (event.persisted && !replay) live(); });
-  live();
+  window.addEventListener("pageshow", event => { if (event.persisted && pressed("live")) live(); });
+  // The paper page waits for its account, then opens on the latest trade.
+  if (paperPage) el("message").textContent = "Loading paper account…";
+  else live();
 })();

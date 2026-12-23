@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trades &middot; Backtest Lab &middot; Market Command</title>
+  <script src="/assets/js/settings.js"></script>
+  <link rel="stylesheet" href="/assets/styles/command.css" />
+  <link rel="stylesheet" href="/assets/styles/ai-analysis.css" />
+  <link rel="stylesheet" href="/assets/styles/decision.css" />
+  <link rel="stylesheet" href="/assets/styles/trading-lab.css" />
+  <link rel="stylesheet" href="/assets/styles/lab-chart.css" />
+</head>
+<body>
+<div class="app">
+  <aside class="cmd-sidebar"></aside>
+  <main class="cmd-main">
+
+    <div class="cmd-page-header">
+      <div>
+        <div class="cmd-page-title">Backtest Lab</div>
+        <div class="cmd-page-subtitle">What each paper account bought and sold.</div>
+      </div>
+    </div>
+
+    <div class="lab-bar" id="lab-bar" data-profiles></div>
+
+    <div class="aia-notice" id="tl-notice" style="display:none"></div>
+
+    <div class="de-toolbar">
+      <label class="tl-inline-label" for="tl-account-select">Account</label>
+      <select class="aia-select" id="tl-account-select"><option>Loading&hellip;</option></select>
+      <button class="aia-run-btn" type="button" id="tl-refresh-btn">Refresh</button>
+      <button class="aia-run-btn" type="button" id="tl-mark-btn" title="Mark open positions to market and fire any stop or target reached">Mark to market</button>
+      <span class="tl-mode" id="tl-mode"></span>
+      <span class="de-updated" id="tl-updated"></span>
+    </div>
+
+    <section id="lab-chart" data-mode="paper" aria-label="Trade review chart"></section>
+
+    <div class="de-card">
+      <div class="de-card-title">Open Positions</div>
+      <div class="de-table-wrap">
+        <table class="de-table">
+          <thead>
+            <tr>
+              <th>Review</th><th>Symbol</th><th>Dir</th><th>Entry</th><th>Now</th><th>Size</th>
+              <th>Stop</th><th>TP1</th><th>TP2</th><th>Realized</th><th>Unrealized</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="tl-positions-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="de-card">
+      <div class="de-card-title">Closed Trades</div>
+      <div class="de-table-wrap">
+        <table class="de-table">
+          <thead>
+            <tr>
+              <th>Review</th><th>Closed</th><th>Symbol</th><th>Dir</th><th>Entry</th><th>Exit</th>
+              <th>Reason</th><th>Exits</th><th>P&amp;L</th><th>R</th><th>Score</th>
+            </tr>
+          </thead>
+          <tbody id="tl-history-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <details class="aia-how aia-how--footer" open>
+      <summary>&#8505;&#65039; How this page works</summary>
+      <div class="aia-how-body">
+        <ol class="aia-how-steps">
+          <li><strong>Choose an account.</strong> The chart opens on its most recent trade.</li>
+          <li><strong>Review a trade.</strong> Select Chart beside any open or closed trade to see its entry and exits on the candles.</li>
+          <li><strong>Leave autonomous accounts alone.</strong> Accounts run by the live demo loop manage their own exits, so Close and Mark to market are disabled for them.</li>
+        </ol>
+        <ul class="aia-how-notes">
+          <li><strong>AI use: No.</strong> Strategy signals, account metrics, regime tables, and backtests are produced by deterministic rules and calculations.</li>
+        </ul>
+      </div>
+    </details>
+
+    <footer>Backtest Lab &mdash; <a href="/decision.html">Decision Engine</a> &mdash; <a href="/directional-bias.html">Directional Bias</a> &mdash; <a href="/">Overview</a></footer>
+
+  </main>
+</div>
+<script src="/assets/js/sidebar.js"></script>
+<script src="/assets/js/lab-nav.js"></script>
+<script src="/assets/js/admin-key.js"></script>
+<script src="/assets/js/market-timeframes.js"></script>
+<script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
+<script src="/assets/js/trade-review.js"></script>
+<script src="/assets/js/lab-chart.js"></script>
+<script src="/assets/js/trading-lab.js"></script>
+</body>
+</html>

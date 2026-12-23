@@ -23,8 +23,8 @@ test("both pickers offer each requested timeframe and both providers map them", 
     },
     baseUrl: "https://api.kucoin.com",
   });
-  for (const [page, id] of [["trading-lab", "tl-bt-interval"], ["kucoin-live-trades", "klt-interval"]]) {
-    const select = readFileSync(require.resolve("../public/" + page + ".html"), "utf8").split('id="' + id + '"')[1].split("</select>")[0];
+  for (const [page, id] of [["assets/js/lab-chart.js", "tl-bt-interval"], ["kucoin-live-trades.html", "klt-interval"]]) {
+    const select = readFileSync(require.resolve("../public/" + page), "utf8").split('id="' + id + '"')[1].split("</select>")[0];
     for (const frame of frames) {
       assert.ok(select.includes('value="' + frame + '"'), frame);
       assert.equal(INTERVAL_MAP[frame], binance(frame));
