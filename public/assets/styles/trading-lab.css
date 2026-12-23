@@ -104,8 +104,8 @@
 
 .tl-account-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
   align-items: stretch;
   margin-bottom: 16px;
 }
@@ -1184,8 +1184,43 @@
    character is worse than no number. */
 .tl-acct .tl-account-metrics {
   grid-template-columns: 1fr;
-  gap: 6px 0;
+  gap: 3px 0;
 }
+
+/* Compact face: what the account is worth and what it is doing. Everything
+   else sits in Details, so a laptop screen holds two rows of cards. */
+.tl-acct .tl-account-body {
+  grid-template-rows: none;
+  gap: 7px;
+  padding: 10px 12px;
+}
+
+.tl-acct .tl-acct-status { margin: 0; }
+.tl-acct .tl-account-equity strong { font-size: 18px; }
+.tl-acct .tl-acct-intent { gap: 2px; padding: 6px 0; }
+.tl-acct .tl-acct-desc { margin: 0; }
+.tl-acct .tl-acct-refused { margin-top: 0; overflow-wrap: anywhere; }
+
+.tl-acct-line { font-size: 10.5px; color: var(--soft); }
+.tl-acct-line--warn { color: var(--amber); }
+.tl-acct-line--error { color: #ff6b6b; }
+
+.tl-acct-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tl-acct .tl-activity-btn { min-height: 30px; padding: 0 4px; }
+
+.tl-acct-more > summary {
+  padding: 2px 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.tl-acct-more > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tl-acct-more-body { display: grid; gap: 10px; padding-top: 8px; cursor: auto; }
+
+/* An open card grows alone instead of stretching its whole row. */
+.tl-account-grid:has(.tl-acct-more[open]) { align-items: start; }
 
 .tl-acct .tl-account-metric strong {
   font-size: 12px;
@@ -1197,7 +1232,10 @@
 .tl-acct-status--error { color: #ff6b6b; }
 
 .tl-acct-research {
-  color: var(--soft) !important;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soft);
 }
 
 /* Demo runner status panel. Two columns of small numbers: enough to prove the
