@@ -740,6 +740,7 @@ class PaperTradingService {
     const openRisk = open.reduce((sum, p) => sum + (Number(p.riskUsd) || 0), 0);
 
     return {
+      equity: round(account.balance + open.reduce((sum, p) => sum + (Number(p.unrealizedPnl) || 0), 0)),
       openPositions: open.length,
       totalRiskPct: round((openRisk / starting) * 100),
       dailyLossPct: account.dailyPnl < 0 ? round((-account.dailyPnl / starting) * 100) : 0,

@@ -297,8 +297,34 @@
      appears — including the four that may not trade forward, which show why
      rather than being hidden. An empty account is information. */
 
+  // The engine refuses new entries at zero equity (OUT_OF_FUNDS). Said on the
+  // card, because the runner itself is healthy and still reads the market.
+  function outOfFunds(account) {
+    var equity = (account.stats || {}).equity;
+    return typeof equity === "number" && equity <= 0;
+  }
+
+  function accountStatusText(account) {
+    if (outOfFunds(account)) return "OUT OF MONEY, NO NEW TRADES";
+    return statusLabel((account.liveResearch || {}).runnerStatus || "PAUSED");
+  }
+
+  function accountIntent(account) {
+    if (outOfFunds(account) && !(account.openPositions || []).length) {
+      return {
+        title: "STOPPED: ACCOUNT REACHED ZERO",
+        summary: "This account has no money left, so it takes no new trades.",
+        reason: "Equity is at or below zero.",
+        nextAction: "None, unless the account is reset.",
+      };
+    }
+    var runner = account.liveResearch || {};
+    return runner.currentIntent || {};
+  }
+
   function accountStatusClass(account) {
     var runner = account.liveResearch || {};
+    if (outOfFunds(account)) return "tl-acct-status tl-acct-status--error";
     if (runner.healthStatus === "ERROR") return "tl-acct-status tl-acct-status--error";
     if (runner.healthStatus === "EVENT_REPLAY_ONLY") return "tl-acct-status tl-acct-status--replay";
     if (runner.enabled) return "tl-acct-status tl-acct-status--live";
@@ -409,7 +435,7 @@
         var s = account.stats || {};
         var m = s.riskMetrics || {};
         var runner = account.liveResearch || {};
-        var intent = runner.currentIntent || {};
+        var intent = accountIntent(account);
         var backtest = account.latestBacktest || null;
         var traded = Number(s.totalTrades) > 0;
         var selected = account.id === currentStrategy() ? " is-active" : "";
@@ -421,7 +447,7 @@
           '<div class="tl-account-body">' +
           '<div class="tl-account-head"><span>' + escapeHtml(account.name) + "</span></div>" +
           '<div class="' + accountStatusClass(account) + '">' +
-          accountStatusDot(account) + " LIVE DEMO: " + escapeHtml(statusLabel(runner.runnerStatus || "PAUSED")) +
+          accountStatusDot(account) + " LIVE DEMO: " + escapeHtml(accountStatusText(account)) +
           "</div>" +
           '<div class="tl-account-equity"><span>Equity</span><strong>' + (Number(s.equity) < 0 ? "-$" : "$") +
           Math.abs(Number(s.equity || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
@@ -913,7 +939,7 @@
 
   function renderAccountActivity(detail) {
     var runner = detail.liveResearch || {};
-    var intent = runner.currentIntent || {};
+    var intent = accountIntent(detail);
     var s = detail.stats || {};
     var m = s.riskMetrics || {};
     var netPnl = Number(s.equity || 0) - Number(s.startingBalance || 0);
@@ -921,7 +947,7 @@
     activityContent.innerHTML =
       '<section class="tl-activity-hero">' +
       '<div class="' + accountStatusClass(detail) + '">' + accountStatusDot(detail) + " " +
-      escapeHtml(statusLabel(runner.runnerStatus || "PAUSED")) + "</div>" +
+      escapeHtml(accountStatusText(detail)) + "</div>" +
       '<div class="tl-activity-meta">Research: <strong>' + escapeHtml(String(detail.status || "unknown").toUpperCase()) +
       '</strong> &middot; Live demo: <strong>' + escapeHtml(statusLabel(runner.healthStatus || "PAUSED")) + "</strong></div>" +
       '<div class="tl-activity-grid">' +
