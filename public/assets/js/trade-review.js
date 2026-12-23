@@ -74,6 +74,15 @@
         fill.price?.toLocaleString("en-US", { maximumFractionDigits: 12 }) ?? "—",
         stamp(fill.at) + " UTC" + quantity, entry ? (trade.direction === "LONG" ? "tl-up" : "tl-down") : "lc-gold");
     }
+    const read = trade.meta?.trial3;
+    if (read) {
+      const volume = Number.isFinite(read.relativeVolume) ? read.relativeVolume.toFixed(2) + "×" : "Unavailable";
+      const delta = Number.isFinite(read.delta) ? read.delta.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "Unavailable";
+      cell("Relative volume", volume, "Against previous 20 bars", "");
+      cell("3-bar taker delta", delta, "Buys minus sells in quote currency", "");
+      cell("Range break", read.structure ? "Yes" : "No", "Previous 20-bar " +
+        (read.direction === "LONG" ? "high " : "low ") + read.boundary, "");
+    }
     const pnl = trade.closedAt ? trade.pnl : trade.realizedPnl;
     const result = Number.isFinite(pnl) ? pnl.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "—";
     cell(trade.closedAt ? "Net P&L" : "Realized P&L", result, trade.closedAt ?

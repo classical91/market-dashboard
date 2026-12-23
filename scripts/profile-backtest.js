@@ -54,7 +54,8 @@ async function loadCandles(symbol, timeframe, months, cache) {
       if (!/^\d+$/.test(c[0])) continue;
       // The archive switched from milliseconds to microseconds in 2025.
       const ms = (value) => (value.length > 13 ? Math.floor(Number(value) / 1000) : Number(value));
-      bars.push({ openTime: ms(c[0]), open: +c[1], high: +c[2], low: +c[3], close: +c[4], volume: +c[5], closeTime: ms(c[6]) });
+      bars.push({ openTime: ms(c[0]), open: +c[1], high: +c[2], low: +c[3], close: +c[4], volume: +c[5], closeTime: ms(c[6]),
+        quoteVolume: c[7] ? +c[7] : null, takerBuyQuote: c[10] ? +c[10] : null });
     }
   }
   return bars.sort((a, b) => a.openTime - b.openTime);

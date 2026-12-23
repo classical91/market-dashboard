@@ -21,6 +21,7 @@
 //   favourable one, then close — which makes the paper trader fire the stop
 //   first whenever both were reachable. Results are pessimistic by design.
 
+const { profileRiskConfig } = require("./profiles");
 const { getTradingConfig } = require("./config");
 const { runChecklist, marketState, SCORING_VERSION } = require("./checklist");
 const { assessEdge } = require("./edge-gate");
@@ -553,7 +554,7 @@ class BacktestService {
     // Resolved before anything else so an unknown scenario is a 400 naming it
     // rather than a run completed under the wrong friction.
     const scenario = costScenario ? getCostScenario(costScenario) : null;
-    const runConfig = scenario
+    const costConfig = scenario
       ? {
           ...this.config,
           takerFeeRate: scenario.takerFeeRate,
@@ -562,6 +563,7 @@ class BacktestService {
         }
       : this.config;
     const resolved = resolveStrategy(strategy);
+    const runConfig = profileRiskConfig(resolved.definition.id, costConfig);
     if (resolved.definition.supportsBacktest === false) {
       throw Object.assign(
         new Error(`Strategy "${resolved.definition.id}" cannot run on candles; use event replay data instead`),
@@ -1019,6 +1021,7 @@ class BacktestService {
           ...(signal
             ? {
                 strategyConfidence: signal.confidence ?? null,
+                ...(signal.indicators?.trial3 ? { trial3: signal.indicators.trial3 } : {}),
                 stopHint: signal.stopHint ?? null,
                 targetHint: signal.targetHint ?? null,
               }

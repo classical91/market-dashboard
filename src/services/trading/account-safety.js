@@ -50,6 +50,7 @@
 const SAFETY_CODES = Object.freeze({
   OUT_OF_FUNDS: "OUT_OF_FUNDS",
   DAILY_LOSS_LIMIT: "DAILY_LOSS_LIMIT",
+  DRAWDOWN_LIMIT: "DRAWDOWN_LIMIT",
   WEEKLY_LOSS_LIMIT: "WEEKLY_LOSS_LIMIT",
   CONSECUTIVE_LOSSES: "CONSECUTIVE_LOSSES",
   MAX_OPEN_POSITIONS: "MAX_OPEN_POSITIONS",
@@ -78,6 +79,10 @@ function checkAccountSafety({ riskState, config, symbol = null, openSymbols = []
   // Only entries stop: positions already open still run to their own exits.
   if (Number.isFinite(state.equity) && state.equity <= 0) {
     return refuse(SAFETY_CODES.OUT_OF_FUNDS, "Account is out of money, so it takes no new trades");
+  }
+
+  if (config.realizedDrawdownLimitPct && state.maxRealizedDrawdownPct >= config.realizedDrawdownLimitPct) {
+    return refuse(SAFETY_CODES.DRAWDOWN_LIMIT, "Realized drawdown reached the account limit. New entries suspended.");
   }
 
   // Loss limits next: a breached limit means the account should not be

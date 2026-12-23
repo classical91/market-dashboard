@@ -201,7 +201,10 @@
       '<div class="tl-backtest-summary"><span>ARCHIVE TEST</span><strong>' + escapeHtml(String(r.winRate)) + "% wins · " +
       '<b class="' + pnlClass(r.expectancyR) + '">' + (r.expectancyR > 0 ? "+" : "") + escapeHtml(String(r.expectancyR)) +
       "R per trade</b><small>" + Number(r.trades).toLocaleString() + " trades after fees · " +
-      escapeHtml(test.timeframe + " · " + test.markets + " markets · " + test.period) + "</small></strong></div>"
+      escapeHtml(test.timeframe + " · " + test.markets + " markets · " + test.period) + "</small>" +
+      (Number.isFinite(r.stressR) ? "<small>Higher costs · " + (r.stressR > 0 ? "+" : "") +
+        r.stressR.toFixed(3) + "R per trade · 0.10% fee + 0.05% slippage per fill</small>" : "") +
+      "</strong></div>"
     );
   }
 

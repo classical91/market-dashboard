@@ -138,6 +138,11 @@ test("the strategy catalogue is public, so the selector can render before any ke
     "smc_v1",
     "squeeze_breakout_v1",
     "supertrend_adx_v1",
+    "trial3_combined_v1",
+    "trial3_control_v1",
+    "trial3_flow_v1",
+    "trial3_structure_v1",
+    "trial3_volume_v1",
     "triple_rsi_v1",
     "vwap_reversion_v1",
   ]);
@@ -336,7 +341,7 @@ test("comparison defaults to every registered strategy", async () => {
   const res = await post("/api/trading-lab/backtest/compare", { symbol: "BTCUSDT", interval: "15m" });
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.results.length, 16);
+  assert.equal(body.results.length, 21);
   assert.ok(body.results.some((row) => row.strategy === "shadow_bananagun_v1" && row.status === "insufficient-data"));
 });
 

@@ -70,6 +70,7 @@ const { tripleRsiV1 } = require("./triple-rsi-v1");
 const { supertrendAdxV1 } = require("./supertrend-adx-v1");
 const { squeezeBreakoutV1 } = require("./squeeze-breakout-v1");
 const { ichimokuCloudV1 } = require("./ichimoku-cloud-v1");
+const trialThree = require("./trial-three");
 const { moneyFlowV1 } = require("./money-flow-v1");
 const {
   LIFECYCLE_STATUSES,
@@ -100,6 +101,7 @@ const STRATEGIES = [
   squeezeBreakoutV1,
   ichimokuCloudV1,
   moneyFlowV1,
+  ...trialThree,
 ].map(assertValidLifecycle);
 assertProfilesCover(STRATEGIES.map((strategy) => strategy.id));
 

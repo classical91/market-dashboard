@@ -713,6 +713,7 @@ selector and the comparison together.
 | --- | --- | --- | --- |
 | `trial-1` | The original seven | `LIVE_RESEARCH_TIMEFRAMES` | Whatever the deployment configures (default: none) |
 | `trial-2` | Nine published systems | 4h and 1D | Baseline: 0.06% fee, 0.02% slippage per fill |
+| `trial-3` | Squeeze Breakout control and four filter variants | 4h | Baseline 0.06% fee and 0.02% slippage per fill |
 
 To add a round, register its strategies in `strategies/index.js` and add an entry
 to `profiles.js`. The app refuses to start if a strategy is in no profile or in
@@ -1481,3 +1482,41 @@ removed along with the TraderClaw deployment it read from. Nothing in this app
 makes an outbound call to that host any more; the Main, Shadow SMC and Alts
 history it used to surface lives in the archive (see "Retirement" below), and
 the three books remain readable in-app as archived, write-blocked ledgers.
+
+
+### Trial 3 — Squeeze Breakout filters
+
+Select Trial 3 in Backtest Lab to compare five paper accounts. All use the
+same squeeze release, ATR stop and momentum exit. No model or social API is
+called. Order flow measures executed spot trades. It does not measure sentiment
+on X, derivatives positioning or liquidations.
+
+Each account starts with $10,000. Planned risk is at most $50 before costs and
+gaps. A 2% realized daily loss pauses entries until UTC rollover. A 10% decline
+from the highest realized balance suspends new entries until an account reset.
+Tighter configured risk and daily limits still apply. Existing positions keep
+their normal exits. Trades retain their entry readings for review.
+
+| Entry filter | Trades | Win rate | Average R | Higher-cost R |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 592 | 34.5% | +0.166 | +0.138 |
+| Volume at least 1.5× the previous 20-bar average | 295 | 35.3% | +0.361 | +0.332 |
+| Net taker buying or selling over three bars agrees with direction | 457 | 34.1% | +0.108 | +0.081 |
+| Close outside the previous 20-bar range in the trade direction | 338 | 34.6% | +0.202 | +0.175 |
+| All three filters | 204 | 34.3% | +0.183 | +0.155 |
+
+The archive used 20 Binance spot pairs from January 2025 through November 2026.
+The table covers closed trades entered from July 2025. Each market ran in a
+separate ledger. Forward accounts share a risk budget across markets. Trial 2
+already informed the choice of control on this period, so this is a retrospective
+comparison. Use new forward observations for validation.
+
+```sh
+node scripts/profile-backtest.js --profile trial-3 --timeframes 4h --from 2025-01 --split 2025-07-01 --costs baseline
+node scripts/profile-backtest.js --profile trial-3 --timeframes 4h --from 2025-01 --split 2025-07-01 --costs stress
+```
+
+Higher costs use a 0.10% fee and 0.05% slippage per fill. Missing taker data
+blocks flow-dependent entries. TradingView scripts are signal references with
+different fill and risk handling. The two flow scripts require an external
+per-bar signed taker quote delta plot and explicit confirmation of that input.

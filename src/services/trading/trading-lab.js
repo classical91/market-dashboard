@@ -14,7 +14,7 @@
 // *and* ALLOW_LIVE_TRADING=true), which this service deliberately never flips.
 
 const { getTradingConfig } = require("./config");
-const { PROFILES, profileFor } = require("./profiles");
+const { PROFILES, profileFor, profileRiskConfig } = require("./profiles");
 const { getCostScenario } = require("./cost-scenarios");
 const { runChecklist, marketState } = require("./checklist");
 const { assessEdge } = require("./edge-gate");
@@ -164,13 +164,13 @@ class TradingLabService {
   }
 
   /**
-   * The config one strategy's ledger runs under. Identical across accounts
-   * except for costs: a profile may name a scenario to charge when the
+   * The config one strategy's ledger runs under. Profiles may set risk
+   * limits and costs. A profile may name a scenario to charge when the
    * deployment has not configured fees, because a paper account that trades for
    * free reports an edge nobody could collect.
    */
   accountConfigFor(strategyId) {
-    const base = this.strategyAccountConfig;
+    const base = profileRiskConfig(strategyId, this.strategyAccountConfig);
     const scenarioId = profileFor(strategyId)?.costScenario;
     if (!scenarioId || base.takerFeeRate || base.slippageRate) return base;
     const { takerFeeRate, slippageRate } = getCostScenario(scenarioId);
@@ -523,7 +523,7 @@ class TradingLabService {
         // The demo account's own config, not the shared one: checking a cap the
         // ledger does not enforce would refuse a signal the ledger would have
         // accepted, and record it as a risk decision.
-        config: this.strategyAccountConfig,
+        config: trader.config,
         symbol: input.symbol,
         openSymbols,
       });
@@ -555,7 +555,7 @@ class TradingLabService {
           entryPrice: input.entryPrice,
           atr: input.atr ?? null,
           sizeMultiplier: 1,
-          config: this.strategyAccountConfig,
+          config: trader.config,
         })
       : { ...assessment.trade };
     let appliedExecution = "shared";
@@ -574,8 +574,8 @@ class TradingLabService {
         const size = calculatePositionSize({
           entryPrice: trade.entryPrice,
           stopLoss: stop,
-          accountSize: this.config.accountSize,
-          riskPct: this.config.maxRiskPerTrade,
+          accountSize: trader.config.accountSize,
+          riskPct: trader.config.maxRiskPerTrade,
           sizeMultiplier: trade.sizeMultiplier,
         });
         if (size > 0) {
@@ -621,6 +621,7 @@ class TradingLabService {
         ...(liveResearch
           ? {
               strategyAuthoritative: true,
+              ...(strategySignal?.indicators?.trial3 ? { trial3: strategySignal.indicators.trial3 } : {}),
               analyticsChecklist: assessment.checklist.decision,
               analyticsChecklistScore: assessment.checklist.confidenceScore,
               analyticsEdge: assessment.edge.decision,

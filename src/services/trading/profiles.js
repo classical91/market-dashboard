@@ -77,6 +77,28 @@ const PROFILES = Object.freeze([
       },
     },
   },
+  {
+    id: "trial-3",
+    name: "Trial 3",
+    label: "Squeeze Breakout filters",
+    summary: "Compare the 4h control with volume, order flow, range break and all three together. Paper only. Paid AI off ($0). Each account starts at $10,000 and risks up to 0.5% per setup. New entries pause at 2% daily loss or 10% realized drawdown.",
+    timeframes: ["4h"],
+    costScenario: "baseline",
+    executionMode: "demo",
+    archiveTest: {
+      timeframe: "4h",
+      period: "Jul 2025 to Nov 2026",
+      markets: 20,
+      results: {
+        trial3_control_v1: { trades: 592, winRate: 34.5, expectancyR: 0.166, profitFactor: 1.42, stressR: 0.138 },
+        trial3_volume_v1: { trades: 295, winRate: 35.3, expectancyR: 0.361, profitFactor: 1.76, stressR: 0.332 },
+        trial3_flow_v1: { trades: 457, winRate: 34.1, expectancyR: 0.108, profitFactor: 1.27, stressR: 0.081 },
+        trial3_structure_v1: { trades: 338, winRate: 34.6, expectancyR: 0.202, profitFactor: 1.45, stressR: 0.175 },
+        trial3_combined_v1: { trades: 204, winRate: 34.3, expectancyR: 0.183, profitFactor: 1.37, stressR: 0.155 },
+      },
+    },
+    strategyIds: ["trial3_control_v1", "trial3_volume_v1", "trial3_flow_v1", "trial3_structure_v1", "trial3_combined_v1"],
+  },
 ]);
 
 const PROFILE_BY_STRATEGY = new Map();
@@ -107,4 +129,15 @@ function assertProfilesCover(strategyIds) {
   if (unknown.length) throw new Error(`Profiles name unregistered strategies: ${unknown.join(", ")}`);
 }
 
-module.exports = { PROFILES, getProfile, profileFor, assertProfilesCover };
+// Apply identical paper limits to replays and forward accounts. Keep tighter
+// deployment limits and leave all other profiles unchanged.
+function profileRiskConfig(strategyId, config) {
+  if (profileFor(strategyId)?.id !== "trial-3") return config;
+  const maxRiskPerTrade = Math.min(config.maxRiskPerTrade, 0.005);
+  return {
+    ...config, accountSize: 10000, maxRiskPerTrade, riskUsdPerTrade: 10000 * maxRiskPerTrade,
+    dailyLossLimitPct: Math.min(config.dailyLossLimitPct, 2), realizedDrawdownLimitPct: 10,
+  };
+}
+
+module.exports = { profileRiskConfig, PROFILES, getProfile, profileFor, assertProfilesCover };

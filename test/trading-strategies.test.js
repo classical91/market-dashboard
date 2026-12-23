@@ -54,6 +54,11 @@ test("the registry loads every Trading Lab strategy", () => {
     "smc_v1",
     "squeeze_breakout_v1",
     "supertrend_adx_v1",
+    "trial3_combined_v1",
+    "trial3_control_v1",
+    "trial3_flow_v1",
+    "trial3_structure_v1",
+    "trial3_volume_v1",
     "triple_rsi_v1",
     "vwap_reversion_v1",
   ]);

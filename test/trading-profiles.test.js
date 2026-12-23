@@ -18,6 +18,7 @@ const { TradingLabService } = require("../src/services/trading/trading-lab");
 
 const QUIET = { log() {}, warn() {}, error() {} };
 const TRIAL_2 = getProfile("trial-2").strategyIds;
+const TRIAL_3 = getProfile("trial-3").strategyIds;
 const HOUR = 3_600_000;
 
 function tempDir() {
@@ -77,6 +78,7 @@ test("each profile's accounts watch that profile's timeframes", () => {
     tradingLabService: makeLab(), candleSource: {}, symbols: ["BTCUSDT"], timeframes: ["1m"], logger: QUIET,
   });
   assert.deepEqual(service.statusFor("mindset_v1").timeframesWatched, ["1m"]);
+  for (const id of TRIAL_3) assert.deepEqual(service.statusFor(id).timeframesWatched, ["4h"], id);
   for (const id of TRIAL_2) assert.deepEqual(service.statusFor(id).timeframesWatched, ["4h", "1D"], id);
 });
 
@@ -98,9 +100,60 @@ test("a cheap coin gets a real stop and targets, not one-decimal rounding", () =
   }
 });
 
-for (const id of TRIAL_2) {
+// Force a known release in both directions with all confirmations present.
+function releases(count) {
+  return walk(count).map((bar, i) => {
+    const spike = i % 100 === 40;
+    const sign = i % 200 === 40 ? 1 : -1;
+    const close = spike ? 100 + sign * 12 : 100;
+    return { ...bar, open: 100, close, high: Math.max(close, 100) + 1, low: Math.min(close, 100) - 1,
+      volume: spike ? 200 : 100, quoteVolume: spike ? 20000 : 10000,
+      takerBuyQuote: spike ? 10000 + sign * 5000 : 5000 };
+  });
+}
+
+test("Trial 3 compares the original signal with independent filters and refuses missing flow", () => {
+  const bars = releases(200);
+  const read = (id, i = 140) => getStrategy(id).evaluate(bars, i);
+  assert.equal(read("squeeze_breakout_v1").signal, "SHORT");
+  for (const id of TRIAL_3) assert.equal(read(id).signal, "SHORT");
+  bars[140].takerBuyQuote = null;
+  for (const id of TRIAL_3) {
+    const needsFlow = id === "trial3_flow_v1" || id === "trial3_combined_v1";
+    const result = read(id);
+    assert.equal(result.signal, needsFlow ? "FLAT" : "SHORT");
+    assert.equal(result.indicators.trial3.delta, null);
+    if (needsFlow) assert.equal(result.stopHint, null);
+  }
+  bars[140].takerBuyQuote = 15000;
+  assert.equal(read("trial3_flow_v1").signal, "FLAT");
+  bars[140].volume = 149;
+  assert.equal(read("trial3_volume_v1").signal, "FLAT");
+  assert.equal(read("trial3_control_v1").signal, "SHORT");
+});
+
+test("Trial 3 suspends new entries at the realized high-water drawdown and keeps earlier trials isolated", () => {
+  const { checkAccountSafety } = require("../src/services/trading/account-safety");
+  const lab = makeLab({ accountSize: 20000, maxRiskPerTrade: 0.01, dailyLossLimitPct: 3 });
+  const ledger = lab.strategyLedger(TRIAL_3[0]);
+  const check = () => checkAccountSafety({ config: ledger.config, riskState: ledger.getRiskState() });
+  assert.equal(ledger.config.riskUsdPerTrade, 50);
+  assert.equal(ledger.getAccount().startingBalance, 10000);
+  assert.equal(lab.strategyLedger("squeeze_breakout_v1").config.riskUsdPerTrade, 200);
+  ledger.creditAccount(-200);
+  assert.equal(check().code, "DAILY_LOSS_LIMIT");
+  ledger.creditAccount(1200);
+  ledger.creditAccount(-1100);
+  ledger.creditAccount(1100);
+  assert.equal(check().code, "DRAWDOWN_LIMIT");
+  assert.equal(lab.strategyLedger(TRIAL_3[1]).getAccount().balance, 10000);
+  assert.deepEqual(Object.keys(getProfile("trial-3").archiveTest.results), TRIAL_3);
+});
+
+for (const id of [...TRIAL_2, ...TRIAL_3]) {
+  const sample = TRIAL_3.includes(id) ? releases : walk;
   test(`${id} cannot see the future, and reads the same live as in a long replay`, () => {
-    const bars = walk(700);
+    const bars = sample(700);
     const strategy = getStrategy(id);
     const directions = new Set();
     for (let i = WINDOW_BARS; i < bars.length; i += 1) {
@@ -118,7 +171,7 @@ for (const id of TRIAL_2) {
   });
 
   test(`${id} makes the same trades live as in a demo-mode backtest`, async () => {
-    const bars = walk(480);
+    const bars = sample(480);
     const config = makeTradingConfig();
     const strategy = getStrategy(id);
     const replay = await new BacktestService({ config }).run({
@@ -142,6 +195,12 @@ for (const id of TRIAL_2) {
     const live = lab.strategyLedger(id).getHistory().map(shape);
     assert.ok(live.length > 0, "the fixture must close at least one trade");
     assert.deepEqual(live, replay.trades.map(shape));
+    if (TRIAL_3.includes(id)) {
+      const first = lab.strategyLedger(id).getHistory()[0];
+      assert.equal(first.riskUsd, 50);
+      assert.equal(first.meta.trial3.volume, true);
+      assert.deepEqual(first.meta.trial3, replay.trades[0].meta.trial3);
+    }
   });
 }
 

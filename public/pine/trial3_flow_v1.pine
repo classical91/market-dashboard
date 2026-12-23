@@ -1,0 +1,53 @@
+//@version=5
+strategy("Market Dashboard - Trial 3 - Order flow", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2, process_orders_on_close=true)
+// Signal reference only. TradingView fill assumptions and risk controls differ from the paper lab.
+strategy.risk.max_drawdown(10, strategy.percent_of_equity)
+strategy.risk.max_intraday_loss(2, strategy.percent_of_equity)
+stopAtr = input.float(2.5, "Stop (ATR)", minval=0.5)
+maxBars = input.int(60, "Time stop (bars)", minval=1)
+minAtrPct = input.float(0.5, "Minimum ATR %", minval=0)
+allowShorts = input.bool(true, "Allow shorts")
+a = ta.atr(14)
+paysForFees = a / close * 100 >= minAtrPct
+flat = strategy.position_size == 0
+len = input.int(20, "Band length", minval=10)
+minSqueeze = input.int(6, "Minimum squeeze bars", minval=1)
+basis = ta.sma(close, len)
+dev = 2.0 * ta.stdev(close, len)
+mid = ta.ema(close, len)
+channel = 1.5 * ta.atr(len)
+squeezed = basis + dev < mid + channel and basis - dev > mid - channel
+squeezeRun = math.sum(squeezed ? 1 : 0, minSqueeze)
+released = not squeezed and squeezeRun[1] == minSqueeze
+momentum = close - ((ta.highest(high, len) + ta.lowest(low, len)) / 2 + basis) / 2
+qty = 50 / (stopAtr * a * syminfo.pointvalue)
+// OHLCV alone cannot reproduce Binance aggressor flow. Supply a signed per-bar quote delta plot.
+signedDelta = input.source(close, "External taker buy minus sell quote volume")
+connected = input.bool(false, "I connected a signed quote delta plot (required)")
+delta = math.sum(signedDelta, 3)
+bgcolor(not connected ? color.new(color.red, 85) : na, title="Missing delta source")
+longSignal = released and momentum > 0 and momentum > momentum[1] and connected and delta > 0
+shortSignal = released and momentum < 0 and momentum < momentum[1] and connected and delta < 0
+longExit = momentum < 0
+shortExit = momentum > 0
+var float stopPrice = na
+if flat and longSignal and paysForFees
+    strategy.entry("Long", strategy.long, qty=qty)
+    stopPrice := close - stopAtr * a
+    strategy.exit("Long stop", "Long", stop=stopPrice)
+if flat and shortSignal and allowShorts and paysForFees
+    strategy.entry("Short", strategy.short, qty=qty)
+    stopPrice := close + stopAtr * a
+    strategy.exit("Short stop", "Short", stop=stopPrice)
+barsHeld = flat ? 0 : bar_index - strategy.opentrades.entry_bar_index(strategy.opentrades - 1) + 1
+if strategy.position_size > 0
+    strategy.exit("Long stop", "Long", stop=stopPrice)
+    if longExit or barsHeld >= maxBars
+        strategy.close("Long")
+if strategy.position_size < 0
+    strategy.exit("Short stop", "Short", stop=stopPrice)
+    if shortExit or barsHeld >= maxBars
+        strategy.close("Short")
+plot(basis + dev, "Upper band", color=color.gray)
+plot(basis - dev, "Lower band", color=color.gray)
+bgcolor(squeezed ? color.new(color.orange, 90) : na)

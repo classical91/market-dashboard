@@ -499,6 +499,11 @@ class PaperTradingService {
   creditAccount(pnl, { at = null } = {}) {
     const account = this.getAccount({ at });
     account.balance = round(account.balance + pnl);
+    if (this.config.realizedDrawdownLimitPct) {
+      account.peakBalance = Math.max(account.peakBalance ?? account.startingBalance, account.balance);
+      const drawdown = 100 * (account.peakBalance - account.balance) / account.peakBalance;
+      account.maxRealizedDrawdownPct = Math.max(account.maxRealizedDrawdownPct || 0, drawdown);
+    }
     account.realizedPnl = round(account.realizedPnl + pnl);
     account.dailyPnl = round(account.dailyPnl + pnl);
     account.weeklyPnl = round(account.weeklyPnl + pnl);
@@ -741,6 +746,7 @@ class PaperTradingService {
 
     return {
       equity: round(account.balance + open.reduce((sum, p) => sum + (Number(p.unrealizedPnl) || 0), 0)),
+      ...(this.config.realizedDrawdownLimitPct ? { maxRealizedDrawdownPct: account.maxRealizedDrawdownPct || 0 } : {}),
       openPositions: open.length,
       totalRiskPct: round((openRisk / starting) * 100),
       dailyLossPct: account.dailyPnl < 0 ? round((-account.dailyPnl / starting) * 100) : 0,
