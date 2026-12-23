@@ -58,7 +58,7 @@
 .lab-nav a:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .alpha-review-mode .lab-bar { display: none; }
 
-.tl-profile-tabs { display: flex; gap: 6px; }
+.tl-profile-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tl-profile-tab {
   min-height: 36px;
   padding: 0 14px;
@@ -91,7 +91,7 @@
   }
   .lab-nav a { padding: 12px 9px; }
   .tl-profile-tabs { min-height: 44px; margin-bottom: 14px; }
-  .tl-profile-tab { flex: 1; min-height: 44px; }
+  .tl-profile-tab { flex: 1; padding: 0 8px; min-height: 44px; }
 }
 
 .tl-profile-summary { margin-bottom: 16px; }
@@ -1702,3 +1702,9 @@ a.tl-activity-btn { display: grid; place-items: center; box-sizing: border-box; 
 }
 
 .tl-aggr-table { max-height: 320px; overflow: auto; margin-top: 8px; }
+
+.tl-validation { margin: 18px 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.tl-validation h3 { margin: 0; font-size: 14px; }
+.tl-validation table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-validation tbody th { color: var(--text); text-align: left; text-transform: none; }
+.tl-validation small { display: block; margin-top: 3px; color: var(--muted); }

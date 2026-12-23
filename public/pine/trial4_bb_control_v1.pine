@@ -1,0 +1,44 @@
+//@version=5
+strategy("Trial 4 - Bb Control", overlay=true, initial_capital=10000, process_orders_on_close=true, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+// Signal reference. TradingView fill prices, indicator seeds and risk accounting can differ from the Lab.
+strategy.risk.max_drawdown(10, strategy.percent_of_equity)
+strategy.risk.max_intraday_loss(2, strategy.percent_of_equity)
+ready = bar_index >= 320 and timeframe.isminutes and (timeframe.multiplier == 15 or timeframe.multiplier == 60 or timeframe.multiplier == 240)
+a = ta.atr(14)
+htf = timeframe.multiplier == 15 ? "60" : timeframe.multiplier == 60 ? "240" : "D"
+[hClose, hEma] = request.security(syminfo.tickerid, htf, [close, ta.ema(close, 50)], lookahead=barmerge.lookahead_off)
+var float confirmedClose = na
+var float confirmedTrend = na
+if barstate.isconfirmed and time_close == time_close(htf)
+    confirmedClose := hClose
+    confirmedTrend := hEma
+[mid, upper, lower] = ta.bb(close, 20, 2)
+[plusDI, minusDI, adx] = ta.dmi(14, 14)
+trend = ta.ema(close, 96)
+r = ta.rsi(close, 14)
+active = volume > ta.sma(volume, 20) * 1.5 and adx < 25
+buy = active and close > trend and trend > trend[5] and confirmedClose > confirmedTrend and close <= lower and r < 30 and close > open and close-low > 0.3*(high-low)
+sell = active and close < trend and trend < trend[5] and confirmedClose < confirmedTrend and close >= upper and r > 70 and close < open and high-close > 0.3*(high-low)
+var float entry = na
+var int opened = na
+var int side = 0
+var int lastLongStop = -100
+var int lastShortStop = -100
+if ta.change(strategy.closedtrades) > 0
+    if side == 1 and close <= entry - a[1]
+        lastLongStop := bar_index
+    if side == -1 and close >= entry + a[1]
+        lastShortStop := bar_index
+buy := buy and bar_index - lastLongStop >= 10
+sell := sell and bar_index - lastShortStop >= 10
+if ready and strategy.position_size == 0 and (buy or sell)
+    opened := bar_index
+    entry := close
+    side := buy ? 1 : -1
+    strategy.entry("Setup", buy ? strategy.long : strategy.short, qty=50 / (a * syminfo.pointvalue))
+strategy.exit("Exit", "Setup", stop=entry-side*a, limit=mid)
+if strategy.position_size != 0 and bar_index - opened + 1 >= 16
+    strategy.close("Setup")
+plot(mid, "Midpoint")
+plot(upper, "Upper band")
+plot(lower, "Lower band")

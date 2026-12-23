@@ -714,6 +714,7 @@ selector and the comparison together.
 | `trial-1` | The original seven | `LIVE_RESEARCH_TIMEFRAMES` | Whatever the deployment configures (default: none) |
 | `trial-2` | Nine published systems | 4h and 1D | Baseline: 0.06% fee, 0.02% slippage per fill |
 | `trial-3` | Squeeze Breakout control and four filter variants | 4h | Baseline 0.06% fee and 0.02% slippage per fill |
+| `trial-4` | EMA and Bollinger retests | 15m, 1h, 4h replay only | Baseline and stress |
 
 To add a round, register its strategies in `strategies/index.js` and add an entry
 to `profiles.js`. The app refuses to start if a strategy is in no profile or in
@@ -1520,3 +1521,40 @@ Higher costs use a 0.10% fee and 0.05% slippage per fill. Missing taker data
 blocks flow-dependent entries. TradingView scripts are signal references with
 different fill and risk handling. The two flow scripts require an external
 per-bar signed taker quote delta plot and explicit confirmation of that input.
+
+
+### Trial 4 — EMA and Bollinger retests
+
+All eight accounts are replay only. The controls retain Trial 1 entry rules,
+with a common 420-bar trailing history and a completed higher interval of
+1h for 15m, 4h for 1h and 1D for 4h. Trial 1 stays unchanged.
+
+* EMA 01 uses the original EMA 21 cross with EMA 100, RSI and VWAP.
+  EMA 02 adds higher EMA 50 confirmation. EMA 03 requires an opposing bar
+  within the prior three and at least 1.5 times the previous 20 bars' mean
+  volume. EMA 04 trails by 2 ATR from the close with a moving 3 ATR target.
+* BB 01 retains the original entry filters. BB 02 uses RSI 40/60 and volume
+  above its mean. BB 03 replaces trend and exhaustion requirements with a
+  band breach and ADX under 20. BB 04 requires a close back inside the band
+  before the midpoint with ADX under 25. All retain the original moving
+  midpoint exit, ATR stop, time stop and post-stop cooldown.
+
+Run `node scripts/trial-four.js [archive-cache]` to reproduce the archived
+table in `src/services/trading/trial-four-results.json`. Use a separate output
+file and compare before replacing any results. The script uses the 20 demo
+markets and 500 consecutive Binance spot candles ending in February, May,
+August and November 2026. Each window starts with a fresh $10,000 paper
+ledger per market and 320 warmup bars, leaving 180 decision bars. Costs
+and risk follow Trial 3. R measures closed P&L divided by planned risk.
+Positions still open at a window boundary are excluded.
+
+The first screen uses February and May. The next adds August to the training
+sample before testing November. Parameters stay fixed. Every candidate
+remains visible, including those screened out. Qualification requires positive
+training expectancy at both steps, positive closed expectancy in each of the
+two validation windows, 30 or more pooled validation trades and positive
+pooled expectancy under stress costs. None passed. Markets may be correlated,
+and these short samples cover different calendar spans at each interval.
+No automatic promotion occurs. A new review is required before enabling
+a paper runner. Pine files are signal references with TradingView fill and
+indicator differences. Banana Gun remains a separate event replay.

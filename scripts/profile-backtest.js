@@ -155,7 +155,9 @@ async function main() {
   if (arg("json")) fs.writeFileSync(arg("json"), JSON.stringify(report, null, 2));
 }
 
-(isMainThread ? main() : work()).catch((err) => {
+module.exports = { loadCandles, summarize };
+
+if (require.main === module) (isMainThread ? main() : work()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

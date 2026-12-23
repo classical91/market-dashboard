@@ -96,6 +96,10 @@ function periodKey(openTime, timeframe) {
 }
 
 function aggregateClosedHtf(bars, timeframe) {
+  if (timeframe === "1h" || timeframe === "4h") {
+    const step = timeframe === "1h" ? 3600000 : 14400000;
+    return bars.filter(bar => (bar.closeTime + 1) % step === 0).map(bar => bar.close);
+  }
   const groups = [];
   for (const bar of bars) {
     // Assign a source candle by its closing instant. This matters for weekly

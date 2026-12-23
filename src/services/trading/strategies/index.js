@@ -102,6 +102,7 @@ const STRATEGIES = [
   ichimokuCloudV1,
   moneyFlowV1,
   ...trialThree,
+  ...require("./trial-four"),
 ].map(assertValidLifecycle);
 assertProfilesCover(STRATEGIES.map((strategy) => strategy.id));
 

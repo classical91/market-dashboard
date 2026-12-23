@@ -99,6 +99,20 @@ const PROFILES = Object.freeze([
     },
     strategyIds: ["trial3_control_v1", "trial3_volume_v1", "trial3_flow_v1", "trial3_structure_v1", "trial3_combined_v1"],
   },
+  {
+    id: "trial-4",
+    name: "Trial 4",
+    label: "EMA and Bollinger retests",
+    summary: "Eight strategies tested on 15m, 1h and 4h. None qualified for automatic paper trading. Use Backtest to replay their rules. Paid AI is off.",
+    validation: require("./trial-four-results.json"),
+    timeframes: ["4h"],
+    costScenario: "baseline",
+    executionMode: "demo",
+    strategyIds: [
+      "trial4_ema_control_v1", "trial4_ema_trend_v1", "trial4_ema_volume_v1", "trial4_ema_trail_v1",
+      "trial4_bb_control_v1", "trial4_bb_relaxed_v1", "trial4_bb_range_v1", "trial4_bb_reentry_v1",
+    ],
+  },
 ]);
 
 const PROFILE_BY_STRATEGY = new Map();
@@ -132,7 +146,7 @@ function assertProfilesCover(strategyIds) {
 // Apply identical paper limits to replays and forward accounts. Keep tighter
 // deployment limits and leave all other profiles unchanged.
 function profileRiskConfig(strategyId, config) {
-  if (profileFor(strategyId)?.id !== "trial-3") return config;
+  if (!["trial-3", "trial-4"].includes(profileFor(strategyId)?.id)) return config;
   const maxRiskPerTrade = Math.min(config.maxRiskPerTrade, 0.005);
   return {
     ...config, accountSize: 10000, maxRiskPerTrade, riskUsdPerTrade: 10000 * maxRiskPerTrade,

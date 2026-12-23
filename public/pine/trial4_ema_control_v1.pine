@@ -1,0 +1,23 @@
+//@version=5
+strategy("Trial 4 - Ema Control", overlay=true, initial_capital=10000, process_orders_on_close=true, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+// Signal reference. TradingView fill prices, indicator seeds and risk accounting can differ from the Lab.
+strategy.risk.max_drawdown(10, strategy.percent_of_equity)
+strategy.risk.max_intraday_loss(2, strategy.percent_of_equity)
+ready = bar_index >= 320 and timeframe.isminutes and (timeframe.multiplier == 15 or timeframe.multiplier == 60 or timeframe.multiplier == 240)
+a = ta.atr(14)
+trend = ta.ema(close, 100)
+trigger = ta.ema(close, 21)
+r = ta.rsi(close, 14)
+vw = ta.vwap(hlc3, timeframe.change("D"))
+buy = ta.crossover(close, trigger) and close > trend and r > 50 and close > vw
+sell = ta.crossunder(close, trigger) and close < trend and r < 50 and close < vw
+var float stopPrice = na
+var float target = na
+if ready and strategy.position_size == 0 and (buy or sell)
+    side = buy ? 1 : -1
+    stopPrice := close - side * 1.2 * a
+    target := close + side * 2.4 * a
+    strategy.entry("Setup", buy ? strategy.long : strategy.short, qty=50 / (1.2 * a * syminfo.pointvalue))
+strategy.exit("Exit", "Setup", stop=stopPrice, limit=target)
+plot(trigger, "Entry EMA")
+plot(trend, "Trend EMA", color=color.orange)

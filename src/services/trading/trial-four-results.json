@@ -1,0 +1,234 @@
+{
+  "trial4_ema_control_v1": {
+    "15m": {
+      "trades": 190,
+      "average": -0.88,
+      "stress": -1.156,
+      "development": -0.751,
+      "august": -1.04,
+      "november": -0.768,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 206,
+      "average": -0.611,
+      "stress": -0.74,
+      "development": -0.58,
+      "august": -0.574,
+      "november": -0.649,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 224,
+      "average": -0.206,
+      "stress": -0.261,
+      "development": -0.09,
+      "august": -0.702,
+      "november": 0.366,
+      "qualified": false
+    }
+  },
+  "trial4_ema_trend_v1": {
+    "15m": {
+      "trades": 155,
+      "average": -1.172,
+      "stress": -1.445,
+      "development": -0.842,
+      "august": -1.464,
+      "november": -0.997,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 129,
+      "average": -0.59,
+      "stress": -0.688,
+      "development": -0.577,
+      "august": -0.713,
+      "november": -0.468,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 201,
+      "average": -0.13,
+      "stress": -0.193,
+      "development": -0.116,
+      "august": -0.633,
+      "november": 0.387,
+      "qualified": false
+    }
+  },
+  "trial4_ema_volume_v1": {
+    "15m": {
+      "trades": 70,
+      "average": -0.452,
+      "stress": -0.728,
+      "development": -1.043,
+      "august": -0.714,
+      "november": -0.316,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 71,
+      "average": -0.555,
+      "stress": -0.661,
+      "development": -0.359,
+      "august": -0.528,
+      "november": -0.58,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 83,
+      "average": -0.089,
+      "stress": -0.155,
+      "development": -0.258,
+      "august": -0.215,
+      "november": 0.034,
+      "qualified": false
+    }
+  },
+  "trial4_ema_trail_v1": {
+    "15m": {
+      "trades": 171,
+      "average": -1.043,
+      "stress": -1.328,
+      "development": -0.73,
+      "august": -1.336,
+      "november": -0.814,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 203,
+      "average": -0.787,
+      "stress": -0.912,
+      "development": -0.766,
+      "august": -0.45,
+      "november": -1.127,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 238,
+      "average": -0.421,
+      "stress": -0.477,
+      "development": -0.477,
+      "august": -0.799,
+      "november": 0.011,
+      "qualified": false
+    }
+  },
+  "trial4_bb_control_v1": {
+    "15m": {
+      "trades": 0,
+      "average": null,
+      "stress": null,
+      "development": null,
+      "august": null,
+      "november": null,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 0,
+      "average": null,
+      "stress": null,
+      "development": null,
+      "august": null,
+      "november": null,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 0,
+      "average": null,
+      "stress": null,
+      "development": null,
+      "august": null,
+      "november": null,
+      "qualified": false
+    }
+  },
+  "trial4_bb_relaxed_v1": {
+    "15m": {
+      "trades": 0,
+      "average": null,
+      "stress": null,
+      "development": null,
+      "august": null,
+      "november": null,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 1,
+      "average": 1.35,
+      "stress": 1.15,
+      "development": 1.55,
+      "august": 1.35,
+      "november": null,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 1,
+      "average": -1.23,
+      "stress": -1.32,
+      "development": -1.367,
+      "august": -1.23,
+      "november": null,
+      "qualified": false
+    }
+  },
+  "trial4_bb_range_v1": {
+    "15m": {
+      "trades": 194,
+      "average": -0.901,
+      "stress": -1.249,
+      "development": -1.061,
+      "august": -0.773,
+      "november": -1.032,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 169,
+      "average": -0.821,
+      "stress": -0.95,
+      "development": -0.724,
+      "august": -0.835,
+      "november": -0.807,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 125,
+      "average": -0.266,
+      "stress": -0.346,
+      "development": -0.607,
+      "august": -0.483,
+      "november": 0.029,
+      "qualified": false
+    }
+  },
+  "trial4_bb_reentry_v1": {
+    "15m": {
+      "trades": 198,
+      "average": -0.607,
+      "stress": -0.96,
+      "development": -0.802,
+      "august": -0.678,
+      "november": -0.526,
+      "qualified": false
+    },
+    "1h": {
+      "trades": 174,
+      "average": -0.639,
+      "stress": -0.764,
+      "development": -0.535,
+      "august": -0.712,
+      "november": -0.556,
+      "qualified": false
+    },
+    "4h": {
+      "trades": 149,
+      "average": -0.253,
+      "stress": -0.333,
+      "development": -0.411,
+      "august": -0.381,
+      "november": -0.079,
+      "qualified": false
+    }
+  }
+}

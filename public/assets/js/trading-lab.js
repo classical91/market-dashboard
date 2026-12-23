@@ -176,7 +176,34 @@
       statTile("Win rate", closed ? ((wins / closed) * 100).toFixed(1) + "%" : "—") +
       statTile("In profit", ahead + " of " + accounts.length) +
       statTile("Net P&L", fmtUsd(net) === "$0" ? "$0" : fmtUsd(net), pnlClass(net)) +
-      "</div>";
+      "</div>" + validationTable(profile, accounts);
+  }
+
+  function validationTable(profile, accounts) {
+    if (!profile.validation) return "";
+    var intervals = ["15m", "1h", "4h"];
+    function score(value) {
+      if (!Number.isFinite(value)) return "—";
+      return '<b class="' + pnlClass(value) + '">' + (value > 0 ? "+" : "") + value.toFixed(3) + 'R</b>';
+    }
+    var rows = accounts.map(function (account) {
+      var results = profile.validation[account.id];
+      var cells = intervals.map(function (interval) {
+        var r = results[interval];
+        if (!r.trades) return '<td class="tl-flat">No closed trades</td>';
+        return "<td>" + score(r.average) + " / " + score(r.stress) +
+          "<small>" + Number(r.trades) + (r.trades === 1 ? " trade" : " trades") +
+          (r.trades < 30 ? " · low sample" : "") + "</small></td>";
+      });
+      var passed = intervals.filter(function (tf) { return results[tf].qualified; });
+      return '<tr><th scope="row">' + escapeHtml(account.name) + '</th>' + cells.join("") +
+        "<td>" + (passed.join(", ") || "Replay only") + "</td></tr>";
+    });
+    return '<div class="tl-validation"><h3>Historical validation · 20 markets</h3>' +
+      '<p>Average per closed trade at baseline / higher costs. 1R is the amount risked. Each test uses the last 180 bars of August and November 2026 after 320 warmup bars.</p>' +
+      '<div class="de-table-wrap"><table class="de-table"><thead><tr><th>Strategy</th><th>15m</th><th>1h</th><th>4h</th><th>Qualified</th></tr></thead>' +
+      '<tbody>' + rows.join("") + '</tbody></table></div>' +
+      '<p>Paper trading requires positive training results before both tests, at least 30 closed validation trades, gains in each test and a positive average at higher costs.</p></div>';
   }
 
   function rememberProfile(id) {
@@ -308,11 +335,16 @@
   }
 
   function accountStatusText(account) {
+    if (account.profileId === "trial-4" && !account.liveResearchEligible) return "REPLAY ONLY";
     if (outOfFunds(account)) return "OUT OF MONEY, NO NEW TRADES";
     return statusLabel((account.liveResearch || {}).runnerStatus || "PAUSED");
   }
 
   function accountIntent(account) {
+    if (account.profileId === "trial-4" && !account.liveResearchEligible) {
+      return { title: "Validation criteria unmet", summary: "No timeframe qualified for automated paper trading.",
+        nextAction: "Review the historical validation table or run a backtest." };
+    }
     if (outOfFunds(account) && !(account.openPositions || []).length) {
       return {
         title: "STOPPED: ACCOUNT REACHED ZERO",
@@ -2204,7 +2236,14 @@
 
   if (btStrategy) btStrategy.addEventListener("change", renderStrategyNote);
 
+  function validTrialInterval() {
+    if (currentProfile()?.id !== "trial-4" || ["15m", "1h", "4h"].includes(btInterval.value)) return true;
+    showError("Choose 15m, 1h or 4h for Trial 4.");
+    return false;
+  }
+
   if (btCompareBtn) btCompareBtn.addEventListener("click", function () {
+    if (!validTrialInterval()) return;
     var symbol = (btSymbol.value || "").trim().toUpperCase();
     if (!symbol) {
       showError("Enter a symbol to compare.");
@@ -2227,6 +2266,7 @@
   });
 
   if (btRunBtn) btRunBtn.addEventListener("click", function () {
+    if (!validTrialInterval()) return;
     var symbol = (btSymbol.value || "").trim().toUpperCase();
     if (!symbol) {
       showError("Enter a symbol to backtest.");

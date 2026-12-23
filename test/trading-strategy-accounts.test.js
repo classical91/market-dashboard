@@ -51,7 +51,7 @@ test("every registered strategy has an account, derived from the registry", () =
   const accounts = listStrategyAccounts().map((a) => a.id).sort();
   const registered = listStrategies().map((s) => s.id).sort();
   assert.deepEqual(accounts, registered);
-  assert.equal(accounts.length, 21);
+  assert.equal(accounts.length, 29);
 });
 
 test("a sixth strategy would not need a second list updating", () => {
@@ -286,7 +286,7 @@ test("the accounts overview reports equity and lifecycle for every strategy", as
   const lab = tempLab();
   const overview = await lab.strategyAccounts();
 
-  assert.equal(overview.accounts.length, 21);
+  assert.equal(overview.accounts.length, 29);
   assert.equal(overview.mode, "paper");
   assert.equal(
     new Set(overview.accounts.map((account) => account.stats.startingBalance)).size,
