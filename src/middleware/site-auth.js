@@ -291,6 +291,17 @@ const TRADING_LAB_MACHINE_READ_PATHS = new Set([
 // One path segment only, so this can never widen into a deeper sub-resource.
 const STRATEGY_ACCOUNT_DETAIL_PATH = /^\/api\/trading-lab\/strategy-accounts\/[^/]+$/;
 
+// Reporting clients can read account evidence and runner health only.
+// Keep this allowlist independent of the admin journal sync above.
+function isTradingReportRequest(req, key) {
+  if (!key || (req.method !== "GET" && req.method !== "HEAD")) return false;
+  const path = req.path.replace(/\/$/, "");
+  return (path === "/api/trading-lab/strategy-accounts"
+    || path === "/api/trading-lab/live-research"
+    || STRATEGY_ACCOUNT_DETAIL_PATH.test(path))
+    && safeEqual(req.headers["x-trading-read-key"], key);
+}
+
 // TraderClaw reads Gann observations the same way: an API client with an
 // x-admin-key and no session. One exact path, read methods only — the rest
 // of /api/gann stays behind the owner session.
@@ -446,6 +457,10 @@ function renderLogin(error = "", returnTo = "/") {
 }
 
 function createSiteAuth(config) {
+  const key = config.tradingReadKey || "";
+  const privileged = [config.adminKey, config.sitePassword, config.alphaAccessCode,
+    config.ledgerKey, config.approverKeys?.approverKey];
+  const reportingKey = key.length >= 32 && !privileged.includes(key) ? key : null;
   const enabled = Boolean(config.sitePassword || config.alphaAccessCode);
 
   function classifyPassword(password) {
@@ -484,6 +499,11 @@ function createSiteAuth(config) {
           next();
           return;
         }
+      }
+      if (isTradingReportRequest(req, reportingKey)) {
+        res.set("Cache-Control", "private, no-store");
+        next();
+        return;
       }
       if (isTradingLabMachineReadRequest(req, config.adminKey)) {
         next();

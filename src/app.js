@@ -632,6 +632,7 @@ function createApp() {
     adminKey: config.admin.apiKey,
     ledgerKey: config.broadcastLedger.apiKey,
     approverKeys,
+    tradingReadKey: config.access.tradingReadKey,
     sitePassword: config.access.sitePassword,
     alphaAccessCode: config.access.alphaAccessCode,
   });

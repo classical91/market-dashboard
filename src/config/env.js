@@ -118,6 +118,7 @@ const config = {
   access: {
     // Optional website-level login. Owner access can browse the whole dashboard;
     // Alpha access is read-only and limited to shared ?view=alpha pages.
+    tradingReadKey: process.env.TRADING_LAB_READ_KEY || "",
     sitePassword: process.env.MARKET_DASHBOARD_LOGIN_PASSWORD || "",
     alphaAccessCode: process.env.ALPHA_TEAM_ACCESS_CODE || "",
   },

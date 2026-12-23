@@ -15,6 +15,8 @@ const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 
+const REPORT_KEY = require("node:crypto").randomBytes(32).toString("hex");
+process.env.TRADING_LAB_READ_KEY = REPORT_KEY;
 const ADMIN_KEY = "machine-read-key";
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "md-lab-machine-"));
 process.env.MARKET_DASHBOARD_LOGIN_PASSWORD = "owner-password";
@@ -145,4 +147,67 @@ test("the owner session still reads everything and alpha still cannot", async ()
 
   const ownerMetrics = await fetch(`${base}/api/trading-lab/metrics`, { headers: { cookie: ownerCookie } });
   assert.equal(ownerMetrics.status, 200);
+});
+
+test("report credential reads accounts, history and runner status without issuing a session", async () => {
+  const headers = { "x-trading-read-key": REPORT_KEY };
+  const root = base + "/api/trading-lab";
+  const list = await fetch(root + "/strategy-accounts", { headers });
+  assert.equal(list.status, 200);
+  assert.equal(list.headers.get("set-cookie"), null);
+  assert.match(list.headers.get("cache-control"), /no-store/);
+  const { accounts } = await list.json();
+  assert.ok(accounts[0].stats);
+  const detail = await fetch(root + "/strategy-accounts/" + accounts[0].id + "?limit=5", { headers });
+  assert.equal(detail.status, 200);
+  const data = await detail.json();
+  assert.ok(data.metrics && Array.isArray(data.history));
+  for (const method of ["GET", "HEAD"]) {
+    const res = await fetch(root + "/live-research", { method, headers });
+    assert.equal(res.status, 200);
+  }
+});
+
+test("report credential cannot open other routes or perform actions", async () => {
+  const headers = { "x-trading-read-key": REPORT_KEY };
+  for (const [method, path] of [
+    ["GET", "pipeline"], ["GET", "signal-actions"], ["GET", "experiments"],
+    ["GET", "strategy-accounts/example/extra"], ["POST", "strategy-accounts"],
+    ["POST", "reset"], ["POST", "backtest"], ["POST", "positions/example/close"],
+    ["PATCH", "live-research"], ["DELETE", "strategy-accounts/example"],
+  ]) {
+    const res = await fetch(base + "/api/trading-lab/" + path, { method, headers });
+    assert.equal(res.status, 401, method + " " + path);
+  }
+  const url = base + "/api/trading-lab/strategy-accounts";
+  for (const invalid of [{ "x-admin-key": REPORT_KEY }, { "x-trading-read-key": "a".repeat(64) }]) {
+    assert.equal((await fetch(url, { headers: invalid })).status, 401);
+  }
+  assert.equal((await fetch(url + "?key=" + REPORT_KEY)).status, 401);
+});
+
+test("missing, short and shared report keys grant no reporting access", async (t) => {
+  const express = require("express");
+  const { createSiteAuth } = require("../src/middleware/site-auth");
+  const app = express();
+  const cases = [
+    {}, { tradingReadKey: "" }, { tradingReadKey: "x".repeat(31) },
+    ...["adminKey", "ledgerKey", "sitePassword", "alphaAccessCode"].map(
+      field => ({ tradingReadKey: REPORT_KEY, [field]: REPORT_KEY }),
+    ),
+    { tradingReadKey: REPORT_KEY, approverKeys: { approverKey: REPORT_KEY } },
+  ];
+  for (const [i, config] of cases.entries()) {
+    const auth = createSiteAuth({ sitePassword: "owner", ...config });
+    app.use("/case-" + i, auth.requireAccess, (req, res) => res.sendStatus(200));
+  }
+  const local = http.createServer(app);
+  await new Promise(resolve => local.listen(0, "127.0.0.1", resolve));
+  t.after(() => local.close());
+  for (const [i, config] of cases.entries()) {
+    const res = await fetch(`http://127.0.0.1:${local.address().port}/case-${i}/api/trading-lab/strategy-accounts`, {
+      headers: { "x-trading-read-key": config.tradingReadKey || REPORT_KEY, accept: "application/json" },
+    });
+    assert.equal(res.status, 401, "case " + i);
+  }
 });
