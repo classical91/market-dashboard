@@ -530,7 +530,7 @@
   async function showPaper(chosen) {
     if (!account) return;
     const list = paperTrades();
-    const trade = chosen || list.at(-1);
+    const trade = chosen || review.defaultTrade(list);
     const windowInfo = trade && review.paperWindow(trade);
     if (trade && windowInfo) {
       symbol.value = trade.symbol;
@@ -538,7 +538,8 @@
     }
     const signal = begin({}, true);
     el("fills").disabled = true;
-    status("Paper · " + account.name);
+    const label = account.name;
+    status("Paper · " + label);
     setPicker(list, list.indexOf(trade));
     if (!trade) {
       el("title").textContent = account.name;
@@ -554,21 +555,46 @@
       el("message").textContent = "Chart unavailable for this instrument or time range. Recorded fills are below.";
       return;
     }
-    const params = new URLSearchParams({
+    const query = {
       symbol: trade.symbol, interval: window.MarketTimeframes.binance(windowInfo.tf),
-      startTime: windowInfo.start, endTime: windowInfo.end, limit: 1000,
-    });
-    try {
+      startTime: windowInfo.start, limit: 1000,
+    };
+    if (trade.closedAt) query.endTime = windowInfo.end;
+    const params = new URLSearchParams(query);
+    async function load() {
       const response = await fetch("https://data-api.binance.vision/api/v3/klines?" + params, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), credentials: "omit", referrerPolicy: "no-referrer",
       });
       if (!response.ok) throw new Error("Candles unavailable");
       const rows = await response.json();
-      if (signal.aborted) return;
       if (!rows.length) throw new Error("No candles");
-      show(rows.map(candle));
+      return rows.map(candle);
+    }
+    // An open trade keeps moving, so its candles follow the market. The zoom
+    // stays where the reader left it.
+    async function follow() {
+      try {
+        const rows = await load();
+        if (signal.aborted) return;
+        show(rows, false);
+        status("● Open trade · " + label, true);
+      } catch {
+        if (signal.aborted) return;
+        status("Stale · retrying");
+      }
+      poll = setTimeout(follow, 15000);
+    }
+    try {
+      const rows = await load();
+      if (signal.aborted) return;
+      show(rows);
       el("fills").disabled = false;
       selectTrade(trade);
+      if (!trade.closedAt) {
+        status("● Open trade · " + label, true);
+        el("note").textContent += " Candles update every 15s. Press Refresh to check for new fills.";
+        poll = setTimeout(follow, 15000);
+      }
     } catch {
       if (signal.aborted) return;
       el("message").textContent = "Binance candles unavailable. Recorded paper fills are below.";
@@ -678,7 +704,7 @@
     socket?.close();
   });
   window.addEventListener("pageshow", event => { if (event.persisted && pressed("live")) live(); });
-  // The paper page waits for its account, then opens on the latest trade.
+  // The paper page waits for its account, then opens on its open trade or the latest one.
   if (paperPage) el("message").textContent = "Loading paper account…";
   else live();
 })();

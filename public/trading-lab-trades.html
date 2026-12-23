@@ -36,7 +36,11 @@
       <span class="de-updated" id="tl-updated"></span>
     </div>
 
+    <section id="lab-equity" aria-label="Account performance"></section>
+
     <section id="lab-chart" data-mode="paper" aria-label="Trade review chart"></section>
+
+    <section class="de-card" id="tl-strategy-guide" aria-label="How this strategy trades" hidden></section>
 
     <div class="de-card">
       <div class="de-card-title">Open Positions</div>
@@ -72,8 +76,9 @@
       <summary>&#8505;&#65039; How this page works</summary>
       <div class="aia-how-body">
         <ol class="aia-how-steps">
-          <li><strong>Choose an account.</strong> The chart opens on its most recent trade.</li>
+          <li><strong>Choose an account.</strong> The top chart is its equity, cumulative P&amp;L or drawdown. The trade chart under it opens on its newest open trade, or its latest closed trade when nothing is open.</li>
           <li><strong>Review a trade.</strong> Select Chart beside any open or closed trade to see its entry and exits on the candles.</li>
+          <li><strong>Read the strategy.</strong> Below the chart: how it trades in plain words, and its Pine Script to copy into TradingView.</li>
           <li><strong>Leave autonomous accounts alone.</strong> Accounts run by the live demo loop manage their own exits, so Close and Mark to market are disabled for them.</li>
         </ol>
         <ul class="aia-how-notes">
@@ -93,6 +98,7 @@
 <script src="/assets/vendor/lightweight-charts/lightweight-charts-4.2.3.standalone.production.js"></script>
 <script src="/assets/js/trade-review.js"></script>
 <script src="/assets/js/lab-chart.js"></script>
+<script src="/assets/js/lab-equity.js"></script>
 <script src="/assets/js/trading-lab.js"></script>
 </body>
 </html>

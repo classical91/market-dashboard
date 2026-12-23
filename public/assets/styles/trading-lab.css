@@ -1525,6 +1525,22 @@ a.tl-activity-btn { display: grid; place-items: center; box-sizing: border-box; 
 .tl-rule-list dt { color: var(--dim); font-size: 9px; text-transform: uppercase; letter-spacing: 0.07em; }
 .tl-rule-list dd { margin: 0; color: var(--soft); font-size: 11px; line-height: 1.5; }
 
+/* The strategy guide under the trade chart. */
+.tl-script-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 8px; font-size: 13px; }
+.tl-script-head .tl-activity-btn { width: auto; padding: 0 14px; }
+.tl-script {
+  max-height: 420px;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px;
+  background: rgba(0,0,0,0.25);
+  color: var(--soft);
+  font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.tl-script:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
 .tl-activity-timeline { list-style: none; margin: 0; padding: 0; }
 .tl-activity-timeline li { display: grid; grid-template-columns: 140px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
 .tl-activity-timeline time { color: var(--dim); font-size: 10px; }
