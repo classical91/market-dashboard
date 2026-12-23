@@ -125,11 +125,20 @@ test("the strategy catalogue is public, so the selector can render before any ke
   assert.equal(body.default, "mindset_v1");
   assert.deepEqual(body.strategies.map((s) => s.id).sort(), [
     "bb_mean_reversion_v4",
+    "connors_crsi_v1",
+    "connors_rsi2_v1",
     "donchian_breakout_v1",
+    "double_seven_v1",
     "ema_vwap_rsi_v1",
+    "ibs_reversion_v1",
+    "ichimoku_cloud_v1",
     "mindset_v1",
+    "money_flow_v1",
     "shadow_bananagun_v1",
     "smc_v1",
+    "squeeze_breakout_v1",
+    "supertrend_adx_v1",
+    "triple_rsi_v1",
     "vwap_reversion_v1",
   ]);
   for (const strategy of body.strategies) {
@@ -327,7 +336,7 @@ test("comparison defaults to every registered strategy", async () => {
   const res = await post("/api/trading-lab/backtest/compare", { symbol: "BTCUSDT", interval: "15m" });
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.results.length, 7);
+  assert.equal(body.results.length, 16);
   assert.ok(body.results.some((row) => row.strategy === "shadow_bananagun_v1" && row.status === "insufficient-data"));
 });
 

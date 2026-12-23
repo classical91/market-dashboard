@@ -43,6 +43,8 @@
 // The promotion policy that decides when a status *may* change (trade count,
 // expectancy, profit factor, drawdown) is deliberately not here yet.
 
+const { profileFor } = require("../profiles");
+
 const LIFECYCLE_STATUSES = Object.freeze([
   "experimental",
   "backtest",
@@ -131,6 +133,8 @@ function assertValidLifecycle(strategy) {
 function describeStrategy(strategy) {
   return {
     id: strategy.id,
+    // Which round of testing this belongs to — see ../profiles.js.
+    profileId: profileFor(strategy.id)?.id || null,
     name: strategy.name,
     version: strategy.version,
     description: strategy.description,

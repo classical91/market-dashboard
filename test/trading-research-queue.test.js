@@ -201,8 +201,11 @@ test("experiment generation records why each candidate is worth running", () => 
     assert.equal(candidate.regime.regime, "RANGE");
     assert.equal(candidate.suitedToRegime, true);
   }
-  // A range only generates the mean-reversion strategy by default.
-  assert.deepEqual([...new Set(candidates.map((c) => c.strategy))], ["vwap_reversion_v1"]);
+  // A range only generates mean-reversion strategies by default.
+  const generated = [...new Set(candidates.map((c) => c.strategy))];
+  assert.ok(generated.includes("vwap_reversion_v1"));
+  const counterTrend = new Set(listStrategies().filter((s) => s.tradesCounterTrend).map((s) => s.id));
+  assert.deepEqual(generated.filter((id) => !counterTrend.has(id)), []);
 });
 
 test("mismatched pairings are generated only when asked for", () => {

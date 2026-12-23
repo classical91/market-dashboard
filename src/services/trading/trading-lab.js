@@ -14,6 +14,8 @@
 // *and* ALLOW_LIVE_TRADING=true), which this service deliberately never flips.
 
 const { getTradingConfig } = require("./config");
+const { PROFILES, profileFor } = require("./profiles");
+const { getCostScenario } = require("./cost-scenarios");
 const { runChecklist, marketState } = require("./checklist");
 const { assessEdge } = require("./edge-gate");
 const { planTrade, calculatePositionSize } = require("./risk");
@@ -147,7 +149,7 @@ class TradingLabService {
     this.strategyLedgers = new Map(
       listStrategyAccounts().map((account) => [
         account.id,
-        new PaperTradingService({ dataDir, book: account.ledgerKey, config: this.strategyAccountConfig, priceFeed }),
+        new PaperTradingService({ dataDir, book: account.ledgerKey, config: this.accountConfigFor(account.id), priceFeed }),
       ]),
     );
     // Unattributed/manual/Decision Engine/Signal Bot evaluation remains useful,
@@ -159,6 +161,20 @@ class TradingLabService {
       priceFeed,
       storage: new MemoryStorage(),
     });
+  }
+
+  /**
+   * The config one strategy's ledger runs under. Identical across accounts
+   * except for costs: a profile may name a scenario to charge when the
+   * deployment has not configured fees, because a paper account that trades for
+   * free reports an edge nobody could collect.
+   */
+  accountConfigFor(strategyId) {
+    const base = this.strategyAccountConfig;
+    const scenarioId = profileFor(strategyId)?.costScenario;
+    if (!scenarioId || base.takerFeeRate || base.slippageRate) return base;
+    const { takerFeeRate, slippageRate } = getCostScenario(scenarioId);
+    return { ...base, takerFeeRate, slippageRate };
   }
 
   attachLiveResearchService(service) {
@@ -655,6 +671,7 @@ class TradingLabService {
     return {
       updatedAt: new Date().toISOString(),
       mode: this.config.liveEnabled ? "live" : "paper",
+      profiles: PROFILES,
       accounts,
     };
   }
@@ -777,6 +794,7 @@ class TradingLabService {
         tp1RMultiple: this.config.tp1RMultiple,
         tp2RMultiple: this.config.tp2RMultiple,
       },
+      profiles: strategy.profiles,
       accounts: strategy.accounts,
       legacyBooks,
       // Compatibility alias for older read-only clients. Every item is marked

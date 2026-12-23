@@ -24,6 +24,7 @@
 const { getTradingConfig } = require("./config");
 const { runChecklist, marketState, SCORING_VERSION } = require("./checklist");
 const { assessEdge } = require("./edge-gate");
+const { checkAccountSafety } = require("./account-safety");
 const { planTrade, calculatePositionSize } = require("./risk");
 const { buildStrategyMetrics } = require("./metrics");
 const { PaperTradingService, MemoryStorage } = require("./paper-trader");
@@ -102,7 +103,16 @@ function mean(values) {
 // strategies and is no longer apples-to-apples, because each row is using
 // different exit rules. Both are legitimate; conflating them is not, which is
 // why the mode is recorded on the result and on every trade.
-const EXECUTION_MODES = Object.freeze(["shared", "native"]);
+//
+//   "demo"    Native levels AND the strategy's signal is authoritative: the
+//             checklist and edge gate cannot veto or resize. Only the account's own safety limits refuse a trade.
+//             This is exactly the contract the live demo accounts run, so it
+//             is the mode that predicts them.
+const EXECUTION_MODES = Object.freeze(["shared", "native", "demo"]);
+
+function usesNativeLevels(mode) {
+  return mode === "native" || mode === "demo";
+}
 
 function assertValidExecutionMode(mode) {
   if (!EXECUTION_MODES.includes(mode)) {
@@ -191,7 +201,7 @@ function summarizeEvidence(scored) {
 function appliedExecution({ executionMode, nativeTrades = 0, sharedTrades = 0 }) {
   const opened = nativeTrades + sharedTrades;
   if (!opened) return "none";
-  if (executionMode !== "native") return "shared";
+  if (!usesNativeLevels(executionMode)) return "shared";
   if (nativeTrades && sharedTrades) return "mixed";
   return nativeTrades ? "native" : "shared-fallback";
 }
@@ -713,7 +723,7 @@ class BacktestService {
           if (outcome.confidenceScore != null && outcome.availablePoints) {
             scored.push({ score: outcome.confidenceScore, available: outcome.availablePoints });
           }
-          if (executionMode === "native" && outcome.appliedMode !== "native") nativeFallbacks += 1;
+          if (usesNativeLevels(executionMode) && outcome.appliedMode !== "native") nativeFallbacks += 1;
         } else {
           skipped.push({
             at: bar.closeTime,
@@ -729,7 +739,7 @@ class BacktestService {
       // Static strategies never enter this branch. For native strategies with
       // moving orders, refresh the ATR stop and Bollinger target at the close,
       // then apply a Pine-style bar-count time stop at that close.
-      if (executionMode === "native" && resolved.managePosition) {
+      if (usesNativeLevels(executionMode) && resolved.managePosition) {
         const managed = trader.getOpenPositions().filter(
           (position) => position.meta && position.meta.strategy === resolved.definition.id && position.meta.executionMode === "native",
         );
@@ -743,8 +753,13 @@ class BacktestService {
         }
       }
 
+      // Closed positions are already in history. Left in the working list they
+      // are copied several times per bar, which made long runs quadratic.
+      const working = trader.getPositions();
+      const open = working.filter((position) => position.status === "open");
+      if (open.length !== working.length) trader.savePositions(open);
+
       const account = trader.getAccount({ at: bar.closeTime });
-      const open = trader.getOpenPositions();
       const unrealized = open.reduce((sum, p) => sum + (Number(p.unrealizedPnl) || 0), 0);
       equityCurve.push({
         at: bar.closeTime,
@@ -851,7 +866,7 @@ class BacktestService {
         // labelled "native" that silently used shared levels throughout.
         ...(nativeFallbacks
           ? [
-              `${nativeFallbacks} of these trades ran on SHARED execution despite executionMode=native: ` +
+              `${nativeFallbacks} of these trades ran on SHARED execution despite executionMode=${executionMode}: ` +
                 `${resolved.definition.id} published no usable stop/target for them, so planTrade's levels were used instead`,
             ]
           : []),
@@ -902,19 +917,31 @@ class BacktestService {
       runConfig,
     );
 
-    const account = trader.getAccount({ at });
-    const edge = assessEdge({
-      history: trader.getHistory(),
-      startingBalance: account.startingBalance,
-      strategy: signalSource,
-      symbol,
-      score: checklist.confidenceScore,
-      config: runConfig,
-    });
+    const strategyDecides = executionMode === "demo";
+    // Skipped in demo mode, where its verdict could not be used: it re-reads
+    // the whole trade history on every signal.
+    const edge = strategyDecides
+      ? { sizeMultiplier: 1, reasons: [] }
+      : assessEdge({
+        history: trader.getHistory(),
+        startingBalance: trader.getAccount({ at }).startingBalance,
+        strategy: signalSource,
+        symbol,
+        score: checklist.confidenceScore,
+        config: runConfig,
+      });
 
-    const sizeMultiplier = checklist.sizeMultiplier * edge.sizeMultiplier;
+    const sizeMultiplier = strategyDecides ? 1 : checklist.sizeMultiplier * edge.sizeMultiplier;
     const reasons = [...checklist.reasons, ...edge.reasons];
-    if (checklist.decision === "SKIP" || edge.decision === "BLOCK" || sizeMultiplier <= 0) {
+    if (strategyDecides) {
+      const safety = checkAccountSafety({
+        riskState: trader.getRiskState({ at }),
+        config: runConfig,
+        symbol,
+        openSymbols: trader.getOpenPositions().map((position) => position.symbol),
+      });
+      if (!safety.ok) return { opened: false, reasons: [safety.reason] };
+    } else if (checklist.decision === "SKIP" || edge.decision === "BLOCK" || sizeMultiplier <= 0) {
       return { opened: false, reasons };
     }
 
@@ -936,7 +963,7 @@ class BacktestService {
     let levels = { stopLoss: trade.stopLoss, tp1: trade.tp1, tp2: trade.tp2, size: trade.size };
     let appliedMode = "shared";
 
-    if (executionMode === "native") {
+    if (usesNativeLevels(executionMode)) {
       const native = nativeLevels({ direction, entryPrice: trade.entryPrice, signal });
       if (native.ok) {
         const size = calculatePositionSize({

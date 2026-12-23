@@ -13,7 +13,8 @@
 const { dropUnclosedCandle } = require("../signal-screener");
 const { classifyRegime } = require("./regime");
 const { replayOrderForPositions } = require("./replay-order");
-const { listStrategies, getLiveResearchStrategy } = require("./strategies");
+const { listStrategies, getLiveResearchStrategy, hasStrategy, getStrategy } = require("./strategies");
+const { profileFor } = require("./profiles");
 const { EXECUTION_OWNERS, ownedBy } = require("./execution-owner");
 const { TOP_TOKENS } = require("../../config/market-symbols");
 
@@ -94,6 +95,10 @@ function addActivities(state, entries) {
   state.activity = [...entries, ...(state.activity || [])].slice(0, ACTIVITY_CAP);
 }
 
+function declaredWaitingTitle(strategyId) {
+  return (hasStrategy(strategyId) && getStrategy(strategyId).waitingTitle) || null;
+}
+
 function strategySpecificRead(strategyId, evaluation) {
   const indicators = evaluation.indicators || {};
   if (strategyId === "donchian_breakout_v1") {
@@ -128,6 +133,9 @@ function strategySpecificRead(strategyId, evaluation) {
       rewardR: indicators.rewardR ?? null,
     };
   }
+  // Strategies built on ./strategies/candle-strategy publish exactly the
+  // readings their rules used, so those are shown as they are.
+  if (declaredWaitingTitle(strategyId)) return { ...indicators };
   return {
     trend: indicators.trend ?? null,
     ema20: indicators.ema20 ?? null,
@@ -150,7 +158,7 @@ function waitingTitle(strategyId, evaluation) {
     const side = Number(indicators.stretchAtr) < 0 ? "DOWNSIDE" : "UPSIDE";
     return `WAITING FOR ${side} STRETCH TO STALL`;
   }
-  return "WAITING FOR MOMENTUM ALIGNMENT";
+  return declaredWaitingTitle(strategyId) || "WAITING FOR MOMENTUM ALIGNMENT";
 }
 
 function decisionTrail(evaluation, assessment, execution) {
@@ -338,8 +346,53 @@ class CandleLiveResearchRunner {
     if (this._stateCache) this._stateCache.set(this.stateKey, this._initialState(), STATE_TTL_MS);
   }
 
+  // The open positions this runner is responsible for. Runners for the same
+  // strategy and symbol on another timeframe share the ledger, and replaying a
+  // 1D bar over a position opened on 4h would test it against prices from
+  // before it existed. Positions with no recorded timeframe match any runner.
+  _ownPositions() {
+    return this._lab
+      .strategyLedger(this.strategyId)
+      .getOpenPositions()
+      .filter((p) =>
+        p.symbol === this.symbol &&
+        ownedBy(p, EXECUTION_OWNERS.LIVE_RESEARCH) &&
+        (!p.meta?.timeframe || p.meta.timeframe === this.timeframe));
+  }
+
+  // Exits the strategy decides for itself at a candle close, and stops it
+  // trails. The backtester applies the same managePosition at the same moment.
+  async _applyStrategyExits(closed, index, candle) {
+    if (typeof this.definition.managePosition !== "function") return [];
+    const trader = this._lab.strategyLedger(this.strategyId);
+    const events = [];
+    for (const position of this._ownPositions()) {
+      if (position.meta?.executionMode !== "native") continue;
+      const update = this.definition.managePosition(closed, index, position, { interval: this.timeframe });
+      if (!update) continue;
+      if (update.closeAtMarket) {
+        const done = await trader.closePosition(position.id, {
+          reason: update.closeReason || "SIGNAL_EXIT",
+          exitPrice: candle.close,
+          at: closeTime(candle),
+        });
+        if (done) events.push({ type: done.closeReason, positionId: done.id, symbol: this.symbol, realized: done.realizedPnl });
+      } else {
+        trader.replaceExitLevels(position.id, { stopLoss: update.stopLoss, target: update.target });
+      }
+    }
+    return events;
+  }
+
   async runOnce() {
     if (this._running) return { status: "busy", state: this.status() };
+    // Nothing new can have closed yet, so there is nothing to fetch. A runner
+    // that last failed always retries.
+    const known = this._read();
+    const last = Number(known.lastProcessedCandle?.closeTime) || 0;
+    if (last && !known.lastError && Date.now() < last + timeframeMs(this.timeframe)) {
+      return { status: "waiting", state: known };
+    }
     this._running = true;
     const state = this._read();
     state.lastAttemptedAt = nowIso();
@@ -445,9 +498,7 @@ class CandleLiveResearchRunner {
     const trader = this._lab.strategyLedger(this.strategyId);
     const events = [];
 
-    const orphaned = trader
-      .getOpenPositions()
-      .filter((p) => p.symbol === this.symbol && ownedBy(p, EXECUTION_OWNERS.LIVE_RESEARCH));
+    const orphaned = this._ownPositions();
 
     if (orphaned.length) {
       // Same pessimistic intrabar ordering the runner and the backtester use:
@@ -461,9 +512,7 @@ class CandleLiveResearchRunner {
       }
     }
 
-    const stillOpen = trader
-      .getOpenPositions()
-      .find((p) => p.symbol === this.symbol && ownedBy(p, EXECUTION_OWNERS.LIVE_RESEARCH)) || null;
+    const stillOpen = this._ownPositions()[0] || null;
 
     state.lastProcessedCandle = {
       openTime: Number(candle.openTime) || null,
@@ -523,9 +572,9 @@ class CandleLiveResearchRunner {
 
     // Existing positions are managed before a new entry is considered, using
     // the same pessimistic intrabar ordering as backtests and the live scanner.
-    const before = trader
-      .getOpenPositions()
-      .filter((p) => p.symbol === this.symbol && ownedBy(p, EXECUTION_OWNERS.LIVE_RESEARCH));
+    // A position opened on this candle's close cannot be stopped by the prices
+    // that led up to it, which a replay after an interrupted cycle would do.
+    const before = this._ownPositions().filter((p) => !p.meta?.timeframe || Date.parse(p.openedAt) < closeTime(candle));
     if (before.length) {
       const ordering = replayOrderForPositions(before, candle);
       for (const price of ordering.prices) {
@@ -541,9 +590,8 @@ class CandleLiveResearchRunner {
     }
 
     if (!allowEntry) {
-      const position = trader
-        .getOpenPositions()
-        .find((p) => p.symbol === this.symbol && ownedBy(p, EXECUTION_OWNERS.LIVE_RESEARCH)) || null;
+      events.push(...(await this._applyStrategyExits(closed, index, candle)));
+      const position = this._ownPositions()[0] || null;
       state.lastProcessedCandle = {
         openTime: Number(candle.openTime) || null,
         closeTime: closeTime(candle),
@@ -679,10 +727,10 @@ class CandleLiveResearchRunner {
       };
     }
 
-    const open = trader
-      .getOpenPositions()
-      .filter((p) => p.symbol === this.symbol && ownedBy(p, EXECUTION_OWNERS.LIVE_RESEARCH));
-    const position = open[0] || null;
+    // After the entry decision, exactly as the backtester orders it.
+    events.push(...(await this._applyStrategyExits(closed, index, candle)));
+
+    const position = this._ownPositions()[0] || null;
     const intent = currentIntent({ strategyId: this.strategyId, evaluation, assessment, execution, position });
     const read = strategySpecificRead(this.strategyId, evaluation);
     const regimeRead = classifyRegime(closed.slice(0, index + 1));
@@ -814,11 +862,12 @@ class DemoTradingService {
 
     // strategy x symbol x timeframe. Every runner for a strategy writes to that
     // strategy's one ledger, so this multiplies MARKETS WATCHED, never accounts.
+    this._stateCache = stateCache;
     this._runners = new Map();
     for (const meta of eligible) {
       const definition = getLiveResearchStrategy(meta.id);
       for (const marketSymbol of this.symbols) {
-        for (const marketTimeframe of this.timeframes) {
+        for (const marketTimeframe of profileFor(meta.id)?.timeframes || this.timeframes) {
           this._runners.set(runnerKey(meta.id, marketSymbol, marketTimeframe), new CandleLiveResearchRunner({
             definition,
             tradingLabService,
@@ -848,8 +897,8 @@ class DemoTradingService {
     }
     if (this._timer) return true;
     this._logger.log(
-      `[DemoTrading] ${this.strategyIds.length} demo accounts watching ${this.symbols.length} markets on ` +
-        `${this.timeframes.join(", ")} (${this._runners.size} runners) every ${Math.round(this.intervalMs / 1000)}s`,
+      `[DemoTrading] ${this.strategyIds.length} demo accounts watching ${this.symbols.length} markets ` +
+        `(${this._runners.size} runners) every ${Math.round(this.intervalMs / 1000)}s`,
     );
     this._timer = setInterval(() => {
       this.runOnce().catch((err) => this._logger.error?.(`[DemoTrading] Cycle failed: ${err.message}`));
@@ -872,7 +921,9 @@ class DemoTradingService {
       // outer isolation belt: one unexpected rejection still cannot stop the
       // other accounts from processing their candle.
       const entries = [...this._runners.entries()];
-      const settled = await Promise.allSettled(entries.map(([, runner]) => runner.runOnce()));
+      const cycle = () => Promise.allSettled(entries.map(([, runner]) => runner.runOnce()));
+      // One flush per cycle rather than one whole-file write per runner.
+      const settled = await (typeof this._stateCache?.batch === "function" ? this._stateCache.batch(cycle) : cycle());
       return {
         status: "complete",
         results: settled.map((result, index) => {

@@ -1,0 +1,39 @@
+//@version=5
+strategy("Market Dashboard - Ichimoku Cloud v1", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.percent, commission_value=0.06, slippage=2)
+stopAtr = input.float(3.0, "Stop (ATR)", minval=0.5)
+maxBars = input.int(200, "Time stop (bars)", minval=1)
+minAtrPct = input.float(0.5, "Minimum ATR %", minval=0)
+allowShorts = input.bool(true, "Allow shorts")
+a = ta.atr(14)
+paysForFees = a / close * 100 >= minAtrPct
+flat = strategy.position_size == 0
+mid(n) => (ta.highest(high, n) + ta.lowest(low, n)) / 2
+conversion = mid(9)
+base = mid(26)
+spanA = ((conversion + base) / 2)[26]
+spanB = mid(52)[26]
+cloudTop = math.max(spanA, spanB)
+cloudBottom = math.min(spanA, spanB)
+longSignal = close > cloudTop and close[1] <= cloudTop[1] and conversion > base
+shortSignal = close < cloudBottom and close[1] >= cloudBottom[1] and conversion < base
+longExit = close < base
+shortExit = close > base
+var float stopPrice = na
+if flat and longSignal and paysForFees
+    strategy.entry("Long", strategy.long)
+    stopPrice := close - stopAtr * a
+if flat and shortSignal and allowShorts and paysForFees
+    strategy.entry("Short", strategy.short)
+    stopPrice := close + stopAtr * a
+barsHeld = flat ? 0 : bar_index - strategy.opentrades.entry_bar_index(strategy.opentrades - 1) + 1
+if strategy.position_size > 0
+    strategy.exit("Long stop", "Long", stop=stopPrice)
+    if longExit or barsHeld >= maxBars
+        strategy.close("Long")
+if strategy.position_size < 0
+    strategy.exit("Short stop", "Short", stop=stopPrice)
+    if shortExit or barsHeld >= maxBars
+        strategy.close("Short")
+plot(base, "Base line", color=color.blue)
+plot(cloudTop, "Cloud top", color=color.green)
+plot(cloudBottom, "Cloud bottom", color=color.red)

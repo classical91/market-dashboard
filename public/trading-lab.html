@@ -25,6 +25,11 @@
 
     <div class="aia-notice" id="tl-notice" style="display:none"></div>
 
+    <section class="tl-profiles" aria-label="Test profile">
+      <div class="tl-profile-tabs" id="tl-profile-tabs" role="group" aria-label="Choose a test profile"></div>
+      <div class="tl-profile-summary" id="tl-profile-summary"></div>
+    </section>
+
     <section id="lab-chart" aria-label="Market and backtest chart">
       <div class="lc-tools">
         <input class="aia-select tl-input" id="tl-bt-symbol" type="text" value="BTCUSDT" aria-label="Binance spot symbol" list="lc-symbols" maxlength="30" />
@@ -97,6 +102,7 @@
         <select class="aia-select" id="tl-bt-mode" title="Which exit rules the replay uses">
           <option value="shared" selected>Shared execution</option>
           <option value="native">Native strategy exits</option>
+          <option value="demo">Same as demo account (strategy decides)</option>
         </select>
         <select class="aia-select" id="tl-bt-costs" title="Fees and slippage applied to every fill">
           <option value="baseline" selected>Baseline costs (0.06% fee + 0.02% slippage)</option>
@@ -104,7 +110,7 @@
           <option value="frictionless">Frictionless (diagnostic only)</option>
         </select>
         <button class="aia-run-btn" type="button" id="tl-bt-run">Run backtest</button>
-        <button class="aia-run-btn" type="button" id="tl-bt-compare" title="Run every strategy over the same symbol, interval and candles">Compare strategies</button>
+        <button class="aia-run-btn" type="button" id="tl-bt-compare" title="Run every strategy in this profile over the same symbol, interval and candles">Compare strategies</button>
       </div>
       <div class="de-card-note" id="tl-bt-strategy-note"></div>
       <div class="de-toolbar" id="tl-bt-options" hidden></div>
@@ -113,13 +119,13 @@
 
     <div class="de-card">
       <div class="de-card-title">Strategy Comparison</div>
-      <div class="de-card-note">Every registered strategy replayed over the same symbol, interval and candles. Backtest only &mdash; nothing here changes what the live scanner runs.</div>
+      <div class="de-card-note">Every strategy in the selected profile replayed over the same symbol, interval and candles. Backtest only &mdash; nothing here changes what the live scanner runs.</div>
       <div id="tl-bt-compare-result"><div class="de-empty">No comparison run yet.</div></div>
     </div>
 
     <div class="de-card">
       <div class="de-card-title">Strategy Paper Accounts</div>
-      <div class="de-card-note">Every candle strategy is a first-class demo trader: one $10,000 account each, watching the same top-20 market universe on 1h, executing its own signals. Research status and demo trading state are separate fields &mdash; a backtest-status strategy trades its demo account on equal terms and still gains no scanner or real-money eligibility from it. Each account shows what its runner has actually done, so an empty account can be read as &ldquo;the strategy found no setup&rdquo; rather than mistaken for a dead loop.</div>
+      <div class="de-card-note">Every candle strategy is a first-class demo trader: one $10,000 account each, watching the same top-20 market universe on its profile's timeframes, executing its own signals. Research status and demo trading state are separate fields &mdash; a backtest-status strategy trades its demo account on equal terms and still gains no scanner or real-money eligibility from it. Each account shows what its runner has actually done, so an empty account can be read as &ldquo;the strategy found no setup&rdquo; rather than mistaken for a dead loop.</div>
       <div class="tl-account-grid" id="tl-strategy-accounts"><div class="de-empty">Loading&hellip;</div></div>
     </div>
 

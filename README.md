@@ -434,7 +434,7 @@ Trading Lab continuously evaluates every candle-compatible registered strategy a
 
 - `LIVE_RESEARCH_ENABLED` - defaults to `true`; set `false` to pause all live demo research runners.
 - `LIVE_RESEARCH_SYMBOL` - defaults to `BTCUSDT`.
-- `LIVE_RESEARCH_TIMEFRAME` - defaults to `1h`.
+- `LIVE_RESEARCH_TIMEFRAME` - defaults to `1h`. Applies to profiles that do not set their own: Trial 2 always watches 4h and 1D. See [test profiles](docs/trading-lab.md#test-profiles).
 - `LIVE_RESEARCH_INTERVAL_MS` - polling cadence, defaults to `60000`. Only newly closed candles are evaluated and the last processed close is persisted across restarts.
 
 Strategy-account GETs are observational: they read the runner's last persisted mark and cannot trigger SL/TP or change P&L. The runner force-refreshes raw klines before accepting a new finalized close. After downtime it replays missed bars only to manage an existing position, evaluates entries only on the newest finalized bar, and uses the same SL/TP exit contract as the backtester. Position records carry an execution owner, so Signal Bot and Live Scanner cannot mark live-research trades. Startup also refuses a paper-trading Live Scanner and Live Research claiming the same strategy account; disable one writer rather than combining two experiments in one wallet.

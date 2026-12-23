@@ -23,6 +23,30 @@
 .tl-mode--paper { color: var(--blue);  background: var(--blue-bg);  border: 1px solid rgba(77,163,255,0.35); }
 .tl-mode--live  { color: var(--coral); background: var(--coral-bg); border: 1px solid rgba(255,77,109,0.45); }
 
+/* ── Test profiles ──────────────────────────────────────── */
+
+.tl-profiles { margin-bottom: 16px; }
+.tl-profile-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tl-profile-tab {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tl-profile-tab strong { font-size: 14px; color: var(--text); }
+.tl-profile-tab span { font-size: 12px; }
+.tl-profile-tab[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-bg); }
+.tl-profile-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tl-profile-summary p { margin: 10px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.tl-profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+
 /* ── Stat tiles ─────────────────────────────────────────── */
 
 .tl-account-grid {

@@ -25,7 +25,7 @@ function summarizeRun(result) {
     // level, because the strategy publishes none — reading such a row under a
     // "native strategy exits" header, with nothing in the row to contradict it,
     // is the specific misreading these three fields exist to prevent.
-    executionApplied: result.executionApplied || (result.executionMode === "native" ? "none" : "shared"),
+    executionApplied: result.executionApplied || (result.executionMode && result.executionMode !== "shared" ? "none" : "shared"),
     nativeTrades: result.nativeTrades || 0,
     sharedTrades: result.sharedTrades || 0,
     nativeFallbacks: result.nativeFallbacks || 0,

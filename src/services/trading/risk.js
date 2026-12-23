@@ -27,9 +27,18 @@ function calculatePositionSize({ entryPrice, stopLoss, accountSize, riskPct, siz
   return round(Math.max(riskAmount / stopDistance, minSize), 4);
 }
 
+// Decimals that keep about six significant digits, never fewer than one.
+//
+// A fixed one decimal suits BTC and destroys everything cheap: a $0.1234 DOGE
+// entry had its stop AND both targets rounded to $0.1, so a long opened already
+// "at target" below its entry and booked a full loss.
+function pricePrecision(price) {
+  return Math.min(12, Math.max(1, 5 - Math.floor(Math.log10(price))));
+}
+
 // Stop loss and take profits from ATR. Default blueprint ratios: SL 1.5x ATR,
 // TP1 at 1.5R, TP2 at 2.5R (all configurable).
-function calculateLevels({ entryPrice, atr, direction, config = getTradingConfig(), precision = 1 }) {
+function calculateLevels({ entryPrice, atr, direction, config = getTradingConfig(), precision = pricePrecision(entryPrice) }) {
   const slDistance = config.slAtrMultiple * resolveAtr(entryPrice, atr, config);
   const sign = direction === "LONG" ? 1 : -1;
 
@@ -43,7 +52,7 @@ function calculateLevels({ entryPrice, atr, direction, config = getTradingConfig
 
 // Full sizing pass for one candidate trade: levels, size, and the dollar risk
 // that the R-multiple will later be measured against.
-function planTrade({ symbol, direction, entryPrice, atr, sizeMultiplier, config = getTradingConfig(), precision = 1 }) {
+function planTrade({ symbol, direction, entryPrice, atr, sizeMultiplier, config = getTradingConfig(), precision }) {
   if (!(entryPrice > 0)) {
     return { ok: false, reason: "Entry price must be positive" };
   }
@@ -82,4 +91,4 @@ function planTrade({ symbol, direction, entryPrice, atr, sizeMultiplier, config 
   };
 }
 
-module.exports = { resolveAtr, calculatePositionSize, calculateLevels, planTrade };
+module.exports = { resolveAtr, pricePrecision, calculatePositionSize, calculateLevels, planTrade };

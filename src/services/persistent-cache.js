@@ -111,9 +111,29 @@ class PersistentReporterCache {
     const expiresAt = Date.now() + ttlMs;
     const entries = this._strictWrites ? new Map(this._map) : this._map;
     entries.set(key, { value, expiresAt });
-    this._save(entries);
+    if (this._batchDepth && !this._strictWrites) this._batchDirty = true;
+    else this._save(entries);
     this._map = entries;
     return value;
+  }
+
+  /**
+   * Runs `work` with its writes held in memory, then flushes once at the end.
+   * Every set() rewrites the whole file, so a loop updating hundreds of keys
+   * would otherwise write the file hundreds of times. Strict caches opt out:
+   * their callers rely on each set() having reached the disk.
+   */
+  async batch(work) {
+    this._batchDepth = (this._batchDepth || 0) + 1;
+    try {
+      return await work();
+    } finally {
+      this._batchDepth -= 1;
+      if (!this._batchDepth && this._batchDirty) {
+        this._batchDirty = false;
+        this._save();
+      }
+    }
   }
 
   /** Removes an entry and flushes, so the deletion survives a restart too. */

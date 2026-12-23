@@ -33,6 +33,12 @@
   var btCompareResult = document.getElementById("tl-bt-compare-result");
   var strategies = [];
   var strategyAccounts = [];
+  var profileTabs = document.getElementById("tl-profile-tabs");
+  var profileSummary = document.getElementById("tl-profile-summary");
+  var PROFILE_KEY = "tl-profile";
+  var profiles = [];
+  var selectedProfileId = "";
+  try { selectedProfileId = localStorage.getItem(PROFILE_KEY) || ""; } catch (err) { /* storage blocked */ }
   var selectedStrategyId = "mindset_v1";
 
   function escapeHtml(str) {
@@ -90,6 +96,84 @@
     if (ms < 60000) return Math.max(0, Math.round(ms / 1000)) + " sec ago";
     if (ms < 3600000) return Math.round(ms / 60000) + " min ago";
     return Math.round(ms / 3600000) + " hr ago";
+  }
+
+  /* ── Profiles ──────────────────────────────────────────────
+     A profile is one round of backtesters. Choosing one filters the accounts,
+     the backtest selector and the comparison together, so the page is always
+     about a single trial. */
+
+  function currentProfile() {
+    return profiles.filter(function (p) { return p.id === selectedProfileId; })[0] || profiles[profiles.length - 1] || null;
+  }
+
+  function inProfile(items) {
+    var profile = currentProfile();
+    return profile ? items.filter(function (item) { return item.profileId === profile.id; }) : items;
+  }
+
+  function setProfiles(list) {
+    if (list && list.length) profiles = list;
+    var profile = currentProfile();
+    if (profile) selectedProfileId = profile.id;
+  }
+
+  function renderProfiles() {
+    if (!profileTabs) return;
+    var profile = currentProfile();
+    if (!profile) return;
+    profileTabs.innerHTML = profiles
+      .map(function (p) {
+        return (
+          '<button type="button" class="tl-profile-tab" data-profile="' + escapeHtml(p.id) + '" aria-pressed="' +
+          (p.id === profile.id) + '"><strong>' + escapeHtml(p.name) + "</strong><span>" + escapeHtml(p.label) + "</span></button>"
+        );
+      })
+      .join("");
+
+    var closed = 0;
+    var wins = 0;
+    var net = 0;
+    var ahead = 0;
+    var accounts = inProfile(strategyAccounts);
+    accounts.forEach(function (account) {
+      var s = account.stats || {};
+      var pnl = Number(s.equity || 0) - Number(s.startingBalance || 0);
+      closed += Number(s.totalTrades) || 0;
+      wins += Number(s.wins) || 0;
+      net += pnl;
+      if (pnl > 0) ahead += 1;
+    });
+    profileSummary.innerHTML =
+      "<p>" + escapeHtml(profile.summary) + "</p>" +
+      '<div class="tl-profile-stats">' +
+      statTile("Backtesters", String(accounts.length)) +
+      statTile("Closed trades", String(closed)) +
+      statTile("Win rate", closed ? ((wins / closed) * 100).toFixed(1) + "%" : "—") +
+      statTile("In profit", ahead + " of " + accounts.length) +
+      statTile("Net P&L", fmtUsd(net) === "$0" ? "$0" : fmtUsd(net), pnlClass(net)) +
+      "</div>";
+  }
+
+  function chooseProfile(id) {
+    selectedProfileId = id;
+    try { localStorage.setItem(PROFILE_KEY, id); } catch (err) { /* storage blocked */ }
+    renderBacktestStrategies();
+    refresh();
+  }
+
+  // What the strategy did over the public archive before it ever traded here.
+  function archiveLine(account) {
+    var profile = currentProfile();
+    var test = profile && profile.archiveTest;
+    var r = test && test.results[account.id];
+    if (!r) return "";
+    return (
+      '<div class="tl-backtest-summary"><span>ARCHIVE TEST</span><strong>' + escapeHtml(String(r.winRate)) + "% wins · " +
+      '<b class="' + pnlClass(r.expectancyR) + '">' + (r.expectancyR > 0 ? "+" : "") + escapeHtml(String(r.expectancyR)) +
+      "R per trade</b><small>" + Number(r.trades).toLocaleString() + " trades after fees · " +
+      escapeHtml(test.timeframe + " · " + test.markets + " markets · " + test.period) + "</small></strong></div>"
+    );
   }
 
   function statusLabel(value) {
@@ -297,8 +381,8 @@
           '<div class="' + accountStatusClass(account) + '">' +
           accountStatusDot(account) + " LIVE DEMO: " + escapeHtml(statusLabel(runner.runnerStatus || "PAUSED")) +
           "</div>" +
-          '<div class="tl-account-equity"><span>Equity</span><strong>$' +
-          Number(s.equity || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
+          '<div class="tl-account-equity"><span>Equity</span><strong>' + (Number(s.equity) < 0 ? "-$" : "$") +
+          Math.abs(Number(s.equity || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
           "</strong></div>" +
           (autonomousAccounts[account.id]
             ? '<div class="tl-autonomous-banner">LIVE DEMO — AUTONOMOUS<small>Managed by ' +
@@ -308,6 +392,7 @@
             : "") +
           '<div class="tl-acct-intent"><span>Current intent</span><strong>' +
           escapeHtml(intent.title || "Waiting for runner state") + "</strong></div>" +
+          archiveLine(account) +
           (backtest
             ? '<div class="tl-backtest-summary"><span>LATEST HISTORICAL BACKTEST</span><strong>' +
               escapeHtml(backtest.symbol + " " + backtest.timeframe) + " · " +
@@ -818,13 +903,21 @@
   function loadOverview() {
     return getJson("/api/trading-lab").then(function (data) {
       strategyAccounts = data.accounts || [];
-      if (!strategyAccounts.some(function (account) { return account.id === currentStrategy(); })) {
-        selectedStrategyId = strategyAccounts.length ? strategyAccounts[0].id : "mindset_v1";
+      setProfiles(data.profiles);
+      var shown = inProfile(strategyAccounts);
+      if (currentProfile()) {
+        // Profile order, so the list reads the way the trial was laid out.
+        var order = currentProfile().strategyIds;
+        shown.sort(function (a, b) { return order.indexOf(a.id) - order.indexOf(b.id); });
       }
+      if (!shown.some(function (account) { return account.id === currentStrategy(); })) {
+        selectedStrategyId = shown.length ? shown[0].id : "mindset_v1";
+      }
+      renderProfiles();
       modeEl.textContent = data.mode === "live" ? "LIVE" : "PAPER";
       modeEl.className = "tl-mode " + (data.mode === "live" ? "tl-mode--live" : "tl-mode--paper");
       updatedEl.textContent = "Updated " + fmtTime(data.updatedAt);
-      renderStrategyAccounts({ accounts: strategyAccounts });
+      renderStrategyAccounts({ accounts: shown });
       var selected = strategyAccounts.filter(function (account) { return account.id === currentStrategy(); })[0];
       if (selectedAccountEl) selectedAccountEl.textContent = selected ? selected.name : currentStrategy();
     });
@@ -838,7 +931,7 @@
           "?limit=50&min_trades=" + encodeURIComponent(currentRegimeMinTrades()),
       ).then(function (detail) {
         if (strategyId !== encodeURIComponent(currentStrategy())) return;
-        if (window.LabChart) window.LabChart.setPaper(detail, strategyAccounts);
+        if (window.LabChart) window.LabChart.setPaper(detail, inProfile(strategyAccounts));
         renderPositions(detail.openPositions);
         renderMetrics(detail.metrics);
         renderHistory(detail.history);
@@ -1598,6 +1691,7 @@
   // changes what they mean: shared execution compares ENTRY signals on one
   // execution model, native runs each strategy's own stop and target.
   function executionModeLabel(mode) {
+    if (mode === "demo") return "demo account rules";
     return mode === "native" ? "native strategy exits" : "shared execution";
   }
 
@@ -1725,19 +1819,25 @@
       .then(function (res) { return res.json(); })
       .then(function (data) {
         strategies = (data && data.strategies) || [];
-        if (!strategies.length) return;
-        btStrategy.innerHTML = strategies
-          .map(function (s) {
-            var selected = s.id === data.default ? " selected" : "";
-            var suffix = s.supportsEventReplay ? " (event replay)" : "";
-            return '<option value="' + escapeHtml(s.id) + '"' + selected + ">" + escapeHtml(s.name + suffix) + "</option>";
-          })
-          .join("");
-        renderStrategyNote();
+        setProfiles(data && data.profiles);
+        renderBacktestStrategies();
       })
       .catch(function () {
         btStrategy.innerHTML = '<option value="mindset_v1" selected>Mindset v1</option>';
       });
+  }
+
+  function renderBacktestStrategies() {
+    var shown = inProfile(strategies);
+    if (!shown.length) return;
+    btStrategy.innerHTML = shown
+      .map(function (s) {
+        var suffix = s.supportsEventReplay ? " (event replay)" : "";
+        return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.name + suffix) + "</option>";
+      })
+      .join("");
+    if (currentProfile()) btMode.value = currentProfile().executionMode;
+    renderStrategyNote();
   }
 
   function selectedStrategy() {
@@ -1946,7 +2046,7 @@
     postAdmin("/api/trading-lab/backtest/compare", {
       symbol: symbol,
       interval: btInterval.value,
-      strategies: strategies.map(function (s) { return s.id; }),
+      strategies: inProfile(strategies).map(function (s) { return s.id; }),
       executionMode: btMode.value,
       costScenario: btCosts.value,
     })
@@ -2066,6 +2166,13 @@
     selectedStrategyId = card.dataset.strategy;
     refresh();
   });
+
+  if (profileTabs) {
+    profileTabs.addEventListener("click", function (event) {
+      var tab = event.target.closest("[data-profile]");
+      if (tab && tab.dataset.profile !== selectedProfileId) chooseProfile(tab.dataset.profile);
+    });
+  }
 
   if (activityShell) {
     activityShell.addEventListener("click", function (event) {

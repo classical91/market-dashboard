@@ -684,6 +684,95 @@ Two separations are deliberate:
   `record` / `get` / `list` / `count`. Moving this to SQLite or Postgres later
   is a swap of one file, not a rewrite of the backtester.
 
+## Test profiles
+
+A profile is one round of backtesters. `src/services/trading/profiles.js` lists
+them, and the page's profile switcher filters the accounts, the backtest
+selector and the comparison together.
+
+| Profile | Strategies | Demo timeframes | Demo costs |
+| --- | --- | --- | --- |
+| `trial-1` | The original seven | `LIVE_RESEARCH_TIMEFRAMES` | Whatever the deployment configures (default: none) |
+| `trial-2` | Nine published systems | 4h and 1D | Baseline: 0.06% fee, 0.02% slippage per fill |
+
+To add a round, register its strategies in `strategies/index.js` and add an entry
+to `profiles.js`. The app refuses to start if a strategy is in no profile or in
+two. `strategies/candle-strategy.js` supplies the lookahead barrier, warmup,
+option validation and fee gate, so a new strategy file is only its rules.
+
+### What went wrong in Trial 1
+
+- **Stops were rounded to one decimal.** `planTrade` did this for every price,
+  so a $0.1234 DOGE long had its stop and both targets at $0.1 and booked a full
+  loss on arrival. This hit every strategy using shared ATR levels (Mindset in
+  the demo accounts) on every low-priced coin. Levels now keep about six
+  significant digits. Results recorded before the fix are not evidence about
+  those strategies.
+- **1m candles are too small for the fees.** A round trip costs about 0.16% of
+  the position; the median 1m bar in November 2026 moved 0.06% (BTC) to 0.11%
+  (ADA). Trial 2 refuses any
+  market whose ATR is under 0.5% of price.
+- **Fixing both does not rescue them.** Replayed on 4h over six markets with
+  fees, Mindset, SMC and VWAP still lose in both periods, and Donchian is flat
+  then negative.
+
+### Trial 2 results
+
+`scripts/profile-backtest.js` over 20 markets of Binance's public archive, in
+`demo` mode with baseline costs. 1h and 4h cover January 2024 to November 2026,
+split at 1 July 2025; 1D covers January 2020 to November 2026, split at 1 July
+2024. Settings are the published ones and were not tuned. R is profit divided by
+the amount risked.
+
+| Strategy | Timeframe | Earlier win rate | Earlier R/trade | Later trades | Later win rate | Later R/trade | Later profit factor |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Squeeze Breakout | 1h | 31.4% | -0.047 | 2292 | 31.8% | -0.071 | 0.84 |
+| Chaikin Money Flow | 1h | 36.4% | -0.049 | 6377 | 35.2% | -0.044 | 0.89 |
+| Ichimoku Cloud | 1h | 30.2% | -0.026 | 4933 | 28.7% | -0.059 | 0.83 |
+| Supertrend ADX | 1h | 29.2% | -0.195 | 3010 | 30.1% | -0.216 | 0.63 |
+| Triple RSI | 1h | 65.6% | -0.017 | 3862 | 62.5% | -0.051 | 0.70 |
+| Double 7s | 1h | 61.6% | -0.037 | 12819 | 60.4% | -0.050 | 0.74 |
+| ConnorsRSI | 1h | 62.7% | -0.016 | 2523 | 61.6% | -0.046 | 0.71 |
+| Internal Bar Strength | 1h | 59.0% | -0.042 | 22847 | 58.6% | -0.054 | 0.73 |
+| Connors RSI-2 | 1h | 60.9% | -0.018 | 9931 | 58.0% | -0.042 | 0.69 |
+| Squeeze Breakout | 4h | 40.5% | +0.096 | 592 | 34.5% | +0.166 | 1.42 |
+| Chaikin Money Flow | 4h | 38.2% | +0.017 | 1775 | 35.5% | +0.031 | 1.08 |
+| Ichimoku Cloud | 4h | 35.0% | +0.060 | 1422 | 27.6% | +0.022 | 1.07 |
+| Supertrend ADX | 4h | 35.2% | -0.068 | 755 | 27.8% | -0.159 | 0.74 |
+| Triple RSI | 4h | 63.7% | -0.072 | 1025 | 64.0% | -0.040 | 0.77 |
+| Double 7s | 4h | 63.3% | -0.051 | 3391 | 63.3% | -0.026 | 0.86 |
+| ConnorsRSI | 4h | 61.5% | -0.055 | 693 | 61.9% | -0.030 | 0.81 |
+| Internal Bar Strength | 4h | 60.2% | -0.040 | 6332 | 61.5% | -0.030 | 0.85 |
+| Connors RSI-2 | 4h | 61.9% | -0.034 | 2639 | 61.0% | -0.028 | 0.78 |
+| Squeeze Breakout | 1D | 33.9% | +0.387 | 142 | 31.0% | -0.083 | 0.77 |
+| Chaikin Money Flow | 1D | 44.6% | +0.501 | 498 | 38.2% | +0.006 | 1.02 |
+| Ichimoku Cloud | 1D | 41.6% | +0.429 | 368 | 30.4% | +0.018 | 1.06 |
+| Supertrend ADX | 1D | 36.6% | +0.235 | 230 | 28.3% | -0.257 | 0.58 |
+| Triple RSI | 1D | 62.9% | -0.080 | 351 | 67.8% | -0.016 | 0.90 |
+| Double 7s | 1D | 64.4% | -0.053 | 970 | 62.8% | -0.100 | 0.61 |
+| ConnorsRSI | 1D | 64.3% | -0.050 | 241 | 61.0% | -0.081 | 0.61 |
+| Internal Bar Strength | 1D | 62.8% | -0.038 | 1730 | 62.5% | -0.081 | 0.65 |
+| Connors RSI-2 | 1D | 59.7% | -0.052 | 799 | 59.7% | -0.078 | 0.58 |
+
+- The high-win-rate systems do win about 58 to 68% of trades, and lose money at
+  every timeframe tested: their average loss is larger than their average win.
+- Squeeze Breakout on 4h is the only one positive in both periods with the best
+  1% of trades removed (+0.035R, then +0.045R) and under stress costs (+0.073R,
+  then +0.138R). Its later gains came from longs (+0.433R); shorts lost (-0.095R).
+- Every strategy lost on 1h in both periods, so the demo accounts skip it.
+- The Squeeze result is a lead, not proof. Nine systems on several timeframes were tried, so
+  one good row is partly luck, and coins move together, so 592 trades are fewer
+  than 592 independent results. The forward demo accounts are the real test.
+
+### Demo-mode replay
+
+`executionMode: "demo"` replays the live demo contract: the strategy's own stop,
+target and exits, with only account safety limits able to refuse a trade. The
+other two modes still apply the checklist and edge gate. A strategy that exports
+`managePosition` now has it applied by the live runner too, and
+`test/trading-profiles.test.js` asserts that the runner and the replay produce
+identical trades for every Trial 2 strategy.
+
 ## Strategy accounts and archived legacy ledgers
 
 Two data surfaces that must not be confused:
