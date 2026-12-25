@@ -419,3 +419,136 @@ test("a breakout re-crossing within the cooldown is the same setup: one alert, o
   assert.deepEqual(logged.map((e) => e.bias), ["bullish", "bearish", "bullish"]);
   assert.equal(patternSent.length, 3);
 });
+
+// --- Scan loop health -------------------------------------------------------
+
+function healthTelegram() {
+  const notices = [];
+  return {
+    notices,
+    configured: true,
+    alertDeliveries: (messages) => messages,
+    signalAlertMessages: () => [],
+    patternAlertMessages: () => [],
+    async sendAlertDelivery(text) {
+      if (typeof text === "string") notices.push(text);
+      return true;
+    },
+  };
+}
+
+function healthBot({ cache = new MemoryCache(), clock, screener, healthAlerts = true, telegram = healthTelegram() } = {}) {
+  const bot = new SignalBotService({
+    signalScreenerService: screener || { async scanAll() { return [{ symbol: "BTCUSDT", signal: "FLAT" }]; } },
+    telegramService: telegram,
+    stateCache: cache,
+    timeframes: ["4h"],
+    intervalMs: 15 * 60 * 1000,
+    healthAlerts,
+    now: () => clock.t,
+  });
+  return { bot, telegram, cache };
+}
+
+const MIN = 60 * 1000;
+
+test("health: a finished scan reads ok, then stale once two intervals pass, with one notice", async () => {
+  const clock = { t: Date.UTC(2026, 11, 20, 13, 0) };
+  const { bot, telegram } = healthBot({ clock });
+  assert.equal(bot.status().state, "disabled", "not started yet");
+  try {
+    await bot.start();
+    assert.equal(bot.status().state, "ok");
+    assert.equal(bot.status().lastFinishedAt, new Date(clock.t).toISOString());
+
+    clock.t += 30 * MIN;
+    assert.equal(bot.status().state, "ok", "one missed interval is within the margin");
+    clock.t += 10 * MIN;
+    assert.equal((await bot.checkHealth()).state, "stale");
+    await bot.checkHealth();
+    assert.equal(telegram.notices.length, 1, "one notice per outage, not one per check");
+    assert.match(telegram.notices[0], /Scanning has stopped: no scan has finished since 2026-12-20 13:00 UTC/);
+  } finally {
+    bot.stop();
+  }
+});
+
+test("health: a restart after downtime records the gap and says so once scanning resumes", async () => {
+  const cache = new MemoryCache();
+  const clock = { t: Date.UTC(2026, 11, 20, 13, 5) };
+  const first = healthBot({ cache, clock });
+  await first.bot.start();
+  first.bot.stop();
+
+  clock.t = Date.UTC(2026, 11, 21, 0, 30);
+  const second = healthBot({ cache, clock });
+  try {
+    await second.bot.start();
+    const health = second.bot.status();
+    assert.equal(health.state, "ok");
+    assert.deepEqual(health.lastGap, {
+      from: "2026-12-20T13:05:00.000Z",
+      to: "2026-12-21T00:30:00.000Z",
+      durationMs: 11 * 60 * MIN + 25 * MIN,
+    });
+    assert.equal(second.telegram.notices.length, 1);
+    assert.match(second.telegram.notices[0], /No scan ran from 2026-12-20 13:05 UTC to 2026-12-21 00:30 UTC \(11\.4 h\)/);
+
+    // The gap survives the next restart too, so the page can keep naming it.
+    const third = healthBot({ cache, clock });
+    assert.equal(third.bot.status().lastGap.from, "2026-12-20T13:05:00.000Z");
+  } finally {
+    second.bot.stop();
+  }
+});
+
+test("health: an old heartbeat alone does not read as running after a restart", async () => {
+  const cache = new MemoryCache();
+  const clock = { t: Date.UTC(2026, 11, 20, 13, 0) };
+  const first = healthBot({ cache, clock });
+  await first.bot.start();
+  first.bot.stop();
+
+  clock.t += 3 * 60 * MIN;
+  let release;
+  const screener = { scanAll: () => new Promise((resolve) => { release = () => resolve([]); }) };
+  const second = healthBot({ cache, clock, screener });
+  second.bot.start(); // its first scan is now in flight
+  try {
+    assert.equal(second.bot.status().state, "starting");
+    clock.t += 40 * MIN;
+    assert.equal((await second.bot.checkHealth()).state, "stuck");
+    assert.match(second.telegram.notices[0], /a scan has been running since/);
+    release();
+  } finally {
+    second.bot.stop();
+  }
+});
+
+test("health: every token failing is a degraded scan, not a quiet one", async () => {
+  const clock = { t: Date.UTC(2026, 11, 20, 13, 0) };
+  const screener = { async scanAll() { return [{ symbol: "BTCUSDT", error: "fetch failed" }, { symbol: "ETHUSDT", error: "fetch failed" }]; } };
+  const { bot } = healthBot({ clock, screener });
+  try {
+    await bot.start();
+    const health = bot.status();
+    assert.equal(health.state, "degraded");
+    assert.equal(health.consecutiveErrorScans, 1);
+    assert.match(health.lastErrors[0], /4h Directional Bias scan: all 2 token scans failed \(fetch failed\)/);
+  } finally {
+    bot.stop();
+  }
+});
+
+test("health: notices stay off unless SIGNAL_BOT_HEALTH_ALERTS opts in", async () => {
+  const clock = { t: Date.UTC(2026, 11, 20, 13, 0) };
+  const { bot, telegram } = healthBot({ clock, healthAlerts: false });
+  try {
+    await bot.start();
+    clock.t += 60 * MIN;
+    assert.equal((await bot.checkHealth()).state, "stale");
+    assert.equal(telegram.notices.length, 0);
+  } finally {
+    bot.stop();
+  }
+});

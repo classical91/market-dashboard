@@ -318,6 +318,10 @@ const config = {
     intervalMs: parseNumber(process.env.SIGNAL_BOT_INTERVAL_MS, 15 * 60 * 1000),
     timeframes: parseList(process.env.SIGNAL_BOT_TIMEFRAMES),
     minChecks: parseNumber(process.env.SIGNAL_BOT_MIN_CHECKS, 4),
+    // Telegram notice to the alert chats when scanning stops and resumes.
+    // Opt-in by exact value: those chats are the signal audience, and the
+    // Track Record page shows the bot's health either way.
+    healthAlerts: process.env.SIGNAL_BOT_HEALTH_ALERTS === "true",
     // Trading Lab bridge. Off by default and opt-in by exact value: every
     // FLAT -> LONG/SHORT transition is scored and logged either way, but
     // nothing is opened — even on paper — until this is explicitly "true".
