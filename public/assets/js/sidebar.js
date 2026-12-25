@@ -359,10 +359,30 @@
     );
   }
 
+  // Open/closed choices last while moving between pages in this tab. A refresh
+  // or a new visit starts over, and a refresh leaves every group closed.
+  var DROPDOWN_KEY_PREFIX = "sidebar_dropdown_";
   var dropdownStates = {};
+  var pageReloaded = isPageReload();
+  if (pageReloaded) clearStoredDropdownStates();
+
+  function isPageReload() {
+    try {
+      var entry = performance.getEntriesByType("navigation")[0];
+      return !!entry && entry.type === "reload";
+    } catch { return false; }
+  }
+
+  function clearStoredDropdownStates() {
+    try {
+      Object.keys(sessionStorage).forEach(function (key) {
+        if (key.indexOf(DROPDOWN_KEY_PREFIX) === 0) sessionStorage.removeItem(key);
+      });
+    } catch {}
+  }
 
   function dropdownKey(item) {
-    return "sidebar_dropdown_" + String(item.label || "")
+    return DROPDOWN_KEY_PREFIX + String(item.label || "")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "");
@@ -371,27 +391,14 @@
   function getStoredDropdownState(key) {
     if (Object.prototype.hasOwnProperty.call(dropdownStates, key)) return dropdownStates[key];
     try {
-      var state = localStorage.getItem(key);
+      var state = sessionStorage.getItem(key);
       return state === "open" || state === "closed" ? state : null;
     } catch { return null; }
   }
 
   function setStoredDropdownState(key, open) {
     dropdownStates[key] = open ? "open" : "closed";
-    try { localStorage.setItem(key, dropdownStates[key]); } catch {}
-  }
-
-  function dropdownState(item, mode) {
-    var key = dropdownKey(item);
-    var state = getStoredDropdownState(key);
-    if (state) return state;
-    // Migrate the current layout's preference once, then both layouts and
-    // the mobile drawer use the same choice. Keep the old keys for rollback.
-    var suffix = key.slice("sidebar_dropdown_".length);
-    state = getStoredDropdownState("sidebar_dropdown_" + mode + "_" + suffix)
-      || getStoredDropdownState("sidebar_dropdown_" + (mode === "command" ? "overview" : "command") + "_" + suffix);
-    if (state) setStoredDropdownState(key, state === "open");
-    return state;
+    try { sessionStorage.setItem(key, dropdownStates[key]); } catch {}
   }
 
   function hasActiveDescendant(item) {
@@ -464,10 +471,10 @@
     var featuredClass = item.featured
       ? " " + prefix + "nav-item--featured " + prefix + "nav-item--" + item.featured
       : "";
-    var storedState = dropdownState(item, mode);
+    var storedState = getStoredDropdownState(storageKey);
     // `collapsed` groups stay shut until tapped, even when they hold the
     // current page; the label still shows as active.
-    var open = storedState ? storedState === "open" : active && !item.collapsed;
+    var open = storedState ? storedState === "open" : active && !item.collapsed && !pageReloaded;
     var children = item.children.map(function (child, index) {
       return child.children
         ? dropdown(child, mode, instance + "-" + index, true)
