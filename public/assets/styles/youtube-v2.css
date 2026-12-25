@@ -126,6 +126,7 @@
 }
 
 .yt-manage-trigger,
+.yt-controls-toggle,
 .yt-refresh,
 .yt-toolbar select,
 .yt-jump-links a,
@@ -149,7 +150,9 @@
   cursor: pointer;
 }
 
-.yt-manage-trigger { border-color: var(--yt-line); background: transparent; }
+.yt-manage-trigger, .yt-controls-toggle { border-color: var(--yt-line); background: transparent; }
+/* Phones only: see the 720px breakpoint. */
+.yt-main .yt-controls-toggle { display: none; }
 .yt-main [hidden] { display: none !important; }
 .yt-main :is(.yt-manage-trigger, .yt-refresh, .yt-jump-links a, .yt-watch-actions button, .yt-queue-actions button):hover {
   background: var(--yt-hover);
@@ -738,6 +741,8 @@
   .yt-header { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .yt-search { grid-row: 2; grid-column: 1 / -1; }
   .yt-manage-trigger { grid-row: 1; grid-column: 2; }
+  .yt-main .yt-controls-toggle { display: flex; width: 100%; min-height: 44px; margin-bottom: 10px; }
+  .yt-controls.is-collapsed { display: none; }
   .yt-channel-videos {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   }

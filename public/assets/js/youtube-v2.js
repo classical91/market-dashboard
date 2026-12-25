@@ -452,7 +452,7 @@
 
   // Each category has its own page at /youtube/<key>. The key is the category
   // ID without its "category:" prefix: IDs are unique and survive a rename,
-  // where a slug built from the name would not.
+  // where a slug built from the name would not. /youtube/<key>.html works too.
   var CATEGORY_PAGE_PATTERN = /^\/youtube\/([^/]+)\/?$/;
 
   function categoryPageKey(category) {
@@ -468,11 +468,11 @@
   function pageCategoryKey() {
     var match = window.location.pathname.match(CATEGORY_PAGE_PATTERN);
     if (!match) return "";
+    var key = match[1];
     try {
-      return decodeURIComponent(match[1]).toLowerCase();
-    } catch (e) {
-      return match[1].toLowerCase();
-    }
+      key = decodeURIComponent(key);
+    } catch (e) { /* malformed escape: use it as typed */ }
+    return key.toLowerCase().replace(/\.html$/, "");
   }
 
   function findPageCategory(categories, key) {
@@ -485,7 +485,8 @@
   function renderCategoryPages(nav, categories, activeId) {
     if (!nav) return;
     nav.replaceChildren();
-    var views = [{ id: "all", name: "All", href: "/youtube-v2.html" }].concat(categories.map(function (category) {
+    // ?category=all: without it the main page reopens its remembered view.
+    var views = [{ id: "all", name: "All", href: "/youtube-v2.html?category=all" }].concat(categories.map(function (category) {
       return { id: category.id, name: category.name, count: category.channelCount, href: categoryPageHref(category) };
     }));
     views.forEach(function (view) {
@@ -1091,6 +1092,28 @@
       syncMenu();
     });
 
+    /* ---- Filter panel (phones) ----
+       The button only shows at phone widths; the choice is remembered.
+       Hiding the panel leaves the chosen filters applied. */
+
+    var CONTROLS_KEY = "yt:controls:collapsed";
+    var controls = document.getElementById("ytControls");
+    var controlsToggle = document.getElementById("ytControlsToggle");
+
+    function setControlsCollapsed(collapsed) {
+      if (!controls || !controlsToggle) return;
+      controls.classList.toggle("is-collapsed", collapsed);
+      controlsToggle.textContent = collapsed ? "Show filters" : "Hide filters";
+      controlsToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    }
+
+    try { setControlsCollapsed(window.localStorage.getItem(CONTROLS_KEY) === "on"); } catch (err) { /* default open */ }
+    controlsToggle?.addEventListener("click", function () {
+      var collapsed = !controls.classList.contains("is-collapsed");
+      setControlsCollapsed(collapsed);
+      try { window.localStorage.setItem(CONTROLS_KEY, collapsed ? "on" : "off"); } catch (err) { /* best effort */ }
+    });
+
     /* ---- Copy link ---- */
 
     function resetCopyLink() {
@@ -1527,7 +1550,10 @@
           setupCategoryFilter(select, categories, "all", choose, mixes);
           choose("all");
         }
+        // Picking a category opens its own page; All and mixes, which have no
+        // page, filter the main page in place.
         function choose(id) {
+          if (categories.some(function (view) { return view.id === id; })) return goTo(id);
           storeCategory(id);
           closeWatch(false);
           loadCategory(id, fallbackToAll);
@@ -1535,7 +1561,7 @@
         function goTo(id) {
           var category = categories.find(function (view) { return view.id === id; });
           if (category) window.location.assign(categoryPageHref(category));
-          else window.location.assign("/youtube-v2.html" + (id && id !== "all" ? "?category=" + encodeURIComponent(id) : ""));
+          else window.location.assign("/youtube-v2.html" + "?category=" + encodeURIComponent(id || "all"));
         }
 
         // A category page is locked to its category: the picker moves between

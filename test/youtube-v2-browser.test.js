@@ -515,6 +515,28 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.equal(await page.locator(".ytm-overlay").count(), 0);
   });
 
+  await t.test("phones can hide the filters, and the choice survives reload", async (t) => {
+    const page = await open(t);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await ready(page);
+    const controls = page.locator("#ytControls");
+    const toggle = page.locator("#ytControlsToggle");
+    assert.equal(await controls.isVisible(), true);
+    await page.getByRole("button", { name: "Hide filters" }).click();
+    assert.equal(await controls.isVisible(), false);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator("#ytFeedStatus").isVisible(), true);
+    await page.reload();
+    await ready(page);
+    assert.equal(await controls.isVisible(), false);
+    await page.setViewportSize({ width: 1024, height: 900 });
+    assert.equal(await controls.isVisible(), true, "wider screens always show the filters");
+    assert.equal(await toggle.isVisible(), false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Show filters" }).click();
+    assert.equal(await controls.isVisible(), true);
+  });
+
   await t.test("layouts fit phone, tablet and desktop widths", async (t) => {
     const page = await open(t);
     await ready(page);
@@ -603,8 +625,20 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     const page = await open(t);
     await ready(page);
     assert.deepEqual(await page.locator("#ytCategoryPages a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
-      ["/youtube-v2.html", "/youtube/markets", "/youtube/tech"]);
+      ["/youtube-v2.html?category=all", "/youtube/markets", "/youtube/tech"]);
     assert.equal(await page.locator("#ytBackLink").isVisible(), false);
+    await Promise.all([page.waitForURL(/\/youtube\/tech$/), page.locator("#ytCategoryFilter").selectOption("tech")]);
+    await ready(page);
+    assert.equal(await page.locator("#ytPageTitle").textContent(), "Technology");
+    // "All" means all, even when the main page remembers a single category.
+    await page.evaluate(() => localStorage.setItem("yt:category", "markets"));
+    await page.locator("#ytCategoryPages").getByRole("link", { name: "All", exact: true }).click();
+    await page.waitForURL(/category=all$/);
+    await ready(page);
+    assert.equal(await page.locator("#ytCategoryFilter").inputValue(), "all");
+    const html = await open(t, null, "/youtube/tech.html");
+    await ready(html);
+    assert.equal(await html.locator("#ytPageTitle").textContent(), "Technology");
     const missing = await open(t, null, "/youtube/nowhere");
     await missing.locator("#ytFeedStatus", { hasText: "no YouTube category page" }).waitFor();
     assert.equal(await missing.locator("#ytRefresh").isDisabled(), false);
