@@ -10,7 +10,7 @@ const { PersistentReporterCache } = require("../src/services/persistent-cache");
 const { BacktestService } = require("../src/services/trading/backtest");
 const { makeTradingConfig } = require("../src/services/trading/config");
 const { CandleLiveResearchRunner, DemoTradingService } = require("../src/services/trading/live-research-runner");
-const { PROFILES, getProfile, profileFor, assertProfilesCover } = require("../src/services/trading/profiles");
+const { DEFAULT_ARCHIVED_TRIALS, PROFILES, getProfile, profileFor, assertProfilesCover } = require("../src/services/trading/profiles");
 const { planTrade } = require("../src/services/trading/risk");
 const { getStrategy, listStrategies } = require("../src/services/trading/strategies");
 const { WINDOW_BARS } = require("../src/services/trading/strategies/candle-strategy");
@@ -302,6 +302,16 @@ test("Trial 5 enters only after a fresh Donchian break and a successful retest",
   assert.equal(read.price, 102);
   bars[329].low = 102;
   assert.equal(strategy.evaluate(bars, 329).signal, "FLAT");
+});
+
+test("Trials 1 and 5 start archived, and a saved preference overrides that", () => {
+  const dataDir = tempDir();
+  const create = () => new TradingLabService({ dataDir, archivedTrials: DEFAULT_ARCHIVED_TRIALS });
+  const first = create();
+  assert.deepEqual(first.profiles().filter((p) => p.archived).map((p) => p.id), ["trial-1", "trial-5"]);
+  assert.throws(() => first.archive.guard("trial5_don_retest"), /Archived trial/);
+  first.archive.set("trial-5", false);
+  assert.equal(create().archive.has("trial5_don_retest"), false);
 });
 
 test("archive preferences survive restarts and a reactivated trial stays active", () => {

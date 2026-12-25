@@ -1561,7 +1561,8 @@ indicator differences. Banana Gun remains a separate event replay.
 
 ### Archiving and reactivating trials
 
-The app starts with Trial 1 archived unless a saved preference exists. The
+The app starts with Trials 1 and 5 archived unless a saved preference exists. A
+saved preference always wins, so changing this default does not affect it. The
 Accounts page lists archived trials under **Archived trials**. Select a trial
 and use **Reactivate trial** or **Archive trial** with the admin key. The
 admin endpoint accepts a boolean `archived` at
@@ -1621,7 +1622,8 @@ Results for 4h candles at baseline costs, July 2025 to November 2026 (the first
 | Squeeze + volume | 263 trades, +0.295R | -5.08% (-5.58 to -2.59) | 12.11% | 6 of 6 |
 
 - The Donchian Retest passed Trial 5 on four short windows. Over the whole
-  period it loses money before any account limit is involved.
+  period it loses money before any account limit is involved. Trial 5 is archived
+  by default for this reason.
 - The 10% realized drawdown limit never resets. Once it trips, the account takes
   no more entries, so these returns depend heavily on the start date.
 - The position cap is 4. It is worked out from the default 1% risk per trade
