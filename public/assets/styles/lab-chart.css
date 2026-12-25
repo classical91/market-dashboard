@@ -83,7 +83,7 @@
 /* The page's own account menu does this job; fullscreen is where it is out of reach. */
 #lab-chart:not(:fullscreen) #lc-account { display: none; }
 
-/* Account performance, above the trade chart. */
+/* Account performance, below the trade chart. */
 #lab-equity {
   border: 1px solid #233044; border-radius: 12px; overflow: hidden; margin-bottom: 16px;
   background: #07090f; color: #cbd6e6; font: 12px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
