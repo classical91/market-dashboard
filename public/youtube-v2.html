@@ -32,6 +32,8 @@
       <button type="button" class="yt-manage-trigger" id="ytManageChannels">Manage channels</button>
     </div>
 
+    <button type="button" class="yt-controls-toggle" id="ytControlsToggle" aria-expanded="true" aria-controls="ytControls">Hide filters</button>
+    <div class="yt-controls" id="ytControls">
     <div class="yt-toolbar">
       <select id="ytCategoryFilter" aria-label="Filter by category">
         <option value="all">All Categories</option>
@@ -75,6 +77,7 @@
       <a href="#catch-me-up" id="ytCatchUpLink">Catch Me Up</a>
     </nav>
     <nav class="yt-category-pages" id="ytCategoryPages" aria-label="Category pages" hidden></nav>
+    </div>
     <div class="yt-feed-status">
       <p id="ytFeedStatus" role="status" aria-live="polite">Loading YouTube sources…</p>
       <a id="ytLoginLink" href="/login?returnTo=%2Fyoutube-v2.html" hidden>Log in again</a>
