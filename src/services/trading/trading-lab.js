@@ -15,7 +15,7 @@
 
 const { getTradingConfig } = require("./config");
 const { TrialArchive } = require("./trial-archive");
-const { profileFor, profileRiskConfig } = require("./profiles");
+const { profileFor, multiMarketConfig, profileRiskConfig } = require("./profiles");
 const { getCostScenario } = require("./cost-scenarios");
 const { runChecklist, marketState } = require("./checklist");
 const { assessEdge } = require("./edge-gate");
@@ -142,13 +142,7 @@ class TradingLabService {
     // "which pair signalled first" as much as it measured the strategy. Total
     // risk, daily loss and one-position-per-symbol all still apply unchanged —
     // this removes an arbitrary number, not a risk control.
-    this.strategyAccountConfig = {
-      ...config,
-      maxOpenPositions: Math.max(
-        config.maxOpenPositions,
-        Math.ceil(config.maxTotalRisk / config.maxRiskPerTrade),
-      ),
-    };
+    this.strategyAccountConfig = multiMarketConfig(config);
     this.strategyLedgers = new Map(
       listStrategyAccounts().map((account) => [
         account.id,

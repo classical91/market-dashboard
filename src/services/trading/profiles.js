@@ -173,4 +173,15 @@ function profileRiskConfig(strategyId, config) {
   };
 }
 
-module.exports = { profileRiskConfig, PROFILES, getProfile, profileFor, assertProfilesCover };
+// The limits a one-account-many-markets book runs under, shared by the live demo
+// accounts and the shared-account replay so the two cannot drift apart. The
+// position-count cap is raised to what the risk budget allows; see the comment
+// at its use in trading-lab.js for why.
+function multiMarketConfig(config) {
+  return {
+    ...config,
+    maxOpenPositions: Math.max(config.maxOpenPositions, Math.ceil(config.maxTotalRisk / config.maxRiskPerTrade)),
+  };
+}
+
+module.exports = { multiMarketConfig, profileRiskConfig, PROFILES, getProfile, profileFor, assertProfilesCover };

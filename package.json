@@ -12,6 +12,7 @@
     "parity": "node scripts/traderclaw-parity.js",
     "smoke:decision": "node scripts/smoke-decision.js",
     "backtest:patterns": "node scripts/pattern-backtest.js",
+    "backtest:shared": "node scripts/shared-replay.js",
     "postinstall": "playwright install chromium || true"
   },
   "dependencies": {

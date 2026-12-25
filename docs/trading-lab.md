@@ -1592,6 +1592,43 @@ It remains archived. The retest uses a $10,000 virtual balance and the same
 risk limits as Trial 3. Other variants are replay only. TradingView scripts
 are signal references and can differ in fills, sizing and indicator seeds.
 
+### Shared-account replay
+
+The backtests above give every market its own $10,000. A demo account is one
+$10,000 ledger watching all 20, so it can run out of position slots, hit a loss
+limit, or lose on several markets at once. `runSharedReplay()` in
+`src/services/trading/shared-replay.js` replays that account. It uses the same
+fills, sizing, costs and safety limits, and a one-market replay matches the
+ordinary backtest trade for trade.
+
+```bash
+npm run backtest:shared -- --strategies trial5_don_retest
+npm run backtest:shared -- --strategies trial5_don_retest --from 2025-07 --orders 10
+```
+
+The first form uses the four Trial 4 and 5 windows. The second runs one account
+continuously. When several markets signal at the same close, the account takes
+whichever comes first, and live that order is arbitrary. `--orders` therefore
+replays random entry orders and reports the median and range.
+
+Results for 4h candles at baseline costs, July 2025 to November 2026 (the first
+320 candles are warmup, so trading starts on 23 August 2025):
+
+| Strategy | Separate accounts | One account, median return (range) | Median drawdown | Orders halted |
+| --- | --- | --- | --- | --- |
+| Donchian Retest | 526 trades, -0.094R | -8.78% (-10.33 to -2.43) | 11.90% | 10 of 10 |
+| Squeeze control | 544 trades, +0.112R | -7.58% (-7.99 to +21.42) | 12.65% | 5 of 6 |
+| Squeeze + volume | 263 trades, +0.295R | -5.08% (-5.58 to -2.59) | 12.11% | 6 of 6 |
+
+- The Donchian Retest passed Trial 5 on four short windows. Over the whole
+  period it loses money before any account limit is involved.
+- The 10% realized drawdown limit never resets. Once it trips, the account takes
+  no more entries, so these returns depend heavily on the start date.
+- The position cap is 4. It is worked out from the default 1% risk per trade
+  before Trials 3 to 5 lower that to 0.5%, so those accounts stop at 2% open
+  risk, not the 4% budget. The replay copies the live behaviour.
+- Funding is not charged. This is evidence only and promotes nothing.
+
 ### Trial 6 — Solana observation and event replay
 
 Every five minutes the observer samples up to one new Solana pool from
