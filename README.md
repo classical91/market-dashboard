@@ -413,6 +413,8 @@ Signal Bot Telegram messages are formatted for Jason's Alpha Team group. They ar
 
 The bot queues each Telegram message and destination in `signal-bot-state.json` before sending. Keep the file on the persistent `DATA_DIR` volume and run one Signal Bot worker for that volume. The next scan retries temporary failures and honors Telegram's rate-limit delay. Queued alerts expire after 24 hours, and the service logs failures and expiry. If Telegram accepts a message but the acknowledgment is lost, a retry can deliver a duplicate.
 
+The bot keeps a heartbeat (when its last scan started and finished) in the same file, so it knows how long scanning was down across a restart. `GET /api/pattern-tracker/bot-health` reports its state: `ok`, `degraded` (scans finish but a scanner failed for every token), `stale` (no scan finished for two intervals plus 5 minutes), `stuck` (one scan has run that long), `starting` or `disabled`, plus the latest stretch with no scan. The Pattern Scanner Track Record page shows a warning when it is not `ok`, and names the latest gap so missing entries are not read as quiet markets. Set `SIGNAL_BOT_HEALTH_ALERTS=true` to also post a short notice to the alert chats when scanning stops and when it resumes; it is off by default because those chats are the signal audience.
+
 ### Live Scanner
 
 Generates its own BTC signals from Bitget USDT-perpetual candles instead of waiting on TradingView alert webhooks. Closed candles only, paper trades only, one open position per symbol, and one entry per symbol + direction + candle close time (persisted across restarts). Status is exposed at `GET /api/live-scanner/status` and rendered on `/signal-diagnostics.html`.

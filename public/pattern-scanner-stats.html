@@ -135,7 +135,7 @@
       }
       if (lines.length) {
         notice.style.display = 'block';
-        notice.innerHTML = lines.join('<br>');
+        notice.innerHTML = (notice.innerHTML ? notice.innerHTML + '<br>' : '') + lines.join('<br>');
       }
     }
 
@@ -162,6 +162,40 @@
         );
       }).join('');
     }
+
+    var BOT_STATE_TEXT = {
+      stale: 'The Signal Bot has stopped scanning',
+      stuck: 'A Signal Bot scan has been running far too long',
+      degraded: 'The Signal Bot\'s last scan hit a scanner error',
+    };
+
+    // Health of the loop that feeds this log. A gap means setups were never
+    // logged, so a quiet stretch here is not evidence of a quiet market.
+    function renderBotHealth(health) {
+      if (!health) return;
+      var lines = [];
+      if (BOT_STATE_TEXT[health.state]) {
+        lines.push('&#9888;&#65039; ' + BOT_STATE_TEXT[health.state] +
+          (health.lastFinishedAt ? ' (last finished scan ' + formatDate(health.lastFinishedAt) + ')' : '') +
+          (health.state === 'degraded' ? '. Some setups may not have been logged.' : '. New breakouts and divergences are not being logged.') +
+          (health.lastErrors && health.lastErrors.length ? ' ' + escapeHtml(health.lastErrors[0]) : ''));
+      } else if (health.state === 'disabled') {
+        lines.push('&#8505;&#65039; The Signal Bot is not running on this deploy, so nothing new is being logged.');
+      }
+      if (health.lastGap) {
+        lines.push('&#8505;&#65039; No scan ran from ' + formatDate(health.lastGap.from) + ' to ' + formatDate(health.lastGap.to) +
+          ': setups in that window are missing from this log.');
+      }
+      if (!lines.length) return;
+      notice.style.display = 'block';
+      notice.innerHTML = (notice.innerHTML ? notice.innerHTML + '<br>' : '') + lines.join('<br>');
+    }
+
+    // Optional: an older deploy without the route must not break the page.
+    fetch('/api/pattern-tracker/bot-health')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(renderBotHealth)
+      .catch(function () { /* health is an extra; the track record stands alone */ });
 
     Promise.all([
       fetch('/api/pattern-tracker/stats').then(function (r) { return r.json(); }),

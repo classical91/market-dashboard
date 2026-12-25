@@ -568,6 +568,7 @@ function createApp() {
     intervalMs: config.signalBot.intervalMs,
     timeframes: config.signalBot.timeframes,
     minChecks: config.signalBot.minChecks,
+    healthAlerts: config.signalBot.healthAlerts,
   });
 
   // Native live scanner: its own Bitget candle feed and strategy on a 60s
@@ -883,7 +884,7 @@ function createApp() {
   app.use("/api/active-trade-shots", createPotentialBuysRouter({ potentialBuysStore: activeTradeShotsStore }));
   app.use("/api/trade-context", createTradeContextRouter({ tradeContextService }));
   app.use("/api/bot-commands", createBotCommandsRouter({ botCommandsService }));
-  app.use("/api/pattern-tracker", createPatternTrackerRouter({ patternTrackerService }));
+  app.use("/api/pattern-tracker", createPatternTrackerRouter({ patternTrackerService, signalBotService }));
   app.use("/api/onchain", createOnchainRouter({ onchainService, onchainIntelligenceService }));
   app.use("/api/overview", createOverviewRouter({ overviewService }));
   app.use("/api/market-session", createMarketSessionRouter());
