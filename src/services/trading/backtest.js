@@ -942,7 +942,7 @@ class BacktestService {
         symbol,
         openSymbols: trader.getOpenPositions().map((position) => position.symbol),
       });
-      if (!safety.ok) return { opened: false, reasons: [safety.reason] };
+      if (!safety.ok) return { opened: false, code: safety.code, reasons: [safety.reason] };
     } else if (checklist.decision === "SKIP" || edge.decision === "BLOCK" || sizeMultiplier <= 0) {
       return { opened: false, reasons };
     }
