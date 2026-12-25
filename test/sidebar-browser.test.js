@@ -119,7 +119,7 @@ test("shared sidebar browser regressions", {
     assert.equal(await menu(page, "overview_v2").locator('a[data-nav-href="/"]').getAttribute("aria-current"), "page");
   });
 
-  await t.test("open and closed choices survive both page directions and reloads", async (t) => {
+  await t.test("choices survive both page directions, and a refresh closes every group", async (t) => {
     const page = await open(t);
     await toggle(menu(page, "my_trades")).click();
     await toggle(menu(page, "tradehunter")).click();
@@ -136,24 +136,34 @@ test("shared sidebar browser regressions", {
     await state(menu(page, "tradehunter"), true);
     await state(menu(page, "reporter"), true);
     await page.reload();
-    await state(menu(page, "my_trades"), false);
-    await state(menu(page, "screeners"), false);
-    await state(menu(page, "reporter"), true);
+    await page.locator(".sidebar [data-dropdown-key]").first().waitFor();
+    assert.equal(await page.locator("[data-dropdown-key].open").count(), 0);
+    assert.equal(await page.locator('[data-dropdown-key] [aria-expanded="true"]').count(), 0);
+
+    // Choices made after the refresh carry to the next page; older ones do not.
+    await toggle(menu(page, "my_trades")).click();
+    await page.locator('.sidebar a[data-nav-href="/terminal-suite.html"]').click();
+    await page.waitForURL(base + "/terminal-suite.html");
+    await state(menu(page, "my_trades"), true);
+    await state(menu(page, "tradehunter"), false);
+    await state(menu(page, "reporter"), false);
+
+    // The group holding the current page closes on a refresh too.
+    await page.goto(base + "/heatmaps.html");
+    await state(menu(page, "tradehunter"), true);
+    await page.reload();
+    await state(menu(page, "tradehunter"), false);
   });
 
-  await t.test("legacy preferences migrate once and shared choices take precedence", async (t) => {
+  await t.test("choices saved permanently by older versions are ignored", async (t) => {
     const page = await open(t, { initial: {
-      sidebar_dropdown_overview_my_trades: "open", sidebar_dropdown_command_my_trades: "closed",
-      sidebar_dropdown_command_reporter: "open", sidebar_dropdown_my_trades: "closed",
-      sidebar_dropdown_overview_tradehunter: "open", sidebar_dropdown_command_tradehunter: "closed",
+      sidebar_dropdown_my_trades: "open", sidebar_dropdown_overview_tradehunter: "open",
+      sidebar_dropdown_command_reporter: "open",
     } });
-    await state(menu(page, "my_trades"), false);
-    await state(menu(page, "reporter"), true);
-    await state(menu(page, "tradehunter"), true);
-    await page.goto(base + "/terminal-suite.html");
-    await state(menu(page, "my_trades"), false);
-    await state(menu(page, "reporter"), true);
-    await state(menu(page, "tradehunter"), true);
+    for (const url of ["/overview-v1", "/terminal-suite.html"]) {
+      await page.goto(base + url);
+      for (const key of ["my_trades", "tradehunter", "reporter"]) await state(menu(page, key), false);
+    }
   });
 
   await t.test("hash highlighting preserves defaults, collapsed groups and explicit choices", async (t) => {
