@@ -868,6 +868,26 @@ class XFeedService {
     this.cache.set(`x:feed:latest:${handle}`, feed, LATEST_GOOD_TTL_MS);
   }
 
+  // Read observations from real feed requests. A health poll must never warm
+  // the cache, extend its freshness, or try a provider on a cache miss.
+  getCachedAccountStatus(handle) {
+    const fresh = this.cache.get(`x:feed:${handle}`);
+    const latest = this.cache.get(`x:feed:latest:${handle}`);
+    const failure = this.cache.get(`x:feed:failure:${handle}`);
+    const confirmed = isCurrentSchema(fresh) ? fresh : isCurrentSchema(latest) ? latest : null;
+    const lastSuccessfulFetchAt = confirmed?.lastSuccessfulFetchAt || null;
+    if (failure && (!confirmed || failure.lastCheckedAt > confirmed.lastAttemptAt)) {
+      return { handle, ...failure, lastSuccessfulFetchAt };
+    }
+    return {
+      handle,
+      dataState: isCurrentSchema(fresh) ? safeDataState(fresh) : confirmed ? DATA_STALE : "unchecked",
+      providerState: confirmed?.providerState || null,
+      lastCheckedAt: confirmed?.lastAttemptAt || null,
+      lastSuccessfulFetchAt,
+    };
+  }
+
   /**
    * Serves the long-lived "last known good" entry so posts stay on screen
    * across refreshes/restarts when a fresh fetch fails — marked stale, with
@@ -1060,6 +1080,14 @@ class XFeedService {
               lastSuccessfulFetchAt: null,
               newestPostAt: null,
             });
+          }
+          const observed = feeds.get(handle);
+          if (observed.dataState === DATA_STALE || observed.dataState === DATA_UNAVAILABLE) {
+            this.cache.set(`x:feed:failure:${handle}`, {
+              dataState: observed.dataState,
+              providerState: observed.providerState,
+              lastCheckedAt: observed.lastAttemptAt,
+            }, LATEST_GOOD_TTL_MS);
           }
         }),
     );

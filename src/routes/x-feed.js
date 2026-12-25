@@ -199,17 +199,28 @@ function createXFeedRouter({
     }),
   );
 
-  // Posts for a list of handles the caller names, for Main Hub's "AI on X"
-  // feed. Main Hub keeps that list itself, in its own Settings, so it is
-  // deliberately not the tracked registry or a template: nothing is added to
-  // X Intelligence, and no account here appears on its pages. It is read with
-  // the same per-handle cache, ingestion and provider fallbacks as /accounts,
-  // and has the same response shape minus `template`.
-  //
-  // Admin-gated because an uncached handle spends X API credits, and capped
-  // at MAX_HANDLES_FEED handles a call. Main Hub reads it from its server with
-  // the x-admin-key header (see site-auth's isMainHubHandlesFeedRequest).
   if (requireAdmin) {
+    router.get(
+      "/accounts/status",
+      requireAdmin,
+      asyncRoute(async (req, res) => {
+        const template = templateRegistry.get(DEFAULT_TEMPLATE_ID);
+        const accounts = templateRegistry.resolveAccounts(template.id, accountRegistry.list())
+          .map(({ handle }) => xFeedService.getCachedAccountStatus(handle));
+        res.set("Cache-Control", "no-store");
+        res.json({
+          accounts,
+          lastCheckedAt: oldestIso(accounts.map((account) => account.lastCheckedAt)),
+          oldestSuccessfulFetchAt: oldestConfirmedIso(accounts.map((account) => account.lastSuccessfulFetchAt)),
+          providers: xFeedService.providerHealth(),
+        });
+      }),
+    );
+
+    // Posts for a list of handles the caller names, for Main Hub's "AI on X"
+    // feed. Main Hub keeps that list in its own Settings. This uses the same
+    // per-handle cache and provider fallbacks as /accounts. An uncached handle
+    // can spend X API credits, so the route is admin-gated and capped.
     router.get(
       "/handles",
       requireAdmin,

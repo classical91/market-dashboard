@@ -361,7 +361,7 @@ function isNewsroomHealthMachineReadRequest(req, adminKey) {
 function isTrackedMediaMachineReadRequest(req, adminKey) {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
   const path = req.path.endsWith("/") ? req.path.slice(0, -1) : req.path;
-  if (path !== "/api/youtube/channels" && path !== "/api/x/accounts") return false;
+  if (path !== "/api/youtube/channels" && path !== "/api/x/accounts" && path !== "/api/x/accounts/status") return false;
   return isAdminRequest(req, adminKey);
 }
 

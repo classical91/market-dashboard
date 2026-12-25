@@ -72,6 +72,21 @@ test.after(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
+test("the admin health check leaves an empty feed cache untouched", async () => {
+  let upstreamCalls = 0;
+  mockUpstream(() => {
+    upstreamCalls += 1;
+    return failure(500);
+  });
+  assert.equal((await getJson("/api/x/accounts/status")).status, 401);
+  const { status, body } = await getJson("/api/x/accounts/status", ADMIN);
+  assert.equal(status, 200);
+  assert.equal(body.accounts.length, X_ACCOUNTS.length);
+  assert.ok(body.accounts.every((account) => account.dataState === "unchecked" && !account.lastCheckedAt));
+  assert.equal(body.lastCheckedAt, null);
+  assert.equal(upstreamCalls, 0);
+});
+
 // Runs first, while nothing is cached: a rejected credential must surface as
 // an outage. This is the case that used to reach the browser as `posts: []`.
 test("a total X outage is reported as unavailable, not as an empty feed", async () => {
@@ -94,6 +109,11 @@ test("a total X outage is reported as unavailable, not as an empty feed", async 
 
   assert.equal(body.providers.official.open, true, "the breaker is reported to the client");
   assert.equal(body.providers.official.state, "auth_failed");
+
+  const saved = await getJson("/api/x/accounts/status", ADMIN);
+  assert.equal(saved.body.accounts[0].dataState, "unavailable");
+  assert.equal(saved.body.accounts[0].lastCheckedAt, account.lastCheckedAt);
+  assert.equal(saved.body.providers.official.state, "auth_failed");
 });
 
 test("diagnostics report provider health and cache persistence without leaking the token", async () => {
@@ -145,6 +165,25 @@ test("a repaired credential recovers once the circuits are reset", async () => {
   assert.equal(account.providerState, "ok");
   assert.equal(account.stale, false);
   assert.ok(account.newestPostAt, "content age is reported separately from data freshness");
+
+  const saved = await getJson("/api/x/accounts/status", ADMIN);
+  assert.equal(saved.body.lastCheckedAt, body.lastCheckedAt);
+  assert.ok(saved.body.accounts.every((entry) => entry.dataState === "live" && !("posts" in entry)));
+});
+
+test("expired feeds are reported as stale without refreshing X", async (t) => {
+  const later = Date.now() + 16 * 60 * 1000;
+  t.mock.method(Date, "now", () => later);
+  let upstreamCalls = 0;
+  mockUpstream(() => {
+    upstreamCalls += 1;
+    return failure(500);
+  });
+  const { status, body } = await getJson("/api/x/accounts/status", ADMIN);
+  assert.equal(status, 200);
+  assert.ok(body.accounts.every((account) => account.dataState === "stale" && account.lastSuccessfulFetchAt));
+  assert.ok(Date.parse(body.lastCheckedAt) < later);
+  assert.equal(upstreamCalls, 0);
 });
 
 
