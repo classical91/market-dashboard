@@ -32,53 +32,83 @@
       <button type="button" class="yt-manage-trigger" id="ytManageChannels">Manage channels</button>
     </div>
 
-    <button type="button" class="yt-controls-toggle" id="ytControlsToggle" aria-expanded="true" aria-controls="ytControls">Hide filters</button>
-    <div class="yt-controls" id="ytControls">
-    <div class="yt-toolbar">
-      <select id="ytCategoryFilter" aria-label="Filter by category">
-        <option value="all">All Categories</option>
-      </select>
-      <label class="yt-filter-label">
-        Published within
-        <select id="ytPublishedWithin">
-          <option value="all">All dates</option>
-          <option value="1">24 hours</option>
-          <option value="3">3 days</option>
-          <option value="7">7 days</option>
-          <option value="30">30 days</option>
-        </select>
-      </label>
-      <label class="yt-filter-label" id="ytViewingFilter" hidden>
-        Viewing status
-        <select id="ytViewingStatus">
-          <option value="all">All</option>
-          <option value="unwatched">Unwatched</option>
-          <option value="in_progress">In progress</option>
-          <option value="completed">Completed</option>
-          <option value="saved">Saved</option>
-        </select>
-      </label>
-      <label class="yt-filter-label">
-        Sort uploads
-        <select id="ytUploadSort">
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-        </select>
-      </label>
-      <nav class="yt-jump-links" aria-label="Video sections">
-        <a href="#yt-live"><span class="yt-live-dot" aria-hidden="true"></span>Live Now</a>
-        <a href="#yt-upcoming">Upcoming</a>
-        <a href="#yt-rss">Latest Uploads</a>
-      </nav>
-      <button type="button" class="yt-refresh" id="ytRefresh">Refresh feeds</button>
+    <div class="yt-menubar" id="ytMenubar">
+      <details class="yt-menu yt-menu-category">
+        <summary><span class="yt-menu-label" id="ytCategoryLabel">Categories</span></summary>
+        <div class="yt-menu-panel">
+          <nav class="yt-category-pages" id="ytCategoryPages" aria-label="Category pages" hidden></nav>
+        </div>
+      </details>
+      <details class="yt-menu">
+        <summary>Filters<span class="yt-menu-count" id="ytFilterCount" hidden></span></summary>
+        <div class="yt-menu-panel yt-toolbar">
+          <label class="yt-filter-label">
+            Category
+            <select id="ytCategoryFilter">
+              <option value="all">All Categories</option>
+            </select>
+          </label>
+          <label class="yt-filter-label">
+            Published within
+            <select id="ytPublishedWithin">
+              <option value="all">All dates</option>
+              <option value="1">24 hours</option>
+              <option value="3">3 days</option>
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <label class="yt-filter-label" id="ytViewingFilter" hidden>
+            Viewing status
+            <select id="ytViewingStatus">
+              <option value="all">All</option>
+              <option value="unwatched">Unwatched</option>
+              <option value="in_progress">In progress</option>
+              <option value="completed">Completed</option>
+              <option value="saved">Saved</option>
+            </select>
+          </label>
+          <label class="yt-filter-label">
+            Sort uploads
+            <select id="ytUploadSort">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </label>
+        </div>
+      </details>
+      <details class="yt-menu">
+        <summary>Library</summary>
+        <div class="yt-menu-panel yt-menu-list">
+          <nav class="yt-view-switch" aria-label="YouTube Intelligence views">
+            <a href="#yt-rss" id="ytAllVideos" aria-current="page">All Videos</a>
+            <a href="#catch-me-up" id="ytCatchUpLink">Catch Me Up</a>
+          </nav>
+          <div id="ytLibraryMenu" hidden>
+            <button type="button" data-library="ytContinueWatching">Continue Watching</button>
+            <button type="button" data-library="ytSavedVideos">Saved Videos</button>
+            <button type="button" data-library="ytWatchHistory">Watch History</button>
+          </div>
+        </div>
+      </details>
+      <details class="yt-menu yt-menu-end">
+        <summary>More</summary>
+        <div class="yt-menu-panel yt-menu-list">
+          <nav class="yt-jump-links" id="ytJumpLinks" aria-label="Video sections">
+            <a href="#yt-live"><span class="yt-live-dot" aria-hidden="true"></span>Live Now</a>
+            <a href="#yt-upcoming">Upcoming</a>
+            <a href="#yt-rss">Latest Uploads</a>
+          </nav>
+          <button type="button" id="ytRefresh">Refresh feeds</button>
+          <p class="yt-menu-note" id="ytFeedNote"></p>
+          <details id="ytFeedHealth" hidden>
+            <summary>Feed Health</summary>
+            <dl id="ytFeedHealthMetrics"></dl>
+          </details>
+        </div>
+      </details>
     </div>
-    <nav class="yt-view-switch" aria-label="YouTube Intelligence views">
-      <a href="#yt-rss" id="ytAllVideos" aria-current="page">All Videos</a>
-      <a href="#catch-me-up" id="ytCatchUpLink">Catch Me Up</a>
-    </nav>
-    <nav class="yt-category-pages" id="ytCategoryPages" aria-label="Category pages" hidden></nav>
-    </div>
-    <div class="yt-feed-status">
+    <div class="yt-feed-status is-routine" id="ytFeedStatusRow">
       <p id="ytFeedStatus" role="status" aria-live="polite">Loading YouTube sources…</p>
       <a id="ytLoginLink" href="/login?returnTo=%2Fyoutube-v2.html" hidden>Log in again</a>
       <p class="sr-only" id="ytQueueAnnounce" role="status" aria-live="polite"></p>
@@ -174,35 +204,25 @@
       <div id="ytBriefingVideos"></div>
     </section>
 
-    <details class="yt-section" id="ytFeedHealth" hidden>
-      <summary>Feed Health</summary>
-      <dl id="ytFeedHealthMetrics"></dl>
-    </details>
-
-    <section class="yt-section" id="ytLibrary" aria-label="Viewing library" hidden>
-      <details>
-        <summary>Continue Watching</summary>
-        <div id="ytContinueWatching"></div>
-      </details>
-      <details>
-        <summary>Saved Videos</summary>
-        <div id="ytSavedVideos"></div>
-      </details>
-      <details>
-        <summary>Watch History</summary>
-        <div id="ytWatchHistory"></div>
-      </details>
+    <section class="yt-section" id="ytLibrary" aria-labelledby="ytLibraryHeading" hidden>
+      <div class="yt-library-head">
+        <h2 id="ytLibraryHeading" tabindex="-1"></h2>
+        <button type="button" class="yt-refresh" id="ytLibraryClose">Close</button>
+      </div>
+      <div id="ytContinueWatching" hidden></div>
+      <div id="ytSavedVideos" hidden></div>
+      <div id="ytWatchHistory" hidden></div>
     </section>
 
-    <div class="yt-streams">
-      <section class="yt-section" id="yt-live" aria-labelledby="ytLiveHeading">
+    <div class="yt-streams" id="ytStreams" hidden>
+      <section class="yt-section" hidden id="yt-live" aria-labelledby="ytLiveHeading">
         <h2 id="ytLiveHeading"><span class="yt-live-dot" aria-hidden="true"></span>Live Now</h2>
         <div class="yt-channel-feeds" id="ytLiveFeeds">
           <div class="yt-empty" role="status">Checking for live streams&hellip;</div>
         </div>
       </section>
 
-      <section class="yt-section" id="yt-upcoming" aria-labelledby="ytUpcomingHeading">
+      <section class="yt-section" hidden id="yt-upcoming" aria-labelledby="ytUpcomingHeading">
         <h2 id="ytUpcomingHeading">Upcoming</h2>
         <div class="yt-channel-feeds" id="ytUpcomingFeeds">
           <div class="yt-empty" role="status">Checking for scheduled streams&hellip;</div>

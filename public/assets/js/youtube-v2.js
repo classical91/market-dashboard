@@ -245,15 +245,21 @@
     if (ctx.viewing && canSummarize(video)) {
       var actions = document.createElement("div");
       actions.className = "yt-viewing-actions";
-      function addAction(action, label) {
+      // Short visible text beside an icon; the full wording is the button's name.
+      function addAction(action, label, text, icon, on) {
         var button = document.createElement("button");
         button.type = "button";
-        button.textContent = label;
+        button.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icon + '"/></svg>';
+        button.append(text);
+        button.setAttribute("aria-label", label);
+        button.title = label;
+        button.classList.toggle("is-on", !!on);
         button.addEventListener("click", function () { ctx.onViewingAction(item, action); });
         actions.appendChild(button);
       }
-      addAction(state?.saved ? "unsave" : "save", state?.saved ? "Remove saved" : "Save for later");
-      addAction(watched ? "unwatched" : "watched", watched ? "Mark unwatched" : "Mark watched");
+      addAction(state?.saved ? "unsave" : "save", state?.saved ? "Remove saved" : "Save for later",
+        state?.saved ? "Saved" : "Save", "M6 3h12v18l-6-4.5L6 21z", state?.saved);
+      addAction(watched ? "unwatched" : "watched", watched ? "Mark unwatched" : "Mark watched", watched ? "Watched" : "Mark watched", "M4 12.5l5 5L20 6.5", watched);
       if (state?.lastViewedAt) {
         var viewed = document.createElement("time");
         viewed.dateTime = state.lastViewedAt;
@@ -344,14 +350,23 @@
     root.appendChild(err);
   }
 
-  function emptyLiveText(meta, kind) {
+  function showStreams(live, upcoming) {
+    var shown = { "yt-live": live, "yt-upcoming": upcoming };
+    Object.keys(shown).forEach(function (id) {
+      document.getElementById(id).hidden = !shown[id];
+      document.querySelector('#ytJumpLinks a[href="#' + id + '"]').hidden = !shown[id];
+    });
+    document.getElementById("ytStreams").hidden = !live && !upcoming;
+  }
+
+  function emptyLiveText(meta) {
     if (meta && meta.liveDetection === "unavailable") {
       return "Live detection needs a YouTube Data API key on the server.";
     }
     if (meta && meta.liveDetection === "degraded") {
       return "Live status is temporarily unavailable — showing uploads only.";
     }
-    return kind === "live" ? "No channels are live right now." : "No streams scheduled right now.";
+    return "No channels are live right now.";
   }
 
   var CATEGORY_KEY = "yt:category";
@@ -443,8 +458,13 @@
     var searchTerms = query.toLowerCase().split(/\s+/).map(function (term) {
       return term.replace(/^@+/, "");
     }).filter(Boolean);
-    var count = renderGrid(roots.live, live, emptyLiveText(meta, "live"), ctx, searchTerms);
-    count += renderGrid(roots.upcoming, upcoming, emptyLiveText(meta, "upcoming"), ctx, searchTerms);
+    var liveCount = renderGrid(roots.live, live, emptyLiveText(meta), ctx, searchTerms);
+    var upcomingCount = renderGrid(roots.upcoming, upcoming, "", ctx, searchTerms);
+    // Empty stream sections stay out of the way of the videos. The exception:
+    // when live detection is down, say so rather than imply nobody is live.
+    var liveUnknown = meta.liveDetection === "unavailable" || meta.liveDetection === "degraded";
+    showStreams(liveCount > 0 || (liveUnknown && !searchTerms.length), upcomingCount > 0);
+    var count = liveCount + upcomingCount;
     count += renderGrid(roots.uploads, uploads, ctx.days === "all" ? "No videos found yet." : "No loaded uploads in this time range.", ctx, searchTerms);
     renderFailures(roots.uploads, failed);
     return count;
@@ -482,16 +502,19 @@
     }) || null;
   }
 
-  function renderCategoryPages(nav, categories, activeId) {
+  function renderCategoryPages(nav, categories, activeId, mixes) {
     if (!nav) return;
     nav.replaceChildren();
     // ?category=all: without it the main page reopens its remembered view.
     var views = [{ id: "all", name: "All", href: "/youtube-v2.html?category=all" }].concat(categories.map(function (category) {
       return { id: category.id, name: category.name, count: category.channelCount, href: categoryPageHref(category) };
+    }), (mixes || []).map(function (mix) {
+      return { id: mix.id, name: mix.name, count: mix.channelCount, href: "/youtube-v2.html?category=" + encodeURIComponent(mix.id) };
     }));
     views.forEach(function (view) {
       var link = document.createElement("a");
       link.href = view.href;
+      link.dataset.viewId = view.id;
       link.textContent = view.name;
       if (view.count != null) {
         var count = document.createElement("span");
@@ -502,7 +525,7 @@
       if (view.id === activeId) link.setAttribute("aria-current", "page");
       nav.appendChild(link);
     });
-    nav.hidden = categories.length === 0;
+    nav.hidden = views.length === 1;
   }
 
   // Categories and saved mixes share one picker: a mix is just another view of
@@ -668,7 +691,7 @@
         await loadViewing(false);
       } catch (error) {
         announce(error.message);
-        status.textContent = error.message;
+        setStatus(error.message);
         throw error;
       }
     }
@@ -699,13 +722,98 @@
       castLink.href = castUrl.href;
     });
 
+    // Routine notes ("Feed checked at…") live in the More menu so the videos
+    // start higher; the row above the feed is for searches and problems. Routine
+    // text stays in the row's live region for screen readers.
+    function setStatus(text, routine) {
+      status.textContent = text;
+      document.getElementById("ytFeedNote").textContent = text;
+      document.getElementById("ytFeedStatusRow").classList.toggle("is-routine", !!routine);
+    }
+
+    /* ---- Menu bar ---- */
+
+    var menubar = document.getElementById("ytMenubar");
+    var menus = Array.from(menubar.querySelectorAll(".yt-menu"));
+
+    function closeMenus(except) {
+      menus.forEach(function (menu) { if (menu !== except) menu.open = false; });
+    }
+
+    function syncMenuLabels() {
+      var name = select.value && select.value !== "all" ? select.selectedOptions[0].textContent.replace(/ \(\d+\)$/, "") : "Categories";
+      document.getElementById("ytCategoryLabel").textContent = name;
+      categoryPages.querySelectorAll("a").forEach(function (link) {
+        if (link.dataset.viewId === select.value) link.setAttribute("aria-current", pageKey ? "page" : "true");
+        else link.removeAttribute("aria-current");
+      });
+      var active = [publishedWithin.value !== "all", viewing && viewingFilter.value !== "all", uploadSort.value !== "newest"].filter(Boolean).length;
+      var badge = document.getElementById("ytFilterCount");
+      badge.textContent = active;
+      badge.setAttribute("aria-label", active + " active");
+      badge.hidden = !active;
+    }
+
+    menus.forEach(function (menu) {
+      menu.addEventListener("toggle", function () { if (menu.open) closeMenus(menu); });
+    });
+    menubar.addEventListener("click", function (event) {
+      if (event.target.closest(".yt-menu-panel :is(a, button)")) closeMenus();
+    });
+    document.addEventListener("click", function (event) {
+      if (!menubar.contains(event.target)) closeMenus();
+    });
+    // Tapping into the player's iframe never reaches the document.
+    window.addEventListener("blur", function () {
+      if (document.activeElement === player) closeMenus();
+    });
+    // Capture: an open menu takes Escape before the player does.
+    document.addEventListener("keydown", function (event) {
+      var open = event.key === "Escape" && menus.find(function (menu) { return menu.open; });
+      if (!open || document.querySelector('.manage-overlay, [role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      open.open = false;
+      open.querySelector("summary").focus();
+    }, true);
+
+    /* ---- Library: one list at a time, opened from the menu ---- */
+
+    var libraryView = "";
+    var libraryButtons = Array.from(document.querySelectorAll("[data-library]"));
+
+    function openLibrary(id) {
+      libraryView = id;
+      document.getElementById("ytLibrary").hidden = !id;
+      libraryButtons.forEach(function (button) {
+        var current = button.dataset.library === id;
+        document.getElementById(button.dataset.library).hidden = !current;
+        button.toggleAttribute("aria-current", current);
+        if (current) document.getElementById("ytLibraryHeading").textContent = button.textContent;
+      });
+      if (!id) return;
+      renderFeed();
+      document.getElementById("ytLibrary").scrollIntoView({ block: "start" });
+      document.getElementById("ytLibraryHeading").focus({ preventScroll: true });
+    }
+
+    libraryButtons.forEach(function (button) {
+      button.addEventListener("click", function () { openLibrary(button.dataset.library); });
+    });
+    document.getElementById("ytLibraryClose").addEventListener("click", function () { openLibrary(""); });
+    ["ytAllVideos", "ytCatchUpLink"].forEach(function (id) {
+      document.getElementById(id).addEventListener("click", function () { openLibrary(""); });
+    });
+
     function renderFeed() {
+      syncMenuLabels();
       var ctx = { onSelect: onSelect, activeId: playingId, queue: queue, onToggleQueue: toggleQueue, onSummarize: summarizeItem, viewing: viewing, viewingFilter: viewingFilter.value, onViewingAction: function (item, action) { updateViewing(item, action).catch(function () {}); }, summaryPreviews: payload?.summaryPreviews, days: publishedWithin.value, sort: uploadSort.value };
       renderLibrary(ctx);
       renderBriefing();
       if (!payload) return;
       var count = render(roots, payload, ctx, search.value);
-      status.textContent = (search.value.trim() ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote + " Uploads are limited to the recent videos available from each source.";
+      var searching = !!search.value.trim();
+      setStatus((searching ? count + (count === 1 ? " matching video. " : " matching videos. ") : "") + feedNote + " Uploads are limited to the recent videos available from each source.",
+        !searching && !feedIssue(payload));
     }
 
     var briefingPanel = document.getElementById("catch-me-up");
@@ -886,11 +994,7 @@
       ];
       sets.forEach(function (section) {
         var root = document.getElementById(section[0]);
-        var details = root.parentElement;
-        details.querySelector("summary").onclick = function () {
-          if (!details.open) fill();
-        };
-        if (details.open) fill();
+        if (libraryView === section[0]) fill();
         function fill() {
           var selected = entries.filter(section[1]);
           if (section[0] === "ytSavedVideos") {
@@ -904,11 +1008,12 @@
           renderGrid(root, list, "No videos yet.", ctx, []);
         }
       });
-      document.getElementById("ytLibrary").hidden = false;
+      document.getElementById("ytLibraryMenu").hidden = false;
     }
 
     function setFeedMessage(message) {
       payload = null;
+      showStreams(false, false);
       Object.values(roots).forEach(function (root) { setMessage(root, message); });
     }
 
@@ -917,7 +1022,8 @@
       request = new AbortController();
       refresh.disabled = true;
       refresh.textContent = "Refreshing…";
-      status.textContent = "Loading YouTube videos…";
+      syncMenuLabels();
+      setStatus("Loading YouTube videos…", window.location.hash !== "#catch-me-up");
       loginLink.hidden = true;
       Object.values(roots).forEach(function (root) { root.setAttribute("aria-busy", "true"); });
       setFeedMessage("Loading YouTube videos…");
@@ -933,9 +1039,9 @@
 
     function showError(error) {
       var expired = error.status === 401;
-      var message = expired ? "Your session expired. Log in again to load feeds." : "Channel feeds are unavailable right now. Use Refresh feeds to try again.";
+      var message = expired ? "Your session expired. Log in again to load feeds." : "Channel feeds are unavailable right now. Open More and choose Refresh feeds to try again.";
       setFeedMessage(message);
-      status.textContent = message;
+      setStatus(message);
       loginLink.hidden = !expired;
     }
 
@@ -972,6 +1078,10 @@
         value.textContent = row[1];
         metrics.append(label, value);
       });
+    }
+
+    function feedIssue(data) {
+      return (data.failedFeeds || []).length > 0 || data.channels.some(function (channel) { return channel.stale; });
     }
 
     function describeFeed(data) {
@@ -1090,28 +1200,6 @@
       menuShown = !menuShown;
       try { window.localStorage.setItem(MENU_KEY, menuShown ? "shown" : "hidden"); } catch (err) { /* best effort */ }
       syncMenu();
-    });
-
-    /* ---- Filter panel (phones) ----
-       The button only shows at phone widths; the choice is remembered.
-       Hiding the panel leaves the chosen filters applied. */
-
-    var CONTROLS_KEY = "yt:controls:collapsed";
-    var controls = document.getElementById("ytControls");
-    var controlsToggle = document.getElementById("ytControlsToggle");
-
-    function setControlsCollapsed(collapsed) {
-      if (!controls || !controlsToggle) return;
-      controls.classList.toggle("is-collapsed", collapsed);
-      controlsToggle.textContent = collapsed ? "Show filters" : "Hide filters";
-      controlsToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    }
-
-    try { setControlsCollapsed(window.localStorage.getItem(CONTROLS_KEY) === "on"); } catch (err) { /* default open */ }
-    controlsToggle?.addEventListener("click", function () {
-      var collapsed = !controls.classList.contains("is-collapsed");
-      setControlsCollapsed(collapsed);
-      try { window.localStorage.setItem(CONTROLS_KEY, collapsed ? "on" : "off"); } catch (err) { /* best effort */ }
     });
 
     /* ---- Copy link ---- */
@@ -1501,7 +1589,7 @@
               ? "No channels in the " + (name || "selected") + " mix — edit it in Manage channels."
               : "No channels in " + (name || "this category") + " yet — add a channel.";
           setFeedMessage(message);
-          status.textContent = message;
+          setStatus(message);
           return;
         }
         payload = data;
@@ -1512,8 +1600,6 @@
         } else {
           visit = readPreference("yt:visit:" + categoryId) || window.YoutubeBriefing.recordVisit(null, Date.now());
         }
-        document.getElementById("yt-live").classList.toggle("yt-briefing-empty", !data.live?.length);
-        document.getElementById("yt-upcoming").classList.toggle("yt-briefing-empty", !data.upcoming?.length);
         feedNote = describeFeed(data);
         renderFeed();
       } catch (error) {
@@ -1569,14 +1655,14 @@
         // remembered category alone.
         if (pageKey) {
           var pageCategory = findPageCategory(categories, pageKey);
-          renderCategoryPages(categoryPages, categories, pageCategory ? pageCategory.id : "");
+          renderCategoryPages(categoryPages, categories, pageCategory ? pageCategory.id : "", mixes);
           if (!pageCategory) {
             setupCategoryFilter(select, categories, "all", goTo, mixes);
             select.value = "";
             select.disabled = false;
             var missing = "There is no YouTube category page called \u201c" + pageKey + "\u201d. Pick a category above.";
             setFeedMessage(missing);
-            status.textContent = missing;
+            setStatus(missing);
             finishRequest(signal);
             return;
           }
@@ -1593,7 +1679,7 @@
         var activeId = hasCategory(linked) && !select.onchange ? linked : stored;
         if (!hasCategory(activeId)) activeId = "all";
         storeCategory(activeId);
-        renderCategoryPages(categoryPages, categories, null);
+        renderCategoryPages(categoryPages, categories, null, mixes);
         setupCategoryFilter(select, categories, activeId, choose, mixes);
         select.disabled = false;
         loadCategory(activeId, fallbackToAll);
