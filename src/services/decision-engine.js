@@ -503,7 +503,10 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
 // Service
 // ---------------------------------------------------------------------------
 
-const VALID_INTERVALS = ["1h", "4h", "1D"];
+// Every timeframe a pair can be tracked on. Anything else is refused by name:
+// quietly answering a 15m question with 4h levels is worse than no answer.
+const VALID_INTERVALS = ["15m", "1h", "4h", "1D", "1W"];
+const DEFAULT_INTERVAL = "4h";
 
 class DecisionEngineService {
   constructor({ marketDataService, signalScreenerService, cache, cacheTtlMs, maxPlans } = {}) {
@@ -515,7 +518,13 @@ class DecisionEngineService {
   }
 
   async getDecision(rawInterval) {
-    const interval = VALID_INTERVALS.includes(rawInterval) ? rawInterval : "4h";
+    const interval = rawInterval || DEFAULT_INTERVAL;
+    if (!VALID_INTERVALS.includes(interval)) {
+      throw Object.assign(
+        new Error(`Unsupported interval "${interval}". Use one of: ${VALID_INTERVALS.join(", ")}`),
+        { statusCode: 400, expose: true },
+      );
+    }
     return this.cache.getOrLoad(`decision:${interval}`, this.cacheTtlMs, () => this.buildPayload(interval));
   }
 
@@ -654,4 +663,5 @@ module.exports = {
   scoreSetup,
   buildPlan,
   atr,
+  VALID_INTERVALS,
 };

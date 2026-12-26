@@ -21,7 +21,12 @@ const { attachAttention } = require("./trade-attention");
 // read it as BULLISH / BEARISH / NEUTRAL. One shared map, so a card, a
 // screener row and a Telegram alert can never name the same signal
 // differently. Re-exported below: callers have always read it from here.
-const { BIAS_LABELS } = require("./screener-projections");
+const { BIAS_LABELS, toDirectionalBias, toLocalExtremes } = require("./screener-projections");
+const { priceChanges } = require("./open-interest/classify");
+const { buildMarketState } = require("./market-state");
+const {
+  BENCHMARK, buildExecution, buildRelativeStrength, levelChart, marketSummary,
+} = require("./trade-execution");
 
 // Which direction each piece of evidence leans, so disagreement can be
 // detected without any of them being treated as a trade signal.
@@ -51,6 +56,9 @@ function buildDirectionalBias(row) {
   if (!row || row.error) {
     return { bias: null, score: null, trendRegime: null, error: (row && row.error) || "Directional bias unavailable" };
   }
+  // The individual checks behind the score, read through the same projection
+  // the Directional Bias page uses.
+  const checks = toDirectionalBias(row);
   return {
     bias: biasLabel(row.signal),
     signal: row.signal,
@@ -58,6 +66,11 @@ function buildDirectionalBias(row) {
     trendRegime: row.trendRegime || null,
     rsi: Number.isFinite(row.rsi) ? row.rsi : null,
     adx: Number.isFinite(row.adx) ? row.adx : null,
+    emaStructure: checks.emaStructure,
+    ema200: checks.ema200,
+    vwap: checks.vwap,
+    macd: checks.macd,
+    volume: checks.volume,
   };
 }
 
@@ -88,6 +101,9 @@ function buildExtremes(row) {
     reasons: dominantSide && Array.isArray(dominantSide.reasons)
       ? dominantSide.reasons.map((reason) => reason.label)
       : [],
+    // Dominant side's readings: z-score, volume ratio, swept level. A null
+    // means the engine found no such evidence, not a zero.
+    metrics: toLocalExtremes(row).metrics,
   };
 }
 
@@ -100,9 +116,14 @@ function buildPatterns(row) {
     patternBias: row.pattern ? row.pattern.bias : null,
     patternScore: row.pattern ? row.pattern.score : null,
     status: row.pattern ? row.pattern.status : null,
+    widthRatio: row.pattern ? row.pattern.widthRatio ?? null : null,
+    impulseReturnPct: row.pattern ? row.pattern.impulseReturnPct ?? null : null,
+    volumeRatio: row.pattern ? row.pattern.volumeRatio ?? null : null,
     divergence: row.divergence ? row.divergence.type : null,
     divergenceBias: row.divergence ? row.divergence.bias : null,
     divergenceBarsAgo: row.divergence ? row.divergence.barsAgo : null,
+    divergencePriceDeltaPct: row.divergence ? row.divergence.priceDeltaPct ?? null : null,
+    divergenceRsiDelta: row.divergence ? row.divergence.rsiDelta ?? null : null,
   };
 }
 
@@ -137,6 +158,38 @@ function buildEvidence({ directionalBias, extremes, patterns }) {
       return true;
     })
     .slice(0, 5);
+}
+
+/**
+ * The same observations sorted by the way each one leans, so the case for a
+ * direction and the case against it can be read side by side. Observations
+ * only: counts are not compared and no winner is named. Volume is left out
+ * because it confirms whichever side is moving, and open interest appears
+ * only when new positions are entering with or against price.
+ */
+function buildEvidenceSides({ directionalBias, extremes, patterns, openInterest }) {
+  const sides = { bullish: [], bearish: [] };
+  const add = (direction, line) => {
+    if (sides[direction] && !sides[direction].some((seen) => seen.toLowerCase() === line.toLowerCase())) {
+      sides[direction].push(line);
+    }
+  };
+  if (!extremes.error && extremes.dominant) {
+    for (const reason of extremes.reasons || []) add(EXTREME_DIRECTION[extremes.dominant], reason);
+  }
+  if (patterns.divergence) add(patterns.divergenceBias, `${patterns.divergence} divergence`);
+  if (patterns.pattern) add(patterns.patternBias, `${patterns.pattern}${patterns.status ? ` · ${titleCase(patterns.status)}` : ""}`);
+
+  const { emaStructure, ema200, vwap, macd } = directionalBias;
+  if (emaStructure) add(emaStructure.toLowerCase(), `EMA 20 ${emaStructure === "BULLISH" ? "above" : "below"} EMA 50`);
+  if (ema200) add(ema200 === "ABOVE" ? "bullish" : "bearish", `Price ${ema200.toLowerCase()} EMA 200`);
+  if (vwap) add(vwap === "ABOVE" ? "bullish" : "bearish", `Price ${vwap.toLowerCase()} VWAP`);
+  if (macd) add(macd.toLowerCase(), `MACD ${macd.toLowerCase()}`);
+
+  const oiState = openInterest && !openInterest.error && openInterest.state;
+  if (oiState && oiState.tone === "bull") add("bullish", `${oiState.label} in open interest`);
+  if (oiState && oiState.tone === "bear") add("bearish", `${oiState.label} in open interest`);
+  return sides;
 }
 
 /**
@@ -267,7 +320,7 @@ const OI_HORIZON_FOR_INTERVAL = { "15m": "15m", "1h": "1h", "4h": "4h", "1D": "2
  * are opening or closing, not which way the market leans, and folding it in
  * would change what ALIGNED / CONFLICT mean on every existing card.
  */
-function buildOpenInterest(row, interval) {
+function buildOpenInterest(row, interval, positioning) {
   if (row === undefined) return null;
   if (!row || row.error) {
     return { error: (row && row.error) || "Open interest unavailable" };
@@ -285,6 +338,58 @@ function buildOpenInterest(row, interval) {
     spike: row.spike && row.spike.isSpike ? { direction: row.spike.direction, changePct: row.spike.changePct, zScore: row.spike.zScore } : null,
     source: row.source ? row.source.label : null,
     freshness: row.freshness || null,
+    ...buildPositioning(positioning),
+  };
+}
+
+/** Funding and account ratio, each null (with a reason) when no venue had it. */
+function buildPositioning(positioning) {
+  if (!positioning) return { funding: null, longShort: null, positioningError: null };
+  const { funding, longShort, errors = [] } = positioning;
+  return {
+    funding: funding && Number.isFinite(funding.rate)
+      ? { ratePct: Number((funding.rate * 100).toFixed(4)), source: funding.source ? funding.source.label : null }
+      : null,
+    longShort: longShort && (Number.isFinite(longShort.longPct) || Number.isFinite(longShort.ratio))
+      ? {
+        ratio: Number.isFinite(longShort.ratio) ? Number(longShort.ratio.toFixed(2)) : null,
+        longPct: Number.isFinite(longShort.longPct) ? Number(longShort.longPct.toFixed(1)) : null,
+        shortPct: Number.isFinite(longShort.shortPct) ? Number(longShort.shortPct.toFixed(1)) : null,
+        source: longShort.source ? longShort.source.label : null,
+      }
+      : null,
+    positioningError: errors.length ? errors.join("; ") : null,
+  };
+}
+
+// An RSI move smaller than this between two closed bars is noise, not momentum.
+const RSI_FLAT_DELTA = 0.5;
+
+/**
+ * How many timeframes lean the same way, using the RSI Matrix's own bands
+ * (45–55 is neutral). An average hides the split this reports: 70 and 30
+ * average to a calm-looking 50.
+ */
+function timeframeAgreement(cells) {
+  const read = cells.filter((cell) => cell.value != null && cell.state);
+  if (!read.length) return null;
+  const bullish = read.filter((cell) => cell.state.endsWith("bullish")).length;
+  const bearish = read.filter((cell) => cell.state.endsWith("bearish")).length;
+  const total = read.length;
+  let state = "MIXED";
+  if (bullish === total) state = "ALL_BULLISH";
+  else if (bearish === total) state = "ALL_BEARISH";
+  else if (!bullish && !bearish) state = "NEUTRAL";
+  else if (bullish && !bearish) state = "LEANS_BULLISH";
+  else if (bearish && !bullish) state = "LEANS_BEARISH";
+  return {
+    state,
+    bullish,
+    bearish,
+    neutral: total - bullish - bearish,
+    total,
+    rising: read.filter((cell) => cell.direction === "rising").length,
+    falling: read.filter((cell) => cell.direction === "falling").length,
   };
 }
 
@@ -295,14 +400,24 @@ function buildRsi(row) {
     return { error: (row && row.error) || "RSI unavailable" };
   }
   const timeframes = row.timeframes || Object.keys(row.values || {});
-  return {
-    cells: timeframes.map((tf) => ({
+  const cells = timeframes.map((tf) => {
+    const value = row.values ? row.values[tf] ?? null : null;
+    const previous = row.previous ? row.previous[tf] ?? null : null;
+    const delta = value != null && previous != null ? Number((value - previous).toFixed(1)) : null;
+    return {
       timeframe: tf,
       label: (row.timeframeLabels && row.timeframeLabels[tf]) || tf,
-      value: row.values ? row.values[tf] ?? null : null,
+      value,
+      // Change since the previous closed bar on that timeframe.
+      delta,
+      direction: delta == null ? null : Math.abs(delta) < RSI_FLAT_DELTA ? "flat" : delta > 0 ? "rising" : "falling",
       state: row.states ? row.states[tf] || null : null,
       error: row.errors ? row.errors[tf] || null : null,
-    })),
+    };
+  });
+  return {
+    cells,
+    agreement: timeframeAgreement(cells),
     average: row.average ?? null,
     averageState: row.averageState || null,
     averageAvailable: row.averageAvailable ?? null,
@@ -310,14 +425,20 @@ function buildRsi(row) {
   };
 }
 
-function buildCard({ item, screenerRow, patternRow, oiRow, rsiRow, now = Date.now() }) {
+function buildCard({
+  item, screenerRow, patternRow, oiRow, rsiRow, positioning, candles, dayCandles, benchmarkCandles, market = null, now = Date.now(),
+}) {
   const directionalBias = buildDirectionalBias(screenerRow);
   const extremes = buildExtremes(screenerRow);
   const patterns = buildPatterns(patternRow);
   // Undefined when the engine isn't wired in at all, so the page omits the
   // section rather than reporting an outage that never happened.
-  const openInterest = buildOpenInterest(oiRow, item.interval);
+  const openInterest = buildOpenInterest(oiRow, item.interval, positioning);
   const rsi = buildRsi(rsiRow);
+  const context = classifyContext({ directionalBias, extremes, patterns });
+  const freshness = buildFreshness({ item, screenerRow, patternRow, now });
+  const execution = buildExecution({ interval: item.interval, screenerRow, candles, market, context, freshness });
+  const hasLevels = Boolean(execution && execution.trigger != null);
   // One upstream failure surfaces through both the bias and the extremes
   // sections, so the card would otherwise print the same message twice.
   const errors = Array.from(new Set([
@@ -332,6 +453,9 @@ function buildCard({ item, screenerRow, patternRow, oiRow, rsiRow, now = Date.no
     label: item.label || (patternRow && patternRow.label) || item.symbol,
     interval: item.interval,
     price: screenerRow && !screenerRow.error && Number.isFinite(screenerRow.price) ? screenerRow.price : null,
+    // Fixed 24h window on every timeframe, from the 15m candles the open
+    // interest engine already loads for this pair.
+    change24hPct: Array.isArray(dayCandles) ? roundOrNull(priceChanges(dayCandles, now)["24h"]) : null,
     addedAt: item.addedAt || null,
     directionalBias,
     extremes,
@@ -339,23 +463,39 @@ function buildCard({ item, screenerRow, patternRow, oiRow, rsiRow, now = Date.no
     openInterest,
     rsi,
     evidence: buildEvidence({ directionalBias, extremes, patterns }),
-    context: classifyContext({ directionalBias, extremes, patterns }),
-    freshness: buildFreshness({ item, screenerRow, patternRow, now }),
+    evidenceSides: buildEvidenceSides({ directionalBias, extremes, patterns, openInterest }),
+    relativeStrength: buildRelativeStrength({ symbol: item.symbol, interval: item.interval, candles, benchmarkCandles }),
+    execution,
+    context,
+    freshness,
     // A card renders on whatever came back; a dead engine is reported here
     // rather than blanking the pair.
     errors,
-    chart: patternRow && patternRow.chart ? patternRow.chart : null,
+    // Levels are drawn on the pattern chart when there is one, and on plain
+    // candles otherwise.
+    chart: patternRow && patternRow.chart ? patternRow.chart : hasLevels ? levelChart(candles) : null,
   };
 }
 
+function roundOrNull(value) {
+  return Number.isFinite(value) ? Number(value.toFixed(2)) : null;
+}
+
+// Prices behind the regime move slowly next to a card; the calendar is never
+// cached here because its freshness and countdown are judged on every read.
+const MARKET_FEEDS_TTL_MS = 2 * 60 * 1000;
+
 class TradeContextService {
-  constructor({ watchlistService, signalScreenerService, patternScannerService, openInterestService = null, rsiMatrixService = null, observationStore = null } = {}) {
+  constructor({ watchlistService, signalScreenerService, patternScannerService, openInterestService = null, rsiMatrixService = null, observationStore = null, marketDataService = null, cache = null } = {}) {
     this._watchlist = watchlistService;
     this._screener = signalScreenerService;
     this._patterns = patternScannerService;
     // Optional: a card without them keeps its original three sections.
     this._openInterest = openInterestService;
     this._rsi = rsiMatrixService;
+    // Optional: the feeds behind the market regime and the news calendar.
+    this._marketData = marketDataService;
+    this._cache = cache;
     // Optional too: without it the cards simply carry no change section.
     this._observations = observationStore;
   }
@@ -405,6 +545,53 @@ class TradeContextService {
   }
 
   /**
+   * The canonical market state (the one Overview and the Decision Engine
+   * show). A feed that fails is left out and reported as missing; null only
+   * when no market data service is wired in.
+   */
+  async _marketState() {
+    if (!this._marketData) return null;
+    const settle = async (load) => {
+      try {
+        return await load();
+      } catch {
+        return null;
+      }
+    };
+    const loadFeeds = () => Promise.all([
+      settle(() => this._marketData.getCryptoPrices()),
+      settle(() => this._marketData.getEquities()),
+      settle(() => this._marketData.getMacro()),
+    ]);
+    const [[crypto, equities, macro], calendar] = await Promise.all([
+      this._cache ? this._cache.getOrLoad("trade-context:market-feeds", MARKET_FEEDS_TTL_MS, loadFeeds) : loadFeeds(),
+      settle(() => this._marketData.getCalendar({ days: 2 })),
+    ]);
+    return buildMarketState({ crypto, equities, macro, calendar }, new Date());
+  }
+
+  /** Raw candles, `{ error }` on failure, undefined when the source has none to give. */
+  async _candles(symbol, interval, force) {
+    if (typeof this._screener.getCandles !== "function") return undefined;
+    try {
+      return await this._screener.getCandles(symbol, interval, { force });
+    } catch (err) {
+      return { error: err.message };
+    }
+  }
+
+  /** The OI row, then funding and account ratio from the venue that served it. */
+  async _openInterestFor(symbol, force) {
+    const row = await this._openInterest.row(symbol, { force });
+    if (!row || row.error || typeof this._openInterest.positioning !== "function") return { row };
+    try {
+      return { row, positioning: await this._openInterest.positioning(symbol, { preferredId: row.source ? row.source.id : null }) };
+    } catch (err) {
+      return { row, positioning: { funding: null, longShort: null, errors: [err.message] } };
+    }
+  }
+
+  /**
    * One card per watchlist entry, each on that entry's own timeframe. Both
    * engines are asked per symbol so nothing scans the full universe, and a
    * rejection from either one degrades that section of the card instead of
@@ -412,24 +599,34 @@ class TradeContextService {
    */
   async list({ force = false } = {}) {
     const items = this._watchlist.list();
-    if (!items.length) return { items: [], cards: [] };
+    if (!items.length) return { items: [], cards: [], market: null };
 
     // One clock for the whole request, so two cards that were computed at the
     // same moment never report ages a second apart.
     const now = Date.now();
+    // Started here so it loads alongside the engines rather than ahead of them.
+    const marketPromise = this._marketState();
     const cards = await Promise.all(items.map(async (item) => {
-      const [screener, pattern, oi, rsi] = await Promise.allSettled([
+      const [screener, pattern, oi, rsi, candles, dayCandles, benchmarkCandles] = await Promise.allSettled([
         this._screener.scanToken(item.symbol, item.interval, undefined, { force }),
         this._patterns.scanToken(item.symbol, item.interval, { force }),
-        this._openInterest ? this._openInterest.row(item.symbol, { force }) : undefined,
+        this._openInterest ? this._openInterestFor(item.symbol, force) : undefined,
         this._rsi ? this._rsi.tokenRow(item.symbol) : undefined,
+        this._candles(item.symbol, item.interval, force),
+        this._candles(item.symbol, "15m", false),
+        item.symbol === BENCHMARK ? undefined : this._candles(BENCHMARK, item.interval, force),
       ]);
       return buildCard({
         item,
         now,
+        market: await marketPromise,
+        candles: candles.value,
+        dayCandles: dayCandles.value,
+        benchmarkCandles: benchmarkCandles.value,
+        positioning: oi.status === "fulfilled" && oi.value ? oi.value.positioning : undefined,
         screenerRow: screener.status === "fulfilled" ? screener.value : { error: screener.reason?.message || "Directional engine failed" },
         patternRow: pattern.status === "fulfilled" ? pattern.value : { error: pattern.reason?.message || "Pattern engine failed" },
-        oiRow: !this._openInterest ? undefined : oi.status === "fulfilled" ? oi.value : { error: oi.reason?.message || "Open interest engine failed" },
+        oiRow: !this._openInterest ? undefined : oi.status === "fulfilled" ? oi.value.row : { error: oi.reason?.message || "Open interest engine failed" },
         rsiRow: !this._rsi ? undefined : rsi.status === "fulfilled" ? rsi.value : { error: rsi.reason?.message || "RSI engine failed" },
       });
     }));
@@ -438,7 +635,7 @@ class TradeContextService {
     // Ranked last, because the rank reads the change state attached above.
     attachAttention(cards);
 
-    return { items, cards };
+    return { items, cards, market: marketSummary(await marketPromise) };
   }
 }
 
@@ -448,5 +645,6 @@ module.exports = {
   buildFreshness,
   classifyContext,
   buildEvidence,
+  buildEvidenceSides,
   BIAS_LABELS,
 };

@@ -764,7 +764,11 @@ class TradingLabService {
   async stateForInterval(interval = "4h") {
     if (!this.decisionEngineService) return marketState({});
     try {
-      return marketStateFromDecision(await this.decisionEngineService.getDecision(interval));
+      // Only the regime and news risk are read here and neither depends on the
+      // timeframe, so every other clock shares the 4h payload instead of
+      // costing its own universe scan (or being refused as unsupported).
+      const source = ["1h", "4h", "1D"].includes(interval) ? interval : "4h";
+      return marketStateFromDecision(await this.decisionEngineService.getDecision(source));
     } catch (err) {
       console.warn(`[TradingLab] Decision state unavailable for ${interval}: ${err.message}`);
       return marketState({});

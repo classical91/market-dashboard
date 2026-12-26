@@ -504,6 +504,8 @@ function createApp() {
     openInterestService,
     rsiMatrixService,
     observationStore: new TradeObservationStore({ dataDir }),
+    marketDataService,
+    cache,
   });
   const botCommandsService = new BotCommandsService({ dataDir });
   const patternTrackerService = new PatternTrackerService({ dataDir, fetchCandles: fetchBinanceCandles, fetchPrice: fetchBinancePrice });
