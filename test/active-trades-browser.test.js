@@ -10,6 +10,19 @@ const { chromium } = require("playwright");
 const executablePath = fs.existsSync(chromium.executablePath()) ? chromium.executablePath()
   : fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : null;
 
+// One fully populated card; the others stay sparse, as when engines are quiet.
+const EXTRAS = {
+  change24hPct: -1.42, addedAt: "2026-01-02T00:00:00.000Z",
+  directionalBias: { bias: "BEARISH", score: 83, trendRegime: "TREND_DOWN", rsi: 41, adx: 27, emaStructure: "BEARISH", ema200: "BELOW", vwap: "ABOVE", macd: "BEARISH", volume: "LIGHT" },
+  extremes: { bottomScore: 45, topScore: 10, dominant: "bottom", state: "CANDIDATE", metrics: { zScore: 2.31, volumeRatio: 1.8, sweptLevel: 0.9102 } },
+  relativeStrength: { interval: "4h", state: "WEAKER", last: { bars: 1, tokenPct: -0.4, btcPct: 0.1, diffPp: -0.5 }, window: { bars: 20, tokenPct: -3, btcPct: 1, diffPp: -4 } },
+  execution: {
+    state: "CAUTION", interval: "4h", direction: "BEARISH", priceStatus: "WAITING", trigger: 0.91, invalidation: 0.94, target: 0.85, riskReward: 2,
+    triggerDistancePct: -1.97, riskPct: 3.3, atrPercent: 1.2, stopAtr: 2.7, cautions: ["Live calendar unavailable — verify releases before trading."],
+  },
+  chart: { candles: Array.from({ length: 40 }, (_, i) => [i, 0.93, 0.94, 0.91, i % 2 ? 0.92 : 0.935]), pattern: null, divergence: null },
+};
+
 function card(symbol, interval, state, rank) {
   return {
     symbol, interval, price: symbol === "BTCUSDT" ? 61137.03 : 0.9283,
@@ -23,6 +36,8 @@ function card(symbol, interval, state, rank) {
     openInterest: { state: { label: "Quiet", tone: "quiet", meaning: "No meaningful change in open interest on this horizon" }, horizon: "4h", oiChangePct: 0.42, priceChangePct: -0.18, oiUsd: 61500000, source: "OKX Swap", horizons: [{ key: "15m", label: "Quiet" }, { key: "1h", label: "Quiet" }, { key: "4h", label: "Quiet" }] },
     rsi: { cells: [{ label: "1W", value: 38.6, state: "weak-bearish" }, { label: "1D", value: 22.5, state: "bearish" }, { label: "4H", value: 47.6 }, { label: "1H", value: 60.5, state: "weak-bullish" }], average: 42.3 },
     evidence: symbol === "XRPUSDT" ? ["Falling Wedge · Breakout", "EMA structure bearish", "Additional chart context for this longer card"] : ["EMA structure bearish"],
+    evidenceSides: { bullish: symbol === "XRPUSDT" ? ["Falling Wedge · Breakout"] : [], bearish: ["EMA 20 below EMA 50", "Price below EMA 200"] },
+    ...(symbol === "XRPUSDT" ? EXTRAS : {}),
   };
 }
 
@@ -59,7 +74,7 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
         if (options.beforeDelete) await options.beforeDelete();
         await route.fulfill({ status: options.status || 200, json: options.status ? { error: "Removal unavailable" } : { items: [] } });
       } else if (url.pathname === "/api/trade-context") {
-        await route.fulfill({ json: { cards, tagCounts: { ALIGNED: 2, QUIET: 1 } } });
+        await route.fulfill({ json: { cards, tagCounts: { ALIGNED: 2, QUIET: 1 }, market: options.market || null } });
       } else if (url.pathname === "/api/watchlist/tokens") {
         await route.fulfill({ json: { tokens: ["BTCUSDT", "XRPUSDT"] } });
       } else if (url.pathname === "/api/watchlist") {
@@ -151,6 +166,28 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     }
     await page.getByRole("button", { name: "Remove BTCUSDT 1W from Active Trades", exact: true }).click();
     assert.equal(await page.getByRole("dialog").evaluate(node => node.scrollWidth <= node.clientWidth), true);
+  });
+
+  await t.test("levels, checks, both sides of the evidence and the macro line render", async t => {
+    const { page } = await open(t, { market: {
+      regime: { label: "Risk-On", score: 66, volatility: "Low", modifiers: [], summary: "Regime score 66/100", degraded: true, fallbackInputs: ["SPY"] },
+      news: { level: "medium", available: true, reason: "CPI today", next: { title: "<b>CPI</b>", at: new Date(Date.now() + 32 * 60000).toISOString() } },
+    } });
+    const xrp = page.locator('.tc-card[data-symbol="XRPUSDT"]');
+    const text = await xrp.innerText();
+    for (const part of ["-1.42% 24h", "Trigger not reached", "1 : 2", "Weaker than BTC", "For bearish", "Against", "1 caution", "Live calendar unavailable"]) {
+      assert.ok(text.includes(part), `card shows ${part}`);
+    }
+    assert.match(await xrp.locator("canvas").getAttribute("aria-label"), /Target 0\.850000, Trigger 0\.910000, Invalidation 0\.940000/);
+    const market = await page.locator("#tc-market").innerText();
+    assert.match(market, /Risk-On 66\/100/);
+    assert.match(market, /Placeholder data for SPY/);
+    assert.match(market, /<b>CPI<\/b> in 3[12]m/, "titles are escaped and counted down to");
+
+    // An opened Details block stays open when the grid is redrawn.
+    await xrp.locator("summary").first().click();
+    await page.locator("#tc-sort").selectOption("symbol");
+    assert.equal(await xrp.getByText("Swept level").isVisible(), true);
   });
 
   await t.test("an opened ticker fits its first note preview on a short laptop screen", async t => {

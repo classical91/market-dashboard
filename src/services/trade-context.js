@@ -16,17 +16,17 @@
 const { assessFreshness } = require("./data-freshness");
 const { observeCard, advanceRecord, pairKey } = require("./trade-observations");
 const { attachAttention } = require("./trade-attention");
-const { dropUnclosedCandle } = require("./signal-screener");
-// The pure level maths only. DecisionEngineService.getDecision() falls back to
-// 4h for intervals it does not serve (15m, 1W), so a card must never read its
-// plan from there: it would show levels from a timeframe it is not on.
-const { buildPlan, atr } = require("./decision-engine");
 
 // The bias engine speaks in LONG / SHORT / FLAT on the wire; the dashboards
 // read it as BULLISH / BEARISH / NEUTRAL. One shared map, so a card, a
 // screener row and a Telegram alert can never name the same signal
 // differently. Re-exported below: callers have always read it from here.
-const { BIAS_LABELS } = require("./screener-projections");
+const { BIAS_LABELS, toDirectionalBias, toLocalExtremes } = require("./screener-projections");
+const { priceChanges } = require("./open-interest/classify");
+const { buildMarketState } = require("./market-state");
+const {
+  BENCHMARK, buildExecution, buildRelativeStrength, levelChart, marketSummary,
+} = require("./trade-execution");
 
 // Which direction each piece of evidence leans, so disagreement can be
 // detected without any of them being treated as a trade signal.
@@ -52,10 +52,13 @@ function titleCase(value) {
  * Directional bias from the screener row, or an error placeholder. The score
  * is passed through untouched — it is the screener's own confluence count.
  */
-function buildDirectionalBias(row, interval) {
+function buildDirectionalBias(row) {
   if (!row || row.error) {
     return { bias: null, score: null, trendRegime: null, error: (row && row.error) || "Directional bias unavailable" };
   }
+  // The individual checks behind the score, read through the same projection
+  // the Directional Bias page uses.
+  const checks = toDirectionalBias(row);
   return {
     bias: biasLabel(row.signal),
     signal: row.signal,
@@ -63,34 +66,12 @@ function buildDirectionalBias(row, interval) {
     trendRegime: row.trendRegime || null,
     rsi: Number.isFinite(row.rsi) ? row.rsi : null,
     adx: Number.isFinite(row.adx) ? row.adx : null,
-    checks: buildBiasChecks(row.indicators, interval),
+    emaStructure: checks.emaStructure,
+    ema200: checks.ema200,
+    vwap: checks.vwap,
+    macd: checks.macd,
+    volume: checks.volume,
   };
-}
-
-/**
- * The six checks behind the bias score, as the screener recorded them. Volume
- * is the odd one out: the screener credits it to both sides, so it confirms
- * participation without leaning either way.
- */
-function buildBiasChecks(indicators, interval) {
-  if (!indicators) return [];
-  const lean = (value) => (value == null ? null : value ? "bullish" : "bearish");
-  const rsi = Number.isFinite(indicators.rsi) ? indicators.rsi : null;
-  return [
-    { key: "ema20_50", label: "EMA 20/50", direction: lean(indicators.ema20AboveEma50), detail: indicators.ema20AboveEma50 ? "20 above 50" : "20 below 50" },
-    { key: "ema200", label: "EMA 200", direction: lean(indicators.priceAboveEma200), detail: indicators.priceAboveEma200 ? "price above" : "price below" },
-    {
-      key: "vwap",
-      label: "VWAP",
-      direction: lean(indicators.aboveVwap),
-      // The screener's VWAP resets daily, so a weekly bar is only ever
-      // compared with its own typical price.
-      detail: (indicators.aboveVwap ? "price above" : "price below") + (interval === "1W" ? " (this bar only)" : ""),
-    },
-    { key: "macd", label: "MACD", direction: lean(indicators.macdBullish), detail: indicators.macdBullish ? "above signal" : "below signal" },
-    { key: "rsi", label: "RSI 50", direction: rsi == null || rsi === 50 ? null : lean(rsi > 50), detail: rsi == null ? "no reading" : `RSI ${rsi}` },
-    { key: "volume", label: "Volume", direction: null, confirmed: Boolean(indicators.volumeAboveAverage), detail: indicators.volumeAboveAverage ? "above average" : "below average" },
-  ];
 }
 
 /**
@@ -120,6 +101,9 @@ function buildExtremes(row) {
     reasons: dominantSide && Array.isArray(dominantSide.reasons)
       ? dominantSide.reasons.map((reason) => reason.label)
       : [],
+    // Dominant side's readings: z-score, volume ratio, swept level. A null
+    // means the engine found no such evidence, not a zero.
+    metrics: toLocalExtremes(row).metrics,
   };
 }
 
@@ -132,43 +116,43 @@ function buildPatterns(row) {
     patternBias: row.pattern ? row.pattern.bias : null,
     patternScore: row.pattern ? row.pattern.score : null,
     status: row.pattern ? row.pattern.status : null,
+    widthRatio: row.pattern ? row.pattern.widthRatio ?? null : null,
+    impulseReturnPct: row.pattern ? row.pattern.impulseReturnPct ?? null : null,
+    volumeRatio: row.pattern ? row.pattern.volumeRatio ?? null : null,
     divergence: row.divergence ? row.divergence.type : null,
     divergenceBias: row.divergence ? row.divergence.bias : null,
     divergenceBarsAgo: row.divergence ? row.divergence.barsAgo : null,
+    divergencePriceDeltaPct: row.divergence ? row.divergence.priceDeltaPct ?? null : null,
+    divergenceRsiDelta: row.divergence ? row.divergence.rsiDelta ?? null : null,
   };
 }
 
 /**
  * The strongest few observations behind the numbers above, in the engines'
- * own words, each with the way it leans (null when it leans neither way).
- * Capped so a card stays readable rather than exhaustive.
+ * own words. Capped so a card stays readable rather than exhaustive.
  */
-function collectEvidence({ directionalBias, extremes, patterns }) {
+function buildEvidence({ directionalBias, extremes, patterns }) {
   const evidence = [];
-  const add = (text, direction) => evidence.push({ text, direction: direction || null });
   if (extremes.reasons && extremes.reasons.length) {
-    // Same rule as classifyContext: a side with state NONE is not a read.
-    const direction = extremes.state && extremes.state !== "NONE" ? EXTREME_DIRECTION[extremes.dominant] : null;
-    extremes.reasons.slice(0, 3).forEach((reason) => add(reason, direction));
+    evidence.push(...extremes.reasons.slice(0, 3));
   }
   if (patterns.divergence) {
     const age = patterns.divergenceBarsAgo;
-    add(`${patterns.divergence} divergence${age != null ? ` (${age} ${age === 1 ? "bar" : "bars"} ago)` : ""}`, patterns.divergenceBias);
+    evidence.push(`${patterns.divergence} divergence${age != null ? ` (${age} ${age === 1 ? "bar" : "bars"} ago)` : ""}`);
   }
   if (patterns.pattern) {
-    add(`${patterns.pattern}${patterns.status ? ` · ${titleCase(patterns.status)}` : ""}`, patterns.patternBias);
+    evidence.push(`${patterns.pattern}${patterns.status ? ` · ${titleCase(patterns.status)}` : ""}`);
   }
   if (directionalBias.trendRegime) {
     const regime = { TREND_UP: "EMA structure bullish", TREND_DOWN: "EMA structure bearish", MIXED: "EMA structure mixed" };
-    const direction = { TREND_UP: "bullish", TREND_DOWN: "bearish" }[directionalBias.trendRegime];
-    add(regime[directionalBias.trendRegime] || directionalBias.trendRegime, direction);
+    evidence.push(regime[directionalBias.trendRegime] || directionalBias.trendRegime);
   }
   // The extremes engine and the pattern scan both report divergence, so the
   // same observation can arrive twice under slightly different wording.
   const seen = new Set();
   return evidence
-    .filter(({ text }) => {
-      const key = text.toLowerCase().replace(/\s*\(.*\)$/, "").trim();
+    .filter((line) => {
+      const key = line.toLowerCase().replace(/\s*\(.*\)$/, "").trim();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -176,92 +160,36 @@ function collectEvidence({ directionalBias, extremes, patterns }) {
     .slice(0, 5);
 }
 
-function buildEvidence(sections) {
-  return collectEvidence(sections).map(({ text }) => text);
-}
-
 /**
- * The same evidence split for and against the directional bias. With no bias
- * to argue with, "supporting" would mean nothing, so `reference` is null and
- * the split is plainly bullish / bearish.
+ * The same observations sorted by the way each one leans, so the case for a
+ * direction and the case against it can be read side by side. Observations
+ * only: counts are not compared and no winner is named. Volume is left out
+ * because it confirms whichever side is moving, and open interest appears
+ * only when new positions are entering with or against price.
  */
-function splitEvidence(sections) {
-  const items = collectEvidence(sections);
-  const pick = (direction) => items.filter((item) => item.direction === direction).map((item) => item.text);
-  const bullish = pick("bullish");
-  const bearish = pick("bearish");
-  const reference = BIAS_DIRECTION[sections.directionalBias.signal] || null;
-  return {
-    reference,
-    bullish,
-    bearish,
-    supporting: reference ? (reference === "bullish" ? bullish : bearish) : [],
-    opposing: reference ? (reference === "bullish" ? bearish : bullish) : [],
-    neutral: pick(null),
+function buildEvidenceSides({ directionalBias, extremes, patterns, openInterest }) {
+  const sides = { bullish: [], bearish: [] };
+  const add = (direction, line) => {
+    if (sides[direction] && !sides[direction].some((seen) => seen.toLowerCase() === line.toLowerCase())) {
+      sides[direction].push(line);
+    }
   };
-}
-
-// Closed candles that define the range the levels are drawn from.
-const LEVEL_LOOKBACK = 20;
-
-/**
- * Where the bias would be proven, where it would be wrong, and what sits
- * between: the Decision Engine's level maths over this card's own candles, so
- * every timeframe the watchlist accepts gets levels from that timeframe.
- *
- * Levels, not a verdict. buildPlan's `tradeable` flag is left out on purpose:
- * it is only meaningful with the regime and calendar inputs, which this card
- * does not have, and without them it would read as an all-clear.
- */
-function buildExecution({ screenerRow, candles }) {
-  if (candles === undefined) return null;
-  if (!screenerRow || screenerRow.error) return { state: "NO_BIAS", note: "No levels: the directional bias is unavailable." };
-  if (!candles || candles.error || !Array.isArray(candles)) {
-    return { state: "UNAVAILABLE", error: (candles && candles.error) || "Candles unavailable for levels" };
+  if (!extremes.error && extremes.dominant) {
+    for (const reason of extremes.reasons || []) add(EXTREME_DIRECTION[extremes.dominant], reason);
   }
+  if (patterns.divergence) add(patterns.divergenceBias, `${patterns.divergence} divergence`);
+  if (patterns.pattern) add(patterns.patternBias, `${patterns.pattern}${patterns.status ? ` · ${titleCase(patterns.status)}` : ""}`);
 
-  const closed = dropUnclosedCandle(candles);
-  const last = closed[closed.length - 1];
-  const price = Number.isFinite(screenerRow.price) ? screenerRow.price : last ? last.close : null;
-  const direction = BIAS_DIRECTION[screenerRow.signal] || null;
-  if (!direction) {
-    const atrValue = atr(closed);
-    return {
-      state: "NO_BIAS",
-      note: "No levels: the directional bias is neutral, so there is no side to plan.",
-      atrPercent: atrValue != null && price > 0 ? Number(((atrValue / price) * 100).toFixed(2)) : null,
-    };
-  }
+  const { emaStructure, ema200, vwap, macd } = directionalBias;
+  if (emaStructure) add(emaStructure.toLowerCase(), `EMA 20 ${emaStructure === "BULLISH" ? "above" : "below"} EMA 50`);
+  if (ema200) add(ema200 === "ABOVE" ? "bullish" : "bearish", `Price ${ema200.toLowerCase()} EMA 200`);
+  if (vwap) add(vwap === "ABOVE" ? "bullish" : "bearish", `Price ${vwap.toLowerCase()} VWAP`);
+  if (macd) add(macd.toLowerCase(), `MACD ${macd.toLowerCase()}`);
 
-  const plan = buildPlan({ symbol: screenerRow.symbol, signal: screenerRow.signal, candles: closed, price, lookback: LEVEL_LOOKBACK });
-  if (plan.error) return { state: "UNAVAILABLE", error: plan.error };
-  if (plan.riskReward == null) return { state: "UNAVAILABLE", error: "No price range to set levels from" };
-
-  // Signed so that "further along the bias" is positive on either side.
-  const sign = direction === "bullish" ? 1 : -1;
-  const reached = (level) => (price - level) * sign >= 0;
-  // An ATR stop sits inside the range and only matters once the trigger has
-  // been hit, so price resting beyond it is still an ordinary wait. What voids
-  // a setup before its trigger is breaking the far edge of the range.
-  const range = closed.slice(-LEVEL_LOOKBACK);
-  const farEdge = direction === "bullish" ? Math.min(...range.map((c) => c.low)) : Math.max(...range.map((c) => c.high));
-  const state = !reached(farEdge) ? "RANGE_BROKEN"
-    : reached(plan.target) ? "TARGET_REACHED"
-      : reached(plan.trigger) ? "TRIGGERED"
-        : "WAITING";
-  return {
-    state,
-    direction,
-    trigger: plan.trigger,
-    invalidation: plan.invalidation,
-    target: plan.target,
-    riskReward: plan.riskReward,
-    riskPercent: Number(((Math.abs(plan.trigger - plan.invalidation) / plan.trigger) * 100).toFixed(2)),
-    distanceToTriggerPercent: Number((((plan.trigger - price) / price) * 100).toFixed(2)),
-    atr: plan.atr,
-    atrPercent: plan.atrPercent,
-    candleCloseTime: last.closeTime || null,
-  };
+  const oiState = openInterest && !openInterest.error && openInterest.state;
+  if (oiState && oiState.tone === "bull") add("bullish", `${oiState.label} in open interest`);
+  if (oiState && oiState.tone === "bear") add("bearish", `${oiState.label} in open interest`);
+  return sides;
 }
 
 /**
@@ -392,7 +320,7 @@ const OI_HORIZON_FOR_INTERVAL = { "15m": "15m", "1h": "1h", "4h": "4h", "1D": "2
  * are opening or closing, not which way the market leans, and folding it in
  * would change what ALIGNED / CONFLICT mean on every existing card.
  */
-function buildOpenInterest(row, interval) {
+function buildOpenInterest(row, interval, positioning) {
   if (row === undefined) return null;
   if (!row || row.error) {
     return { error: (row && row.error) || "Open interest unavailable" };
@@ -410,6 +338,58 @@ function buildOpenInterest(row, interval) {
     spike: row.spike && row.spike.isSpike ? { direction: row.spike.direction, changePct: row.spike.changePct, zScore: row.spike.zScore } : null,
     source: row.source ? row.source.label : null,
     freshness: row.freshness || null,
+    ...buildPositioning(positioning),
+  };
+}
+
+/** Funding and account ratio, each null (with a reason) when no venue had it. */
+function buildPositioning(positioning) {
+  if (!positioning) return { funding: null, longShort: null, positioningError: null };
+  const { funding, longShort, errors = [] } = positioning;
+  return {
+    funding: funding && Number.isFinite(funding.rate)
+      ? { ratePct: Number((funding.rate * 100).toFixed(4)), source: funding.source ? funding.source.label : null }
+      : null,
+    longShort: longShort && (Number.isFinite(longShort.longPct) || Number.isFinite(longShort.ratio))
+      ? {
+        ratio: Number.isFinite(longShort.ratio) ? Number(longShort.ratio.toFixed(2)) : null,
+        longPct: Number.isFinite(longShort.longPct) ? Number(longShort.longPct.toFixed(1)) : null,
+        shortPct: Number.isFinite(longShort.shortPct) ? Number(longShort.shortPct.toFixed(1)) : null,
+        source: longShort.source ? longShort.source.label : null,
+      }
+      : null,
+    positioningError: errors.length ? errors.join("; ") : null,
+  };
+}
+
+// An RSI move smaller than this between two closed bars is noise, not momentum.
+const RSI_FLAT_DELTA = 0.5;
+
+/**
+ * How many timeframes lean the same way, using the RSI Matrix's own bands
+ * (45–55 is neutral). An average hides the split this reports: 70 and 30
+ * average to a calm-looking 50.
+ */
+function timeframeAgreement(cells) {
+  const read = cells.filter((cell) => cell.value != null && cell.state);
+  if (!read.length) return null;
+  const bullish = read.filter((cell) => cell.state.endsWith("bullish")).length;
+  const bearish = read.filter((cell) => cell.state.endsWith("bearish")).length;
+  const total = read.length;
+  let state = "MIXED";
+  if (bullish === total) state = "ALL_BULLISH";
+  else if (bearish === total) state = "ALL_BEARISH";
+  else if (!bullish && !bearish) state = "NEUTRAL";
+  else if (bullish && !bearish) state = "LEANS_BULLISH";
+  else if (bearish && !bullish) state = "LEANS_BEARISH";
+  return {
+    state,
+    bullish,
+    bearish,
+    neutral: total - bullish - bearish,
+    total,
+    rising: read.filter((cell) => cell.direction === "rising").length,
+    falling: read.filter((cell) => cell.direction === "falling").length,
   };
 }
 
@@ -420,14 +400,24 @@ function buildRsi(row) {
     return { error: (row && row.error) || "RSI unavailable" };
   }
   const timeframes = row.timeframes || Object.keys(row.values || {});
-  return {
-    cells: timeframes.map((tf) => ({
+  const cells = timeframes.map((tf) => {
+    const value = row.values ? row.values[tf] ?? null : null;
+    const previous = row.previous ? row.previous[tf] ?? null : null;
+    const delta = value != null && previous != null ? Number((value - previous).toFixed(1)) : null;
+    return {
       timeframe: tf,
       label: (row.timeframeLabels && row.timeframeLabels[tf]) || tf,
-      value: row.values ? row.values[tf] ?? null : null,
+      value,
+      // Change since the previous closed bar on that timeframe.
+      delta,
+      direction: delta == null ? null : Math.abs(delta) < RSI_FLAT_DELTA ? "flat" : delta > 0 ? "rising" : "falling",
       state: row.states ? row.states[tf] || null : null,
       error: row.errors ? row.errors[tf] || null : null,
-    })),
+    };
+  });
+  return {
+    cells,
+    agreement: timeframeAgreement(cells),
     average: row.average ?? null,
     averageState: row.averageState || null,
     averageAvailable: row.averageAvailable ?? null,
@@ -435,15 +425,20 @@ function buildRsi(row) {
   };
 }
 
-function buildCard({ item, screenerRow, patternRow, oiRow, rsiRow, candles, now = Date.now() }) {
-  const directionalBias = buildDirectionalBias(screenerRow, item.interval);
+function buildCard({
+  item, screenerRow, patternRow, oiRow, rsiRow, positioning, candles, dayCandles, benchmarkCandles, market = null, now = Date.now(),
+}) {
+  const directionalBias = buildDirectionalBias(screenerRow);
   const extremes = buildExtremes(screenerRow);
   const patterns = buildPatterns(patternRow);
   // Undefined when the engine isn't wired in at all, so the page omits the
   // section rather than reporting an outage that never happened.
-  const openInterest = buildOpenInterest(oiRow, item.interval);
+  const openInterest = buildOpenInterest(oiRow, item.interval, positioning);
   const rsi = buildRsi(rsiRow);
-  const execution = buildExecution({ screenerRow, candles });
+  const context = classifyContext({ directionalBias, extremes, patterns });
+  const freshness = buildFreshness({ item, screenerRow, patternRow, now });
+  const execution = buildExecution({ interval: item.interval, screenerRow, candles, market, context, freshness });
+  const hasLevels = Boolean(execution && execution.trigger != null);
   // One upstream failure surfaces through both the bias and the extremes
   // sections, so the card would otherwise print the same message twice.
   const errors = Array.from(new Set([
@@ -452,13 +447,15 @@ function buildCard({ item, screenerRow, patternRow, oiRow, rsiRow, candles, now 
     patterns.error,
     openInterest && openInterest.error,
     rsi && rsi.error,
-    execution && execution.error,
   ].filter(Boolean)));
   return {
     symbol: item.symbol,
     label: item.label || (patternRow && patternRow.label) || item.symbol,
     interval: item.interval,
     price: screenerRow && !screenerRow.error && Number.isFinite(screenerRow.price) ? screenerRow.price : null,
+    // Fixed 24h window on every timeframe, from the 15m candles the open
+    // interest engine already loads for this pair.
+    change24hPct: Array.isArray(dayCandles) ? roundOrNull(priceChanges(dayCandles, now)["24h"]) : null,
     addedAt: item.addedAt || null,
     directionalBias,
     extremes,
@@ -466,25 +463,39 @@ function buildCard({ item, screenerRow, patternRow, oiRow, rsiRow, candles, now 
     openInterest,
     rsi,
     evidence: buildEvidence({ directionalBias, extremes, patterns }),
-    evidenceSides: splitEvidence({ directionalBias, extremes, patterns }),
+    evidenceSides: buildEvidenceSides({ directionalBias, extremes, patterns, openInterest }),
+    relativeStrength: buildRelativeStrength({ symbol: item.symbol, interval: item.interval, candles, benchmarkCandles }),
     execution,
-    context: classifyContext({ directionalBias, extremes, patterns }),
-    freshness: buildFreshness({ item, screenerRow, patternRow, now }),
+    context,
+    freshness,
     // A card renders on whatever came back; a dead engine is reported here
     // rather than blanking the pair.
     errors,
-    chart: patternRow && patternRow.chart ? patternRow.chart : null,
+    // Levels are drawn on the pattern chart when there is one, and on plain
+    // candles otherwise.
+    chart: patternRow && patternRow.chart ? patternRow.chart : hasLevels ? levelChart(candles) : null,
   };
 }
 
+function roundOrNull(value) {
+  return Number.isFinite(value) ? Number(value.toFixed(2)) : null;
+}
+
+// Prices behind the regime move slowly next to a card; the calendar is never
+// cached here because its freshness and countdown are judged on every read.
+const MARKET_FEEDS_TTL_MS = 2 * 60 * 1000;
+
 class TradeContextService {
-  constructor({ watchlistService, signalScreenerService, patternScannerService, openInterestService = null, rsiMatrixService = null, observationStore = null } = {}) {
+  constructor({ watchlistService, signalScreenerService, patternScannerService, openInterestService = null, rsiMatrixService = null, observationStore = null, marketDataService = null, cache = null } = {}) {
     this._watchlist = watchlistService;
     this._screener = signalScreenerService;
     this._patterns = patternScannerService;
     // Optional: a card without them keeps its original three sections.
     this._openInterest = openInterestService;
     this._rsi = rsiMatrixService;
+    // Optional: the feeds behind the market regime and the news calendar.
+    this._marketData = marketDataService;
+    this._cache = cache;
     // Optional too: without it the cards simply carry no change section.
     this._observations = observationStore;
   }
@@ -534,6 +545,53 @@ class TradeContextService {
   }
 
   /**
+   * The canonical market state (the one Overview and the Decision Engine
+   * show). A feed that fails is left out and reported as missing; null only
+   * when no market data service is wired in.
+   */
+  async _marketState() {
+    if (!this._marketData) return null;
+    const settle = async (load) => {
+      try {
+        return await load();
+      } catch {
+        return null;
+      }
+    };
+    const loadFeeds = () => Promise.all([
+      settle(() => this._marketData.getCryptoPrices()),
+      settle(() => this._marketData.getEquities()),
+      settle(() => this._marketData.getMacro()),
+    ]);
+    const [[crypto, equities, macro], calendar] = await Promise.all([
+      this._cache ? this._cache.getOrLoad("trade-context:market-feeds", MARKET_FEEDS_TTL_MS, loadFeeds) : loadFeeds(),
+      settle(() => this._marketData.getCalendar({ days: 2 })),
+    ]);
+    return buildMarketState({ crypto, equities, macro, calendar }, new Date());
+  }
+
+  /** Raw candles, `{ error }` on failure, undefined when the source has none to give. */
+  async _candles(symbol, interval, force) {
+    if (typeof this._screener.getCandles !== "function") return undefined;
+    try {
+      return await this._screener.getCandles(symbol, interval, { force });
+    } catch (err) {
+      return { error: err.message };
+    }
+  }
+
+  /** The OI row, then funding and account ratio from the venue that served it. */
+  async _openInterestFor(symbol, force) {
+    const row = await this._openInterest.row(symbol, { force });
+    if (!row || row.error || typeof this._openInterest.positioning !== "function") return { row };
+    try {
+      return { row, positioning: await this._openInterest.positioning(symbol, { preferredId: row.source ? row.source.id : null }) };
+    } catch (err) {
+      return { row, positioning: { funding: null, longShort: null, errors: [err.message] } };
+    }
+  }
+
+  /**
    * One card per watchlist entry, each on that entry's own timeframe. Both
    * engines are asked per symbol so nothing scans the full universe, and a
    * rejection from either one degrades that section of the card instead of
@@ -541,28 +599,35 @@ class TradeContextService {
    */
   async list({ force = false } = {}) {
     const items = this._watchlist.list();
-    if (!items.length) return { items: [], cards: [] };
+    if (!items.length) return { items: [], cards: [], market: null };
 
     // One clock for the whole request, so two cards that were computed at the
     // same moment never report ages a second apart.
     const now = Date.now();
-    const hasCandles = typeof this._screener.getCandles === "function";
+    // Started here so it loads alongside the engines rather than ahead of them.
+    const marketPromise = this._marketState();
     const cards = await Promise.all(items.map(async (item) => {
-      const [screener, pattern, oi, rsi, candles] = await Promise.allSettled([
+      const [screener, pattern, oi, rsi, candles, dayCandles, benchmarkCandles] = await Promise.allSettled([
         this._screener.scanToken(item.symbol, item.interval, undefined, { force }),
         this._patterns.scanToken(item.symbol, item.interval, { force }),
-        this._openInterest ? this._openInterest.row(item.symbol, { force }) : undefined,
+        this._openInterest ? this._openInterestFor(item.symbol, force) : undefined,
         this._rsi ? this._rsi.tokenRow(item.symbol) : undefined,
-        hasCandles ? this._screener.getCandles(item.symbol, item.interval, { force }) : undefined,
+        this._candles(item.symbol, item.interval, force),
+        this._candles(item.symbol, "15m", false),
+        item.symbol === BENCHMARK ? undefined : this._candles(BENCHMARK, item.interval, force),
       ]);
       return buildCard({
         item,
         now,
+        market: await marketPromise,
+        candles: candles.value,
+        dayCandles: dayCandles.value,
+        benchmarkCandles: benchmarkCandles.value,
+        positioning: oi.status === "fulfilled" && oi.value ? oi.value.positioning : undefined,
         screenerRow: screener.status === "fulfilled" ? screener.value : { error: screener.reason?.message || "Directional engine failed" },
         patternRow: pattern.status === "fulfilled" ? pattern.value : { error: pattern.reason?.message || "Pattern engine failed" },
-        oiRow: !this._openInterest ? undefined : oi.status === "fulfilled" ? oi.value : { error: oi.reason?.message || "Open interest engine failed" },
+        oiRow: !this._openInterest ? undefined : oi.status === "fulfilled" ? oi.value.row : { error: oi.reason?.message || "Open interest engine failed" },
         rsiRow: !this._rsi ? undefined : rsi.status === "fulfilled" ? rsi.value : { error: rsi.reason?.message || "RSI engine failed" },
-        candles: !hasCandles ? undefined : candles.status === "fulfilled" ? candles.value : { error: candles.reason?.message || "Candles unavailable for levels" },
       });
     }));
 
@@ -570,7 +635,7 @@ class TradeContextService {
     // Ranked last, because the rank reads the change state attached above.
     attachAttention(cards);
 
-    return { items, cards };
+    return { items, cards, market: marketSummary(await marketPromise) };
   }
 }
 
@@ -580,7 +645,6 @@ module.exports = {
   buildFreshness,
   classifyContext,
   buildEvidence,
-  splitEvidence,
-  buildExecution,
+  buildEvidenceSides,
   BIAS_LABELS,
 };

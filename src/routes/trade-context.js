@@ -10,7 +10,7 @@ function createTradeContextRouter({ tradeContextService }) {
   router.get("/", async (req, res, next) => {
     try {
       const force = req.query.force === "true" || req.query.force === "1";
-      const { items, cards } = await tradeContextService.list({ force });
+      const { items, cards, market = null } = await tradeContextService.list({ force });
       // updatedAt is when this response was assembled — deliberately not a
       // claim about the data, which carries its own age per card. A page that
       // only prints the response time makes cached evidence look current.
@@ -18,7 +18,7 @@ function createTradeContextRouter({ tradeContextService }) {
       const changed = cards.filter((card) => card.changes && card.changes.state === "CHANGED").length;
       // Per-tag totals so the toolbar can label and disable its filters
       // without the page re-deriving the tagging rules.
-      res.json({ count: cards.length, stale, changed, tagCounts: tagCounts(cards), items, cards, updatedAt: new Date().toISOString() });
+      res.json({ count: cards.length, stale, changed, tagCounts: tagCounts(cards), market, items, cards, updatedAt: new Date().toISOString() });
     } catch (err) {
       next(err);
     }

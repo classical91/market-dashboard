@@ -39,9 +39,9 @@
     var lines = ["- " + (bias.bias || "—") + " (score " + (bias.score == null ? "—" : bias.score) + "/100)"];
     if (bias.trendRegime) lines.push("- Trend regime: " + bias.trendRegime);
     if (bias.rsi != null || bias.adx != null) lines.push("- RSI " + num(bias.rsi, 1) + " · ADX " + num(bias.adx, 1));
-    if (bias.checks && bias.checks.length) {
-      lines.push("- Checks: " + bias.checks.map(function (c) { return c.label + " " + c.detail; }).join(" | "));
-    }
+    var checks = [["EMA 20/50", bias.emaStructure], ["price vs EMA 200", bias.ema200], ["price vs VWAP", bias.vwap], ["MACD", bias.macd], ["volume", bias.volume]]
+      .filter(function (c) { return c[1]; });
+    if (checks.length) lines.push("- Checks: " + checks.map(function (c) { return c[0] + " " + c[1].toLowerCase(); }).join(" | "));
     return lines;
   }
 
@@ -53,6 +53,10 @@
       "- State: " + (ex.dominant ? ex.dominant.toUpperCase() + " " : "") + (ex.state || "NONE"),
     ];
     if (ex.setupType && ex.setupType !== "none") lines.push("- Setup: " + ex.setupType);
+    var m = ex.metrics || {};
+    if (m.zScore != null) lines.push("- Z-score " + m.zScore);
+    if (m.volumeRatio != null) lines.push("- Volume climax " + m.volumeRatio + "x average");
+    if (m.sweptLevel != null) lines.push("- Swept level " + price(m.sweptLevel));
     return lines;
   }
 
@@ -62,11 +66,13 @@
     var lines = [];
     if (p.divergence) {
       lines.push("- " + (p.divergenceBias || "") + " " + p.divergence + " divergence" +
-        (p.divergenceBarsAgo != null ? " (" + p.divergenceBarsAgo + " bars ago)" : ""));
+        (p.divergenceBarsAgo != null ? " (" + p.divergenceBarsAgo + " bars ago)" : "") +
+        (p.divergencePriceDeltaPct != null ? " · price " + pct(p.divergencePriceDeltaPct) + ", RSI " + num(p.divergenceRsiDelta, 1) + " pts between pivots" : ""));
     }
     if (p.pattern) {
       lines.push("- " + p.pattern + " (" + (p.patternBias || "neutral") + ") · status " + (p.status || "—") +
         (p.patternScore != null ? " · shape score " + p.patternScore + "/100 (geometry fit only; backtests show no link to outcome)" : ""));
+      if (p.widthRatio != null) lines.push("- Width ratio " + p.widthRatio + " · impulse " + pct(p.impulseReturnPct) + " · volume ratio " + p.volumeRatio);
     }
     return lines.length ? lines : ["- No pattern or divergence detected"];
   }
@@ -82,38 +88,38 @@
     }
     if (oi.oiUsd != null) lines.push("- Open interest ≈ $" + Math.round(oi.oiUsd).toLocaleString("en-US") + (oi.oiUsdBasis === "estimated" ? " (est.)" : ""));
     if (oi.spike) lines.push("- OI spike " + (oi.spike.direction || "") + " " + pct(oi.spike.changePct));
+    if (oi.funding) lines.push("- Funding " + num(oi.funding.ratePct, 4) + "% per interval" + (oi.funding.source ? " (" + oi.funding.source + ")" : ""));
+    if (oi.longShort) {
+      lines.push("- Accounts long/short: " + (oi.longShort.longPct != null
+        ? num(oi.longShort.longPct, 1) + "% / " + num(oi.longShort.shortPct, 1) + "%" : "ratio " + num(oi.longShort.ratio)));
+    }
     return lines;
   }
 
   function rsiLines(r) {
     if (r.error) return ["- unavailable: " + r.error];
-    var cells = (r.cells || []).map(function (c) { return c.label + " " + num(c.value, 1); });
+    var cells = (r.cells || []).map(function (c) { return c.label + " " + num(c.value, 1) + (c.direction ? " " + c.direction : ""); });
     var lines = cells.length ? ["- " + cells.join(" | ")] : [];
     if (r.average != null) lines.push("- Average " + num(r.average, 1) + (r.averageState ? " (" + r.averageState + ")" : ""));
     return lines.length ? lines : ["- unavailable"];
   }
 
-  function evidenceLines(card) {
-    var sides = card.evidenceSides;
-    if (!sides) return ["Evidence:"].concat(card.evidence.map(function (line) { return "- " + line; }));
-    function group(title, lines) {
-      return [title + ":"].concat(lines.length ? lines.map(function (line) { return "- " + line; }) : ["- none"]);
-    }
-    var out = sides.reference
-      ? group("Evidence supporting the " + sides.reference + " bias", sides.supporting).concat(group("Evidence opposing it", sides.opposing))
-      : group("Bullish evidence", sides.bullish).concat(group("Bearish evidence", sides.bearish));
-    return sides.neutral.length ? out.concat(group("Evidence leaning neither way", sides.neutral)) : out;
+  function executionLines(ex) {
+    if (ex.error) return ["- unavailable: " + ex.error];
+    if (ex.trigger == null) return ["- " + (ex.reason || "No levels")];
+    var lines = [
+      "- " + ex.direction + " levels on " + ex.interval + ": trigger " + price(ex.trigger) + " | invalidation " + price(ex.invalidation) +
+        " | target " + price(ex.target) + " | R:R " + num(ex.riskReward),
+      "- Price status: " + String(ex.priceStatus || "—").toLowerCase().replace("_", " ") + " · ATR " + num(ex.atrPercent) + "% of price · stop " + num(ex.stopAtr) + " ATR",
+    ];
+    return lines.concat((ex.cautions || []).map(function (line) { return "- Caution: " + line; }));
   }
 
-  function executionLines(plan) {
-    if (plan.error) return ["- unavailable: " + plan.error];
-    if (plan.state === "NO_BIAS") return ["- " + plan.note];
-    return [
-      "- " + plan.direction + " side · " + plan.state,
-      "- Trigger " + price(plan.trigger) + " · Invalidation " + price(plan.invalidation) + " · Target " + price(plan.target),
-      "- Risk/reward 1:" + num(plan.riskReward) + " (target is set to at least 1.5x risk) · Risk " + num(plan.riskPercent) + "% · ATR 14 " + num(plan.atrPercent) + "%",
-      "- News and market regime were not checked",
-    ];
+  function strengthLines(rs) {
+    if (rs.error) return ["- unavailable: " + rs.error];
+    return [rs.last, rs.window].filter(Boolean).map(function (w) {
+      return "- Last " + w.bars + " candle" + (w.bars === 1 ? "" : "s") + ": pair " + pct(w.tokenPct) + ", BTC " + pct(w.btcPct) + ", difference " + num(w.diffPp) + " points";
+    });
   }
 
   /* Plain text, one labelled block per engine, so the GPT sees the same
@@ -125,7 +131,8 @@
     var out = [
       "Analyse this tracked trade from my Market Command dashboard (Active Trades).",
       "",
-      "Pair: " + (card.symbol || "—") + " (Binance) · Timeframe: " + (card.interval || "—") + " · Price: " + price(card.price),
+      "Pair: " + (card.symbol || "—") + " (Binance) · Timeframe: " + (card.interval || "—") + " · Price: " + price(card.price) +
+        (card.change24hPct == null ? "" : " (" + pct(card.change24hPct) + " 24h)"),
       "Data freshness: " + (freshness.state || "UNKNOWN") + (freshness.summary ? " — " + freshness.summary : "") +
         (freshness.staleReasons && freshness.staleReasons.length ? " (" + freshness.staleReasons.join("; ") + ")" : ""),
       "",
@@ -134,10 +141,15 @@
       ["", "Pattern scanner:"], patternLines(card.patterns));
     if (card.openInterest) out = out.concat(["", "Open interest (perps):"], oiLines(card.openInterest));
     if (card.rsi) out = out.concat(["", "RSI 14 multi-timeframe:"], rsiLines(card.rsi));
-    if (card.evidence && card.evidence.length) {
-      out = out.concat([""], evidenceLines(card));
+    if (card.relativeStrength) out = out.concat(["", "Relative strength vs BTC:"], strengthLines(card.relativeStrength));
+    if (card.execution) out = out.concat(["", "Execution and risk (rule-based levels, not a recommendation):"], executionLines(card.execution));
+    var sides = card.evidenceSides;
+    if (sides && (sides.bullish.length || sides.bearish.length)) {
+      out = out.concat(["", "Bullish evidence:"], sides.bullish.map(function (line) { return "- " + line; }),
+        ["", "Bearish evidence:"], sides.bearish.map(function (line) { return "- " + line; }));
+    } else if (card.evidence && card.evidence.length) {
+      out = out.concat(["", "Evidence:"], card.evidence.map(function (line) { return "- " + line; }));
     }
-    if (card.execution) out = out.concat(["", "Execution & risk levels:"], executionLines(card.execution));
     out.push("", "Context: " + (context.state || "—") + (context.summary ? " — " + context.summary : ""));
     if (card.errors && card.errors.length) out.push("Engine errors: " + card.errors.join("; "));
     out.push("", "Captured " + new Date().toISOString());
