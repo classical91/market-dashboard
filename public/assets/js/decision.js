@@ -24,7 +24,8 @@
     if (px == null) return "—";
     if (px >= 1000) return px.toLocaleString(undefined, { maximumFractionDigits: 2 });
     if (px >= 1) return px.toFixed(4);
-    return px.toFixed(6);
+    if (px >= 0.01 || px <= 0) return px.toFixed(6);
+    return px.toFixed(Math.min(16, 4 - Math.floor(Math.log10(px))));
   }
 
   function fmtPct(value) {

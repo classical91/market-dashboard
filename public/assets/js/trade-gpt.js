@@ -29,7 +29,8 @@
     if (px == null || !isFinite(px)) return "—";
     if (px >= 1000) return Number(px).toFixed(2);
     if (px >= 1) return Number(px).toFixed(4);
-    return Number(px).toFixed(6);
+    if (px >= 0.01 || px <= 0) return Number(px).toFixed(6);
+    return Number(px).toFixed(Math.min(16, 4 - Math.floor(Math.log10(px))));
   }
 
   function biasLines(bias) {

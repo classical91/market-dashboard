@@ -30,12 +30,22 @@ function pctOf(part, whole) {
   return whole > 0 ? round2((part / whole) * 100) : null;
 }
 
-/** Where live price stands against the plan's levels. */
-function priceStatus(plan) {
-  const { price, trigger, invalidation, target } = plan;
-  if (![price, trigger, invalidation, target].every(Number.isFinite)) return "UNKNOWN";
-  const side = plan.signal === "LONG" ? 1 : -1;
-  if ((price - invalidation) * side <= 0) return "INVALIDATED";
+/**
+ * Where live price stands against the plan's levels.
+ *
+ * The invalidation level only applies once the trigger has been hit. In a wide
+ * range it is an ATR stop sitting INSIDE the range, where price routinely waits
+ * before any trigger, so being beyond it is still an ordinary wait. What voids
+ * a setup before its trigger is breaking the far edge of the range.
+ */
+function priceStatus(plan, candles) {
+  const { price, trigger, target } = plan;
+  const long = plan.signal === "LONG";
+  const range = dropUnclosedCandle(candles).slice(-STRENGTH_BARS);
+  const farEdge = long ? Math.min(...range.map((c) => c.low)) : Math.max(...range.map((c) => c.high));
+  if (![price, trigger, target, farEdge].every(Number.isFinite)) return "UNKNOWN";
+  const side = long ? 1 : -1;
+  if ((price - farEdge) * side < 0) return "RANGE_BROKEN";
   if ((price - target) * side >= 0) return "TARGET_REACHED";
   if ((price - trigger) * side >= 0) return "TRIGGERED";
   return "WAITING";
@@ -78,7 +88,7 @@ function buildExecution({ interval, screenerRow, candles, market, context, fresh
     state: cautions.length ? "CAUTION" : "CLEAR",
     interval,
     direction: plan.signal === "LONG" ? "BULLISH" : "BEARISH",
-    priceStatus: priceStatus(plan),
+    priceStatus: priceStatus(plan, candles),
     price: plan.price,
     trigger: plan.trigger,
     invalidation: plan.invalidation,

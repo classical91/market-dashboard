@@ -11,6 +11,8 @@ const { buildExecution, buildRelativeStrength } = require("../src/services/trade
 const { buildMarketState } = require("../src/services/market-state");
 const { buildPlan, DecisionEngineService, VALID_INTERVALS } = require("../src/services/decision-engine");
 const { TradingLabService } = require("../src/services/trading/trading-lab");
+const { SignalScreenerService } = require("../src/services/signal-screener");
+const { MemoryCache } = require("../src/services/cache");
 const TradeGpt = require("../public/assets/js/trade-gpt.js");
 
 const MS = { "15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1D": 86_400_000, "1W": 604_800_000 };
@@ -111,11 +113,11 @@ test("price is placed against the levels in both directions", () => {
   const at = (signal, price) => buildExecution({ interval: "1h", screenerRow: screener({ signal, price }), candles, market: null }).priceStatus;
   assert.equal(at("LONG", 100), "WAITING");
   assert.equal(at("LONG", 102), "TRIGGERED");
-  assert.equal(at("LONG", 98), "INVALIDATED");
+  assert.equal(at("LONG", 98), "RANGE_BROKEN");
   assert.equal(at("LONG", 110), "TARGET_REACHED");
   assert.equal(at("SHORT", 100), "WAITING");
   assert.equal(at("SHORT", 98), "TRIGGERED");
-  assert.equal(at("SHORT", 102), "INVALIDATED");
+  assert.equal(at("SHORT", 102), "RANGE_BROKEN");
   assert.equal(at("SHORT", 90), "TARGET_REACHED");
 });
 
@@ -237,4 +239,64 @@ test("the GPT brief carries the levels, cautions and both sides", async () => {
   assert.match(brief, /Caution: /);
   assert.match(brief, /Bullish evidence:\n- /);
   assert.match(brief, /Relative strength vs BTC:/);
+});
+
+test("price waiting beyond an ATR stop, inside the range, is not a broken setup", () => {
+  // A 20-point range against a 2-point ATR puts the stop well inside it.
+  const wide = series("1h", { step: 0 }).map((c, i) => (i === 45 ? { ...c, high: 110 } : i === 50 ? { ...c, low: 90 } : c));
+  for (const [signal, waiting, broken] of [["LONG", 95, 89], ["SHORT", 105, 111]]) {
+    const run = (price) => buildExecution({ interval: "1h", screenerRow: screener({ signal, price }), candles: wide, market: null });
+    const plan = run(waiting);
+    assert.ok(signal === "LONG" ? waiting < plan.invalidation : waiting > plan.invalidation, "price is past the ATR stop");
+    assert.equal(plan.priceStatus, "WAITING");
+    assert.equal(run(broken).priceStatus, "RANGE_BROKEN");
+  }
+});
+
+test("sub-cent tokens keep distinct levels in the plan and in the GPT brief", () => {
+  const scale = (c) => ({ ...c, open: c.open * 8.2e-8, high: c.high * 8.2e-8, low: c.low * 8.2e-8, close: c.close * 8.2e-8 });
+  const plan = buildExecution({
+    interval: "1h", screenerRow: screener({ symbol: "PEPEUSDT", price: 8.2e-6 }), candles: series("1h", { step: 0 }).map(scale), market: null,
+  });
+  assert.deepEqual([plan.trigger, plan.invalidation, plan.target], [0.000008282, 0.000008118, 0.000008528]);
+  assert.ok(plan.riskPct > 1.9 && plan.riskPct < 2.1);
+  const brief = TradeGpt.buildBrief({ symbol: "PEPEUSDT", interval: "1h", price: 8.2e-6, execution: plan });
+  assert.match(brief, /trigger 0\.0000082820 \| invalidation 0\.0000081180/);
+});
+
+test("a side whose state is NONE is not evidence", () => {
+  const sides = (state) => buildEvidenceSides({ directionalBias: {}, patterns: {}, extremes: { dominant: "top", state, reasons: ["Upper BB excursion"] } });
+  assert.deepEqual(sides("NONE").bearish, []);
+  assert.deepEqual(sides("WATCH").bearish, ["Upper BB excursion"]);
+});
+
+test("a card load downloads each candle series once, forced or not", async (t) => {
+  const counts = {};
+  const realFetch = global.fetch;
+  t.after(() => { global.fetch = realFetch; });
+  global.fetch = async (input) => {
+    const url = new URL(input);
+    const key = `${url.searchParams.get("symbol")}:${url.searchParams.get("interval")}`;
+    counts[key] = (counts[key] || 0) + 1;
+    const interval = { "4h": "4h", "15m": "15m", "1w": "1W" }[url.searchParams.get("interval")];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const rows = series(interval, { count: 300, step: 0.1 })
+      .map((c) => [c.openTime, c.open, c.high, c.low, c.close, c.volume, c.closeTime, "0", 1, "0", "0", "0"]);
+    return { ok: true, status: 200, json: async () => rows };
+  };
+  const service = new TradeContextService({
+    watchlistService: { list: () => [["BTCUSDT", "4h"], ["SOLUSDT", "4h"], ["ETHUSDT", "4h"], ["ETHUSDT", "15m"], ["ETHUSDT", "1W"]].map(([symbol, interval]) => ({ symbol, interval })) },
+    signalScreenerService: new SignalScreenerService({ cache: new MemoryCache() }),
+    patternScannerService: { scanToken: async () => ({ pattern: null, divergence: null, chart: null }) },
+  });
+  for (const force of [false, true]) {
+    for (const key of Object.keys(counts)) delete counts[key];
+    const { cards } = await service.list({ force });
+    assert.deepEqual(cards.flatMap((card) => card.errors), []);
+    assert.ok(cards.every((card) => card.execution.state !== "UNAVAILABLE"), "every card got its candles");
+    assert.ok(Object.values(counts).every((n) => n === 1), `force=${force}: ${JSON.stringify(counts)}`);
+  }
+  for (const key of Object.keys(counts)) delete counts[key];
+  await service.list();
+  assert.deepEqual(counts, {}, "a repeat load is served from cache");
 });
