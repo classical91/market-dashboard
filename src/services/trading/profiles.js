@@ -184,4 +184,9 @@ function multiMarketConfig(config) {
   };
 }
 
-module.exports = { multiMarketConfig, profileRiskConfig, PROFILES, getProfile, profileFor, assertProfilesCover };
+// Trials that start archived when no preference has been saved. Trial 5's
+// Donchian Retest lost money over July 2025 to November 2026; see the shared-
+// account replay in docs/trading-lab.md.
+const DEFAULT_ARCHIVED_TRIALS = Object.freeze(["trial-1", "trial-5"]);
+
+module.exports = { DEFAULT_ARCHIVED_TRIALS, multiMarketConfig, profileRiskConfig, PROFILES, getProfile, profileFor, assertProfilesCover };

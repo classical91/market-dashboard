@@ -96,6 +96,7 @@ const { TOP_TOKENS } = require("./config/market-symbols");
 const { AIAnalysisService } = require("./services/ai-analysis");
 const { DecisionEngineService } = require("./services/decision-engine");
 const { TradeJournalService } = require("./services/trade-journal");
+const { DEFAULT_ARCHIVED_TRIALS } = require("./services/trading/profiles");
 const { TradingLabService } = require("./services/trading/trading-lab");
 const { BacktestService } = require("./services/trading/backtest");
 const { LayoutAnalysisService } = require("./services/layout-analysis");
@@ -524,7 +525,7 @@ function createApp() {
   // ported from TraderClaw. It reuses the same Binance ticker the pattern
   // tracker resolves entries with, so marks and paper fills agree on price.
   const tradingLabService = new TradingLabService({
-    archivedTrials: ["trial-1"],
+    archivedTrials: DEFAULT_ARCHIVED_TRIALS,
     dataDir,
     priceFeed: fetchBinancePrice,
     decisionEngineService,
