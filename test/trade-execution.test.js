@@ -238,3 +238,20 @@ test("the GPT brief carries the levels, cautions and both sides", async () => {
   assert.match(brief, /Bullish evidence:\n- /);
   assert.match(brief, /Relative strength vs BTC:/);
 });
+
+test("a bearish plan never targets a price at or below zero", () => {
+  const plan = (low) => {
+    const candles = series("1W", { step: 0 }).map((c, i) => (i === 50 ? { ...c, low } : c));
+    return buildPlan({ symbol: "X", signal: "SHORT", candles, price: 100 });
+  };
+  const fallback = plan(45); // range 56 projects to -11; 1.5R does not
+  assert.ok(fallback.target > 0);
+  assert.equal(fallback.riskReward, 1.5);
+
+  const candles = series("1W", { step: 0 }).map((c) => ({ ...c, high: 190, low: 40 }));
+  const none = buildExecution({ interval: "1W", screenerRow: screener({ signal: "SHORT", price: 100 }), candles, market: null });
+  assert.equal(none.target, null);
+  assert.equal(none.riskReward, null);
+  assert.equal(none.priceStatus, "WAITING");
+  assert.ok(none.cautions.some((c) => /No realistic target/.test(c)));
+});

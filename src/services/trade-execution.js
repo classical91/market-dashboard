@@ -33,10 +33,10 @@ function pctOf(part, whole) {
 /** Where live price stands against the plan's levels. */
 function priceStatus(plan) {
   const { price, trigger, invalidation, target } = plan;
-  if (![price, trigger, invalidation, target].every(Number.isFinite)) return "UNKNOWN";
+  if (![price, trigger, invalidation].every(Number.isFinite)) return "UNKNOWN";
   const side = plan.signal === "LONG" ? 1 : -1;
   if ((price - invalidation) * side <= 0) return "INVALIDATED";
-  if ((price - target) * side >= 0) return "TARGET_REACHED";
+  if (target != null && (price - target) * side >= 0) return "TARGET_REACHED";
   if ((price - trigger) * side >= 0) return "TRIGGERED";
   return "WAITING";
 }
