@@ -94,7 +94,7 @@
           <li><strong>Read the three engines separately.</strong> Directional bias is the environment, local extremes are where price sits inside it, and the pattern is the structure forming &mdash; they measure different things and are never merged.</li>
           <li><strong>Use the context strip for agreement, not instruction.</strong> ALIGNED, MIXED, CONFLICT, QUIET and PARTIAL describe whether the engines currently point the same way &mdash; PARTIAL means an engine is down and there is too little left to compare. Deciding what to do with any of it is yours.</li>
           <li><strong>Read For and Against before the levels.</strong> Evidence is sorted by which way each observation leans, measured against the card's own bias. It lists observations; it does not count votes or pick a winner.</li>
-          <li><strong>Use Execution &amp; risk to ask whether the idea is workable.</strong> Trigger, invalidation and target come from the last 20 closed candles and ATR on the card's own timeframe, using the same rules as the <a href="/decision.html">Decision Engine</a>. Cautions list what argues against acting on them: a news window, an opposing regime, a confirmed extreme the other way, stale data. "No cautions" means none of those checks objected, not that the trade is good.</li>
+          <li><strong>Use Execution &amp; risk to ask whether the idea is workable.</strong> Trigger, invalidation and target come from the last 20 closed candles and ATR on the card's own timeframe, using the same rules as the <a href="/decision.html">Decision Engine</a>. Cautions list what argues against acting on them: a news window, an opposing regime, a confirmed extreme the other way, stale data. "No cautions" means none of those checks objected, not that the trade is good. The target is set to at least 1.5 times the risk, so risk/reward never reads below 1 : 1.5; it describes the levels, not the odds.</li>
           <li><strong>Hand a card to Analysis Trader (GPT).</strong> The &#129302; button at the foot of each card copies that card's bias, extremes, patterns, OI, RSI, evidence, levels and data age as text, then opens the Analysis Trader custom GPT with it prefilled. If ChatGPT opens with an empty box, just paste &mdash; it's already on your clipboard. CoinGlass Super Chart opens that token's Binance perp chart on CoinGlass.</li>
           <li><strong>Let the order do the triage.</strong> Attention sorting puts a pair that just moved above one that merely disagrees, and disagreement above agreement &mdash; CONFLICT is the reading worth stopping for, ALIGNED the least urgent thing a card can say. The filters narrow a long watchlist to the cards worth opening; neither decides anything about a trade, they only decide what you look at first.</li>
           <li><strong>Scan the CHANGED blocks first.</strong> They report what moved since the previous closed candle &mdash; a context state flipping, a bias check turning over, a divergence appearing. On a long watchlist this is what narrows fifteen pairs down to the few worth opening; the states below tell you where things stand, not what is new.</li>
@@ -160,7 +160,9 @@
       if (px == null) return '—';
       if (px >= 1000) return px.toLocaleString(undefined, { maximumFractionDigits: 2 });
       if (px >= 1) return px.toFixed(4);
-      return px.toFixed(6);
+      if (px >= 0.01 || px <= 0) return px.toFixed(6);
+      // Sub-cent tokens: five significant digits so levels stay distinct.
+      return px.toFixed(Math.min(16, 4 - Math.floor(Math.log10(px))));
     }
 
     function clampScore(score) {
@@ -181,7 +183,7 @@
 
     // Each engine renders its own section and says so when it has nothing —
     // an absent pattern and a failed scan must not look alike.
-    function biasSection(bias) {
+    function biasSection(bias, card) {
       if (bias.error) return '<div class="tc-muted">' + escapeHtml(bias.error) + '</div>';
       var css = bias.bias === 'BULLISH' ? 'bullish' : bias.bias === 'BEARISH' ? 'bearish' : 'neutral';
       var regime = bias.trendRegime ? String(bias.trendRegime).replace('TREND_', '').replace('_', ' ') : null;
@@ -194,38 +196,38 @@
           ? '<div class="tc-row"><span class="tc-meta" style="margin-left:0">RSI ' + (bias.rsi == null ? '—' : bias.rsi) +
             ' · ADX ' + (bias.adx == null ? '—' : bias.adx) + '</span></div>'
           : '') +
-        biasChecks(bias)
+        biasChecks(bias, card)
       );
     }
 
-    // The six checks the score counts, so a 67 says which ones disagree.
-    function check(label, value, tone, title) {
-      if (value == null) return '';
-      return '<span class="tc-check tc-check--' + tone + '"' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' +
-        escapeHtml(label) + ' <b>' + escapeHtml(value) + '</b></span>';
-    }
-
-    function biasChecks(bias) {
-      function lean(value, up) { return value === up ? 'bull' : 'bear'; }
-      var html =
-        check('EMA 20/50', bias.emaStructure && bias.emaStructure.toLowerCase(), lean(bias.emaStructure, 'BULLISH')) +
-        check('EMA 200', bias.ema200 && bias.ema200.toLowerCase(), lean(bias.ema200, 'ABOVE'), 'Price against the 200-period EMA') +
-        check('VWAP', bias.vwap && bias.vwap.toLowerCase(), lean(bias.vwap, 'ABOVE'), 'Price against VWAP') +
-        check('MACD', bias.macd && bias.macd.toLowerCase(), lean(bias.macd, 'BULLISH')) +
-        check('Volume', bias.volume && bias.volume.toLowerCase(), bias.volume === 'CONFIRMED' ? 'info' : 'none',
-          'Above or below its 20-bar average. Volume supports whichever side is moving.');
-      return html ? '<div class="tc-checks">' + html + '</div>' : '';
+    // The six checks the score counts, folded away: the score is the headline
+    // and this answers "why 67?". Volume supports whichever side is moving.
+    function biasChecks(bias, card) {
+      function word(value) { return value ? value.toLowerCase() : null; }
+      var leans = [bias.emaStructure, bias.ema200, bias.vwap, bias.macd].filter(Boolean)
+        .map(function (value) { return value === 'BULLISH' || value === 'ABOVE'; });
+      if (!leans.length) return '';
+      if (bias.rsi != null && bias.rsi !== 50) leans.push(bias.rsi > 50);
+      var bull = leans.filter(Boolean).length;
+      return details(card, 'bias', [
+        ['EMA 20/50', word(bias.emaStructure), '20-period EMA against the 50-period EMA'],
+        ['EMA 200', bias.ema200 && 'price ' + word(bias.ema200)],
+        ['VWAP', bias.vwap && 'price ' + word(bias.vwap) + (bias.vwapSingleBar ? ' (this bar only)' : '')],
+        ['MACD', word(bias.macd), 'MACD line against its signal line'],
+        ['RSI 50', bias.rsi == null ? null : bias.rsi > 50 ? 'above' : bias.rsi < 50 ? 'below' : 'at 50'],
+        ['Volume', word(bias.volume), 'Above or below its 20-bar average']
+      ], 'Checks: ' + bull + ' bullish · ' + (leans.length - bull) + ' bearish');
     }
 
     // Secondary readings stay one tap away so the card keeps its shape. The
     // open state survives sorting, filtering and Refresh.
     var openDetails = {};
-    function details(card, key, rows) {
+    function details(card, key, rows, summary) {
       rows = rows.filter(function (row) { return row[1] != null; });
       if (!rows.length) return '';
       var id = card.symbol + '|' + card.interval + '|' + key;
       return '<details class="tc-more" data-more="' + escapeHtml(id) + '"' + (openDetails[id] ? ' open' : '') + '>' +
-        '<summary>Details</summary><dl class="tc-metrics">' +
+        '<summary>' + escapeHtml(summary || 'Details') + '</summary><dl class="tc-metrics">' +
         rows.map(function (row) {
           return '<div' + (row[2] ? ' title="' + escapeHtml(row[2]) + '"' : '') + '><dt>' + escapeHtml(row[0]) + '</dt><dd>' + escapeHtml(row[1]) + '</dd></div>';
         }).join('') + '</dl></details>';
@@ -397,20 +399,23 @@
       return '<div class="tc-section"><div class="tc-section-label">Evidence</div><div class="tc-sides">' + html + '</div></div>';
     }
 
-    function strengthSection(rs) {
+    function strengthSection(rs, card) {
       if (!rs) return '';
       var body;
       if (rs.error) {
         body = '<div class="tc-muted">' + escapeHtml(rs.error) + '</div>';
       } else {
         var label = rs.state === 'STRONGER' ? 'Stronger than BTC' : rs.state === 'WEAKER' ? 'Weaker than BTC' : 'In line with BTC';
-        var cell = function (name, w) {
-          return w ? '<div title="This pair ' + fmtPct(w.tokenPct) + ', BTC ' + fmtPct(w.btcPct) + '"><dt>' + name + '</dt><dd>' +
-            (w.diffPp > 0 ? '+' : '') + w.diffPp.toFixed(2) + ' pts</dd></div>' : '';
-        };
-        body = '<div class="tc-row"><strong class="tc-strength tc-strength--' + rs.state.toLowerCase().replace('_', '') + '">' + label + '</strong></div>' +
-          '<dl class="tc-metrics">' + cell('Last ' + escapeHtml(rs.interval) + ' candle', rs.last) +
-          (rs.window ? cell('Last ' + rs.window.bars + ' candles', rs.window) : '') + '</dl>';
+        var span = function (w) { return w.bars === 1 ? 'last ' + rs.interval + ' candle' : 'last ' + w.bars + ' candles'; };
+        var points = function (w) { return (w.diffPp > 0 ? '+' : '') + w.diffPp.toFixed(2) + ' pts'; };
+        var lead = rs.window || rs.last;
+        var rows = [];
+        [rs.window, rs.last].filter(Boolean).forEach(function (w) {
+          rows.push(['Pair, ' + span(w), fmtPct(w.tokenPct)], ['BTC, ' + span(w), fmtPct(w.btcPct)]);
+        });
+        if (rs.window && rs.last) rows.push(['Difference, ' + span(rs.last), points(rs.last)]);
+        body = '<div class="tc-row"><strong class="tc-strength tc-strength--' + rs.state.toLowerCase().replace('_', '') + '">' + label + '</strong>' +
+          '<span class="tc-meta">' + escapeHtml(points(lead) + ' · ' + span(lead)) + '</span></div>' + details(card, 'strength', rows);
       }
       return '<div class="tc-section"><div class="tc-section-label">Relative strength</div>' + body + '</div>';
     }
@@ -418,7 +423,7 @@
     // The Decision Engine's levels on this card's own timeframe. They describe
     // where the bias would be confirmed or proven wrong, not what to do.
     var PRICE_STATUS = {
-      WAITING: 'Trigger not reached', TRIGGERED: 'Past the trigger', INVALIDATED: 'Past invalidation',
+      WAITING: 'Trigger not reached', TRIGGERED: 'Past the trigger', RANGE_BROKEN: 'Range broke the other way',
       TARGET_REACHED: 'Target already reached', UNKNOWN: 'Price unavailable'
     };
 
@@ -605,7 +610,7 @@
           '</div>' +
           freshnessLine(card.freshness) +
           changesBlock(card.changes) +
-          '<div class="tc-section"><div class="tc-section-label">Directional bias</div>' + biasSection(card.directionalBias) + '</div>' +
+          '<div class="tc-section"><div class="tc-section-label">Directional bias</div>' + biasSection(card.directionalBias, card) + '</div>' +
           '<div class="tc-section"><div class="tc-section-label">Local extremes</div>' + extremesSection(card.extremes, card) + '</div>' +
           '<div class="tc-section"><div class="tc-section-label">Pattern scanner</div>' + patternsSection(card.patterns, card) + '</div>' +
           (card.openInterest
@@ -614,7 +619,7 @@
           (card.rsi
             ? '<div class="tc-section"><div class="tc-section-label">RSI 14 · multi-timeframe</div>' + rsiSection(card.rsi) + '</div>'
             : '') +
-          strengthSection(card.relativeStrength) +
+          strengthSection(card.relativeStrength, card) +
           evidenceSection(card) +
           executionSection(card.execution) +
           (card.chart ? '<canvas class="tc-chart" width="640" height="280" role="img" aria-label="' + escapeHtml(chartLabel(card)) +

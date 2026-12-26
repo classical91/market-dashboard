@@ -22,7 +22,7 @@ test("the DATA line precedes the evidence it qualifies", () => {
   // Reading "BULLISH 67" and only afterwards learning it is nine hours old is
   // the failure this is here to prevent.
   const data = page.indexOf("freshnessLine(card.freshness)");
-  const bias = page.indexOf("biasSection(card.directionalBias)");
+  const bias = page.indexOf("biasSection(card.directionalBias, card)");
   const context = page.indexOf("tc-context tc-context--");
   assert.ok(data > -1 && bias > -1);
   assert.ok(data < bias, "the DATA line must render above the directional bias section");
@@ -120,7 +120,7 @@ test("each card carries a changes block above the sections it qualifies", () => 
   assert.match(page, /function changesBlock\(changes\)/);
   assert.match(page, /changesBlock\(card\.changes\)/);
   const changes = page.indexOf("changesBlock(card.changes)");
-  const bias = page.indexOf("biasSection(card.directionalBias)");
+  const bias = page.indexOf("biasSection(card.directionalBias, card)");
   const data = page.indexOf("freshnessLine(card.freshness)");
   assert.ok(data < changes, "the data's age is read before what changed in it");
   assert.ok(changes < bias, "and both are read before the states they qualify");
@@ -165,7 +165,7 @@ test("changes are styled as the card's one attention signal and survive a phone"
 
 test("the context state reads in the card head, with its reasoning left at the bottom", () => {
   const head = page.indexOf("tc-head-state tc-head-state--");
-  const bias = page.indexOf("biasSection(card.directionalBias)");
+  const bias = page.indexOf("biasSection(card.directionalBias, card)");
   const strip = page.indexOf("tc-context tc-context--");
   assert.ok(head > -1 && head < bias, "the state is met before the evidence it summarises");
   assert.ok(strip > bias, "the explanation stays under the evidence it is drawn from");
