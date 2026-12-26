@@ -55,6 +55,14 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
   async function ready(page) {
     await page.waitForFunction(() => !document.getElementById("ytRefresh").disabled);
   }
+  // Opens one of the page's dropdown menus ("Filters", "Library", "More").
+  async function menu(page, name) {
+    const details = page.locator(".yt-menu").filter({ has: page.locator("> summary", { hasText: name }) });
+    if (!await details.evaluate((node) => node.open)) await details.locator("> summary").click();
+  }
+  async function categoryMenu(page) {
+    await page.locator(".yt-menu-category > summary").click();
+  }
   async function manager(page) {
     await page.getByRole("button", { name: "Manage channels", exact: true }).click();
     await page.getByRole("tab", { name: "Channels", exact: true }).waitFor();
@@ -95,18 +103,20 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     const page = await open(t, (url) => url.pathname === "/api/youtube/channels" ? { body: fixture } : undefined);
     await page.clock.setFixedTime(now);
     await ready(page);
+    await menu(page, "Filters");
     await page.locator("#ytPublishedWithin").selectOption("1");
     await page.locator("#ytUploadSort").selectOption("oldest");
+    assert.equal(await page.locator("#ytFilterCount").textContent(), "2");
     await page.locator("#ytSearch").fill("market");
     const titles = page.locator("#ytChannelFeeds .yt-feed-title");
     assert.deepEqual(await titles.allTextContents(), ["Market at cutoff", "Market latest"]);
     await page.locator("#ytSearch").fill("without date");
     assert.equal(await titles.count(), 0);
+    await categoryMenu(page);
     await Promise.all([
       page.waitForURL(/\/youtube\/markets$/),
       page.locator("#ytCategoryPages").getByRole("link", { name: /Markets/ }).click(),
     ]);
-    await page.locator("#ytRefresh").waitFor();
     await ready(page);
     assert.equal(await page.locator("#ytPublishedWithin").inputValue(), "1");
     assert.equal(await page.locator("#ytUploadSort").inputValue(), "oldest");
@@ -130,8 +140,9 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     }, "?category=crypto-stocks");
     await ready(page);
     assert.equal(await page.locator("#ytCategoryFilter").inputValue(), mix.id);
-    const library = page.locator("#ytLibrary");
-    await library.getByText("Continue Watching", { exact: true }).click();
+    await menu(page, "Library");
+    await page.getByRole("button", { name: "Continue Watching" }).click();
+    await page.getByRole("heading", { name: "Continue Watching" }).waitFor();
     await page.locator("#ytContinueWatching .yt-feed-card").click();
     await page.locator(`#ytPlayer[src*="embed/${videoId}"][src*="start=246"]`).waitFor();
     const cast = page.getByRole("link", { name: "Cast on YouTube" });
@@ -171,6 +182,7 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     await uploads.getByRole("button", { name: "Mark unwatched" }).click();
     await uploads.getByRole("button", { name: "Mark watched" }).waitFor();
     assert.equal(await uploads.getByRole("button", { name: "Remove saved" }).count(), 1);
+    await menu(page, "Filters");
     await page.locator("#ytViewingStatus").selectOption("completed");
     assert.equal(await card.count(), 0);
     await page.locator("#ytViewingStatus").selectOption("saved");
@@ -189,8 +201,10 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     await page.evaluate((at) => {
       localStorage.setItem("yt:visit:all", JSON.stringify({ since: at - 86400000, last: at - 60000 }));
     }, now);
+    await menu(page, "More");
     await page.getByRole("button", { name: "Refresh feeds" }).click();
     await ready(page);
+    await menu(page, "Library");
     await page.getByRole("link", { name: "Catch Me Up" }).click();
     await page.getByText("Cached summary · Cached briefing text", { exact: true }).waitFor();
     const windowLabel = await page.locator("#ytBriefingWindow").textContent();
@@ -413,6 +427,7 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     await ready(page);
     assert.match(await page.locator("#ytFeedStatus").textContent(), /Refresh feeds to try again/);
     failing = false;
+    await menu(page, "More");
     await page.getByRole("button", { name: "Refresh feeds" }).click();
     await page.locator(".yt-feed-card").first().waitFor();
     await ready(page);
@@ -515,26 +530,43 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.equal(await page.locator(".ytm-overlay").count(), 0);
   });
 
-  await t.test("phones can hide the filters, and the choice survives reload", async (t) => {
-    const page = await open(t);
+  await t.test("the menu bar keeps videos near the top and empty streams out of the way", async (t) => {
+    let quiet = true;
+    const page = await open(t, (url) => url.pathname === "/api/youtube/channels" && quiet
+      ? { body: { ...feed, videos: [videos[2]], live: [], upcoming: [] } } : undefined);
     await page.setViewportSize({ width: 390, height: 844 });
     await ready(page);
-    const controls = page.locator("#ytControls");
-    const toggle = page.locator("#ytControlsToggle");
-    assert.equal(await controls.isVisible(), true);
-    await page.getByRole("button", { name: "Hide filters" }).click();
-    assert.equal(await controls.isVisible(), false);
-    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    assert.equal(await page.locator("#ytFeedStatus").isVisible(), true);
-    await page.reload();
-    await ready(page);
-    assert.equal(await controls.isVisible(), false);
-    await page.setViewportSize({ width: 1024, height: 900 });
-    assert.equal(await controls.isVisible(), true, "wider screens always show the filters");
-    assert.equal(await toggle.isVisible(), false);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "Show filters" }).click();
-    assert.equal(await controls.isVisible(), true);
+    assert.equal(await page.locator("#yt-live").isVisible(), false);
+    assert.equal(await page.locator("#yt-upcoming").isVisible(), false);
+    const top = await page.locator("#ytChannelFeeds .yt-card").first().evaluate((node) => node.getBoundingClientRect().top);
+    assert.ok(top < 844 / 2, `first video starts at ${top}px`);
+
+    // One menu at a time; Escape and an outside tap both close it.
+    const opened = page.locator(".yt-menu[open]");
+    await menu(page, "Filters");
+    await menu(page, "More");
+    await page.waitForFunction(() => document.querySelectorAll(".yt-menu[open]").length === 1);
+    assert.equal(await page.locator('#ytJumpLinks a[href="#yt-upcoming"]').isVisible(), false);
+    await page.keyboard.press("Escape");
+    assert.equal(await opened.count(), 0);
+    await menu(page, "Filters");
+    await page.locator("#ytPageTitle").click();
+    assert.equal(await opened.count(), 0);
+
+    quiet = false;
+    await menu(page, "More");
+    await page.getByRole("button", { name: "Refresh feeds" }).click();
+    await page.locator("#yt-upcoming .yt-card").waitFor();
+    assert.equal(await page.locator("#yt-live").isVisible(), true);
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const name of ["Filters", "Library", "More"]) {
+        await menu(page, name);
+        const box = await page.locator(".yt-menu[open] .yt-menu-panel").first().boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width, `${name} fits at ${width}px`);
+        await page.keyboard.press("Escape");
+      }
+    }
   });
 
   await t.test("layouts fit phone, tablet and desktop widths", async (t) => {
@@ -616,6 +648,7 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.equal(await page.locator("#ytCategoryFilter").inputValue(), "tech");
     // The main page's remembered category is left alone.
     assert.equal(await page.evaluate(() => localStorage.getItem("yt:category")), null);
+    await menu(page, "Filters");
     await Promise.all([page.waitForURL(/\/youtube\/markets$/), page.locator("#ytCategoryFilter").selectOption("markets")]);
     await ready(page);
     assert.equal(await page.locator("#ytPageTitle").textContent(), "Markets");
@@ -627,11 +660,13 @@ test("YouTube page browser regressions", { skip: !fs.existsSync(chromium.executa
     assert.deepEqual(await page.locator("#ytCategoryPages a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
       ["/youtube-v2.html?category=all", "/youtube/markets", "/youtube/tech"]);
     assert.equal(await page.locator("#ytBackLink").isVisible(), false);
+    await menu(page, "Filters");
     await Promise.all([page.waitForURL(/\/youtube\/tech$/), page.locator("#ytCategoryFilter").selectOption("tech")]);
     await ready(page);
     assert.equal(await page.locator("#ytPageTitle").textContent(), "Technology");
     // "All" means all, even when the main page remembers a single category.
     await page.evaluate(() => localStorage.setItem("yt:category", "markets"));
+    await categoryMenu(page);
     await page.locator("#ytCategoryPages").getByRole("link", { name: "All", exact: true }).click();
     await page.waitForURL(/category=all$/);
     await ready(page);
