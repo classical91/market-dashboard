@@ -460,11 +460,16 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
     invalidation = atrValue != null && swingHigh - trigger > 2.5 * atrValue ? trigger + 1.5 * atrValue : swingHigh;
     const risk = invalidation - trigger;
     target = trigger - Math.max(range, 1.5 * risk);
+    // A wide range (weekly bars especially) can project below zero. Fall back
+    // to the 1.5R minimum, and to no target at all when even that is
+    // impossible: a price cannot go negative.
+    if (target <= 0) target = trigger - 1.5 * risk;
+    if (target <= 0) target = null;
   }
 
   const risk = Math.abs(trigger - invalidation);
-  const reward = Math.abs(target - trigger);
-  const rr = risk > 0 ? round2(reward / risk) : null;
+  const reward = target == null ? null : Math.abs(target - trigger);
+  const rr = risk > 0 && reward != null ? round2(reward / risk) : null;
 
   const atrPercent = atrValue != null && last > 0 ? (atrValue / last) * 100 : null;
   const riskLabel = atrPercent == null ? "Unknown" : atrPercent < 1.5 ? "Low" : atrPercent < 3.5 ? "Medium" : "High";
@@ -480,6 +485,7 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
   if (regime && (regime.label === "Volatile" || regime.modifiers?.includes("Volatile"))) {
     doNotTrade.push("Volatile regime — reduce size or skip");
   }
+  if (target == null) doNotTrade.push("No realistic target: the stop is too wide for a 1.5 risk/reward");
   if (rr != null && rr < 1.5) doNotTrade.push("Risk/reward below 1.5 at the marked levels");
 
   return {
@@ -489,7 +495,7 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
     price: roundPrice(last, last),
     trigger: roundPrice(trigger, last),
     invalidation: roundPrice(invalidation, last),
-    target: roundPrice(target, last),
+    target: target == null ? null : roundPrice(target, last),
     riskReward: rr,
     atr: roundPrice(atrValue, last),
     atrPercent: atrPercent != null ? round2(atrPercent) : null,
