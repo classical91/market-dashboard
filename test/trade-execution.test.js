@@ -238,3 +238,22 @@ test("the GPT brief carries the levels, cautions and both sides", async () => {
   assert.match(brief, /Bullish evidence:\n- /);
   assert.match(brief, /Relative strength vs BTC:/);
 });
+
+test("a pullback past an ATR stop is still a wait until the range itself breaks", () => {
+  const candles = series("4h", { step: 0 });
+  // One deep low makes the range wider than 2.5 ATR, so the stop is ATR-based.
+  candles[candles.length - 15].low = 80;
+  const at = (price) => buildExecution({ interval: "4h", screenerRow: screener({ price }), candles });
+  assert.ok(at(90).invalidation > 90, "price sits below the ATR stop");
+  assert.equal(at(90).priceStatus, "WAITING");
+  assert.equal(at(79).priceStatus, "INVALIDATED");
+});
+
+test("sub-cent tokens keep distinct levels", () => {
+  const candles = series("4h", { start: 0.0000123, step: 0, spread: 0.0000002 });
+  const plan = buildExecution({ interval: "4h", screenerRow: screener({ symbol: "PEPEUSDT", price: 0.0000123 }), candles });
+  assert.equal(plan.trigger, 0.0000125);
+  assert.equal(plan.invalidation, 0.0000121);
+  assert.ok(plan.atr > 0);
+  assert.match(TradeGpt.buildBrief({ price: 0.0000123 }), /Price: 0\.000012300/);
+});

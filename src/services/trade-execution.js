@@ -17,7 +17,8 @@ const { dropUnclosedCandle } = require("./signal-screener");
 const BENCHMARK = "BTCUSDT";
 // Same lookback as buildPlan's swing window, so "relative strength" and "the
 // levels" describe the same stretch of chart.
-const STRENGTH_BARS = 20;
+const LEVEL_BARS = 20;
+const STRENGTH_BARS = LEVEL_BARS;
 // Differences smaller than this (percentage points) read as "in line".
 const STRENGTH_FLAT_PP = 0.1;
 const CHART_BARS = 60;
@@ -30,12 +31,20 @@ function pctOf(part, whole) {
   return whole > 0 ? round2((part / whole) * 100) : null;
 }
 
-/** Where live price stands against the plan's levels. */
-function priceStatus(plan) {
+/**
+ * Where live price stands against the plan's levels.
+ *
+ * An ATR stop sits inside the range and only matters once the trigger has been
+ * hit, so price resting beyond it beforehand is still an ordinary wait. What
+ * voids a setup before its trigger is price leaving the far edge of the range.
+ */
+function priceStatus(plan, candles) {
   const { price, trigger, invalidation, target } = plan;
   if (![price, trigger, invalidation, target].every(Number.isFinite)) return "UNKNOWN";
   const side = plan.signal === "LONG" ? 1 : -1;
-  if ((price - invalidation) * side <= 0) return "INVALIDATED";
+  const range = dropUnclosedCandle(candles).slice(-LEVEL_BARS);
+  const farEdge = side === 1 ? Math.min(...range.map((c) => c.low)) : Math.max(...range.map((c) => c.high));
+  if ((price - farEdge) * side <= 0) return "INVALIDATED";
   if ((price - target) * side >= 0) return "TARGET_REACHED";
   if ((price - trigger) * side >= 0) return "TRIGGERED";
   return "WAITING";
@@ -61,6 +70,7 @@ function buildExecution({ interval, screenerRow, candles, market, context, fresh
     signal: screenerRow.signal,
     candles,
     price: screenerRow.price,
+    lookback: LEVEL_BARS,
     regime: regimeUsable ? market.regime : null,
     newsRisk: market ? market.newsRisk : { level: "unknown", available: false },
   });
@@ -78,7 +88,7 @@ function buildExecution({ interval, screenerRow, candles, market, context, fresh
     state: cautions.length ? "CAUTION" : "CLEAR",
     interval,
     direction: plan.signal === "LONG" ? "BULLISH" : "BEARISH",
-    priceStatus: priceStatus(plan),
+    priceStatus: priceStatus(plan, candles),
     price: plan.price,
     trigger: plan.trigger,
     invalidation: plan.invalidation,

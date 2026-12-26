@@ -427,7 +427,10 @@ function roundPrice(value, price) {
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
   const ref = Math.abs(Number(price) || n);
-  const digits = ref >= 1000 ? 1 : ref >= 100 ? 2 : ref >= 1 ? 4 : 6;
+  // Below a cent, six decimals would collapse a PEPE- or SHIB-sized trigger and
+  // stop onto the same number, so keep five significant digits instead.
+  const digits = ref >= 1000 ? 1 : ref >= 100 ? 2 : ref >= 1 ? 4 : ref >= 0.01 || ref === 0 ? 6
+    : Math.min(16, 4 - Math.floor(Math.log10(ref)));
   return Number(n.toFixed(digits));
 }
 
