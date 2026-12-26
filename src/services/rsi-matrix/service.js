@@ -109,7 +109,10 @@ function rsiFromCandles(candles, { length = RSI_LENGTH, now = Date.now(), tf } =
   );
   const value = series[series.length - 1];
   if (value == null || !Number.isFinite(value)) return { value: null, bars: closed.length, error: "RSI could not be computed" };
-  return { value: round2(value), bars: closed.length, lastBarClose: closed[closed.length - 1].closeTime, error: null };
+  // The bar before, so a reader can see whether momentum is rising or falling.
+  const before = series[series.length - 2];
+  const previous = Number.isFinite(before) ? round2(before) : null;
+  return { value: round2(value), previous, bars: closed.length, lastBarClose: closed[closed.length - 1].closeTime, error: null };
 }
 
 function createLimiter(max) {
@@ -235,7 +238,7 @@ class RsiMatrixService {
     if (error && instrument.provider === "dominance") {
       error = `Building history: ${result.bars}/${RSI_LENGTH + 1} consecutive ${TIMEFRAME_LABELS[tf]} bars sampled`;
     }
-    return { value: result.value, state: classifyRsi(result.value), bars: result.bars, error, freshness };
+    return { value: result.value, previous: result.previous ?? null, state: classifyRsi(result.value), bars: result.bars, error, freshness };
   }
 
   async _row(instrument, timeframes, opts) {
@@ -250,11 +253,13 @@ class RsiMatrixService {
       }),
     );
     const values = {};
+    const previous = {};
     const states = {};
     const errors = {};
     const freshness = {};
     for (const tf of timeframes) {
       values[tf] = cells[tf].value;
+      previous[tf] = cells[tf].previous ?? null;
       states[tf] = cells[tf].state;
       errors[tf] = cells[tf].error;
       freshness[tf] = cells[tf].freshness;
@@ -272,6 +277,7 @@ class RsiMatrixService {
       providerSymbol: instrument.providerSymbol,
       note: instrument.note || null,
       values,
+      previous,
       states,
       errors,
       average: avg.average,

@@ -26,6 +26,10 @@
 
     <div class="aia-notice" id="tc-notice" role="status" style="display:none"></div>
 
+    <!-- One macro line for the whole page: the regime and the next big release
+         are the same for every card, so they are stated once. -->
+    <div class="tc-market" id="tc-market" aria-label="Market regime and news risk" hidden></div>
+
     <div class="ps-toolbar tc-toolbar">
       <button class="aia-run-btn" type="button" id="tc-refresh-btn">Refresh</button>
       <label class="tc-sort-label" for="tc-sort">Sort</label>
@@ -89,7 +93,9 @@
           <li><strong>Star a setup in Pattern Scanner, or add it here.</strong> This page collects those saved symbol/timeframe pairs and reports the full state of each one. For trades that didn't come from a screener, search the top 30 tokens (or type any Binance USDT pair) above the cards and press Track.</li>
           <li><strong>Read the three engines separately.</strong> Directional bias is the environment, local extremes are where price sits inside it, and the pattern is the structure forming &mdash; they measure different things and are never merged.</li>
           <li><strong>Use the context strip for agreement, not instruction.</strong> ALIGNED, MIXED, CONFLICT, QUIET and PARTIAL describe whether the engines currently point the same way &mdash; PARTIAL means an engine is down and there is too little left to compare. Deciding what to do with any of it is yours.</li>
-          <li><strong>Hand a card to Analysis Trader (GPT).</strong> The &#129302; button at the foot of each card copies that card's bias, extremes, patterns, OI, RSI, evidence and data age as text, then opens the Analysis Trader custom GPT with it prefilled. If ChatGPT opens with an empty box, just paste &mdash; it's already on your clipboard. CoinGlass Super Chart opens that token's Binance perp chart on CoinGlass.</li>
+          <li><strong>Read For and Against before the levels.</strong> Evidence is sorted by which way each observation leans, measured against the card's own bias. It lists observations; it does not count votes or pick a winner.</li>
+          <li><strong>Use Execution &amp; risk to ask whether the idea is workable.</strong> Trigger, invalidation and target come from the last 20 closed candles and ATR on the card's own timeframe, using the same rules as the <a href="/decision.html">Decision Engine</a>. Cautions list what argues against acting on them: a news window, an opposing regime, a confirmed extreme the other way, stale data. "No cautions" means none of those checks objected, not that the trade is good.</li>
+          <li><strong>Hand a card to Analysis Trader (GPT).</strong> The &#129302; button at the foot of each card copies that card's bias, extremes, patterns, OI, RSI, evidence, levels and data age as text, then opens the Analysis Trader custom GPT with it prefilled. If ChatGPT opens with an empty box, just paste &mdash; it's already on your clipboard. CoinGlass Super Chart opens that token's Binance perp chart on CoinGlass.</li>
           <li><strong>Let the order do the triage.</strong> Attention sorting puts a pair that just moved above one that merely disagrees, and disagreement above agreement &mdash; CONFLICT is the reading worth stopping for, ALIGNED the least urgent thing a card can say. The filters narrow a long watchlist to the cards worth opening; neither decides anything about a trade, they only decide what you look at first.</li>
           <li><strong>Scan the CHANGED blocks first.</strong> They report what moved since the previous closed candle &mdash; a context state flipping, a bias check turning over, a divergence appearing. On a long watchlist this is what narrows fifteen pairs down to the few worth opening; the states below tell you where things stand, not what is new.</li>
           <li><strong>Check the DATA line before you trust the card.</strong> It reports how long ago the newest closed candle closed and how long ago each engine last recalculated. A card flagged STALE is showing evidence the feed or the cache has stopped advancing &mdash; the numbers are real, but they are not now.</li>
@@ -103,6 +109,8 @@
           <li><strong>Candle age is not the same as staleness.</strong> On a 4h card the newest closed candle is normally anything up to four hours old &mdash; that is the timeframe, not a fault. STALE appears only once the age runs past a whole bar plus half a bar of slack, which means the feed is behind rather than simply mid-bar.</li>
           <li><strong>No combined score.</strong> Averaging direction, exhaustion and structure into one number would hide exactly the disagreement worth seeing &mdash; a BULLISH bias beside a confirmed top is information, not an error.</li>
           <li><strong>Open interest and multi-timeframe RSI sit beside the three engines, not inside the context strip.</strong> OI says whether perp positions are opening or closing on the horizon matching the card (daily and weekly cards use 24H); RSI shows RSI 14 on each timeframe enabled on the <a href="/rsi-matrix.html">RSI Matrix</a>. Neither changes ALIGNED, MIXED or CONFLICT.</li>
+          <li><strong>Funding and long/short accounts are context, not a verdict.</strong> Funding is the rate per funding interval on the named venue; the account ratio counts accounts, not position size. Neither changes the context strip.</li>
+          <li><strong>Relative strength compares closed candles only.</strong> It is the pair's percentage move minus BTC's over the same candles, in percentage points. The regime and news line at the top applies to the whole page, and says so when it is running on placeholder data.</li>
           <li><strong>AI use: No.</strong> Every number here comes from the same fixed rules Directional Bias, Local Extremes, Pattern Scanner, Crypto Open Interest and the RSI Matrix already run; this page only assembles them.</li>
         </ul>
       </div>
@@ -185,8 +193,46 @@
         (bias.rsi != null || bias.adx != null
           ? '<div class="tc-row"><span class="tc-meta" style="margin-left:0">RSI ' + (bias.rsi == null ? '—' : bias.rsi) +
             ' · ADX ' + (bias.adx == null ? '—' : bias.adx) + '</span></div>'
-          : '')
+          : '') +
+        biasChecks(bias)
       );
+    }
+
+    // The six checks the score counts, so a 67 says which ones disagree.
+    function check(label, value, tone, title) {
+      if (value == null) return '';
+      return '<span class="tc-check tc-check--' + tone + '"' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' +
+        escapeHtml(label) + ' <b>' + escapeHtml(value) + '</b></span>';
+    }
+
+    function biasChecks(bias) {
+      function lean(value, up) { return value === up ? 'bull' : 'bear'; }
+      var html =
+        check('EMA 20/50', bias.emaStructure && bias.emaStructure.toLowerCase(), lean(bias.emaStructure, 'BULLISH')) +
+        check('EMA 200', bias.ema200 && bias.ema200.toLowerCase(), lean(bias.ema200, 'ABOVE'), 'Price against the 200-period EMA') +
+        check('VWAP', bias.vwap && bias.vwap.toLowerCase(), lean(bias.vwap, 'ABOVE'), 'Price against VWAP') +
+        check('MACD', bias.macd && bias.macd.toLowerCase(), lean(bias.macd, 'BULLISH')) +
+        check('Volume', bias.volume && bias.volume.toLowerCase(), bias.volume === 'CONFIRMED' ? 'info' : 'none',
+          'Above or below its 20-bar average. Volume supports whichever side is moving.');
+      return html ? '<div class="tc-checks">' + html + '</div>' : '';
+    }
+
+    // Secondary readings stay one tap away so the card keeps its shape. The
+    // open state survives sorting, filtering and Refresh.
+    var openDetails = {};
+    function details(card, key, rows) {
+      rows = rows.filter(function (row) { return row[1] != null; });
+      if (!rows.length) return '';
+      var id = card.symbol + '|' + card.interval + '|' + key;
+      return '<details class="tc-more" data-more="' + escapeHtml(id) + '"' + (openDetails[id] ? ' open' : '') + '>' +
+        '<summary>Details</summary><dl class="tc-metrics">' +
+        rows.map(function (row) {
+          return '<div' + (row[2] ? ' title="' + escapeHtml(row[2]) + '"' : '') + '><dt>' + escapeHtml(row[0]) + '</dt><dd>' + escapeHtml(row[1]) + '</dd></div>';
+        }).join('') + '</dl></details>';
+    }
+
+    function unit(value, suffix, signed) {
+      return value == null ? null : (signed && value > 0 ? '+' : '') + value + suffix;
     }
 
     function meter(side, score) {
@@ -200,7 +246,7 @@
       );
     }
 
-    function extremesSection(extremes) {
+    function extremesSection(extremes, card) {
       if (extremes.error) return '<div class="tc-muted">' + escapeHtml(extremes.error) + '</div>';
       var state = extremes.state || 'NONE';
       var label = extremes.dominant ? extremes.dominant.toUpperCase() + ' ' + state : state;
@@ -210,11 +256,16 @@
           '<span class="tc-pill ' + stateClass(state) + '">' + escapeHtml(label) + '</span>' +
           (extremes.setupType && extremes.setupType !== 'none'
             ? '<span class="tc-meta">' + escapeHtml(extremes.setupType) + '</span>' : '') +
-        '</div>'
+        '</div>' +
+        details(card, 'extremes', [
+          ['Z-score', unit((extremes.metrics || {}).zScore, ''), 'How many standard deviations price stretched from its mean'],
+          ['Volume climax', unit((extremes.metrics || {}).volumeRatio, '×'), 'Volume against its average on the climax bar'],
+          ['Swept level', (extremes.metrics || {}).sweptLevel == null ? null : fmtPrice(extremes.metrics.sweptLevel), 'Swing level price ran through and came back from']
+        ])
       );
     }
 
-    function patternsSection(patterns) {
+    function patternsSection(patterns, card) {
       if (patterns.error) return '<div class="tc-muted">' + escapeHtml(patterns.error) + '</div>';
       if (!patterns.pattern && !patterns.divergence) {
         return '<div class="tc-muted">No pattern or divergence detected right now.</div>';
@@ -231,7 +282,13 @@
           '<span class="tc-meta">' + escapeHtml(patterns.status || '—') +
           (patterns.patternScore != null ? ' · <span title="Shape score: how cleanly the pattern fits. Not a probability; the backtest found no link to the outcome.">shape ' + clampScore(patterns.patternScore) + '</span>' : '') + '</span></div>';
       }
-      return rows;
+      return rows + details(card, 'patterns', [
+        ['Width ratio', unit(patterns.widthRatio, ''), 'End width against start width; below 1 means it is narrowing'],
+        ['Impulse', unit(patterns.impulseReturnPct, '%', true), 'Move leading into the pattern'],
+        ['Volume ratio', unit(patterns.volumeRatio, '×'), 'Volume inside the pattern against the move before it'],
+        ['Divergence price Δ', unit(patterns.divergencePriceDeltaPct, '%', true), 'Price change between the two pivots'],
+        ['Divergence RSI Δ', unit(patterns.divergenceRsiDelta, ' pts', true), 'RSI change between the two pivots']
+      ]);
     }
 
     function fmtPct(value) {
@@ -269,26 +326,184 @@
           (oi.source ? ' · ' + escapeHtml(oi.source) : '') +
           (oi.spike ? ' · <strong class="tc-oi-spike">OI spike ' + escapeHtml(oi.spike.direction || '') + ' ' + fmtPct(oi.spike.changePct) + '</strong>' : '') +
           (stale ? ' · <span class="tc-data-reason">' + escapeHtml(oi.freshness.state) + (oi.freshness.reason ? ': ' + escapeHtml(oi.freshness.reason) : '') + '</span>' : '') +
-        '</span></div>'
+        '</span></div>' +
+        positioningRow(oi)
       );
+    }
+
+    // Who is paying to hold, and how accounts are split. Descriptive only:
+    // no crowding verdict is drawn from either number.
+    function positioningRow(oi) {
+      if (!oi.funding && !oi.longShort && !oi.positioningError) return '';
+      var f = oi.funding;
+      var ls = oi.longShort;
+      var side = f && (f.ratePct > 0 ? 'longs pay shorts' : f.ratePct < 0 ? 'shorts pay longs' : 'flat');
+      return '<dl class="tc-metrics"' + (oi.positioningError ? ' title="' + escapeHtml(oi.positioningError) + '"' : '') + '>' +
+        '<div' + (f && f.source ? ' title="' + escapeHtml(f.source) + ', per funding interval"' : '') + '><dt>Funding</dt><dd>' +
+          (f ? (f.ratePct > 0 ? '+' : '') + f.ratePct.toFixed(4) + '% · ' + side : 'Unavailable') + '</dd></div>' +
+        '<div' + (ls && ls.source ? ' title="' + escapeHtml(ls.source) + ', share of accounts, not position size"' : '') + '><dt>Long / short accounts</dt><dd>' +
+          (ls ? (ls.longPct != null && ls.shortPct != null ? ls.longPct.toFixed(1) + '% / ' + ls.shortPct.toFixed(1) + '%' : 'Ratio ' + ls.ratio) : 'Unavailable') + '</dd></div>' +
+      '</dl>';
     }
 
     // RSI 14 on every timeframe the RSI Matrix has enabled. A missing cell
     // shows its reason on hover rather than a zero.
+    var RSI_ARROWS = { rising: '↑', falling: '↓', flat: '→' };
+    var AGREEMENT_LABELS = {
+      ALL_BULLISH: 'All timeframes bullish', ALL_BEARISH: 'All timeframes bearish',
+      LEANS_BULLISH: 'Leaning bullish', LEANS_BEARISH: 'Leaning bearish',
+      NEUTRAL: 'All timeframes neutral', MIXED: 'Timeframes disagree'
+    };
+
+    function agreementRow(a) {
+      if (!a) return '';
+      return '<div class="tc-row tc-agreement"><strong>' + escapeHtml(AGREEMENT_LABELS[a.state] || a.state) + '</strong>' +
+        '<span class="tc-meta">' + a.bullish + ' bullish · ' + a.neutral + ' neutral · ' + a.bearish + ' bearish</span></div>';
+    }
+
     function rsiSection(r) {
       if (r.error) return '<div class="tc-muted">' + escapeHtml(r.error) + '</div>';
       var cells = (r.cells || []).map(function (c) {
         return '<div class="tc-rsi-cell tc-rsi--' + escapeHtml(c.state || 'none') + '"' + (c.error ? ' title="' + escapeHtml(c.error) + '"' : '') + '>' +
           '<div class="tc-extreme-label">' + escapeHtml(c.label) + '</div>' +
           '<div class="tc-rsi-value">' + (c.value == null ? '—' : c.value.toFixed(1)) + '</div>' +
+          (c.direction ? '<div class="tc-rsi-dir" title="' + (c.delta > 0 ? '+' : '') + c.delta + ' since the previous closed bar">' +
+            '<span aria-hidden="true">' + RSI_ARROWS[c.direction] + '</span> ' + c.direction + '</div>' : '') +
         '</div>';
       }).join('');
       var avg = r.average != null
         ? 'AVG ' + r.average.toFixed(1) + (r.averageState === 'mtf-overbought' ? ' · MTF overbought' : r.averageState === 'mtf-oversold' ? ' · MTF oversold' : '')
         : 'AVG — (' + (r.averageAvailable || 0) + '/' + (r.averageRequired || 0) + ' timeframes)';
-      return '<div class="tc-rsi">' + cells + '</div>' +
+      return agreementRow(r.agreement) + '<div class="tc-rsi">' + cells + '</div>' +
         '<div class="tc-row" style="margin-top:6px"><span class="tc-meta" style="margin-left:0">' + escapeHtml(avg) + '</span></div>';
     }
+
+    // For and against the card's own bias. With a neutral bias there is
+    // nothing to be for, so the two sides are simply named.
+    function evidenceSection(card) {
+      var sides = card.evidenceSides || { bullish: [], bearish: [] };
+      if (!sides.bullish.length && !sides.bearish.length) return '';
+      var bias = card.directionalBias.bias;
+      function column(side, title) {
+        var lines = sides[side];
+        return '<div class="tc-side tc-side--' + side + '"><div class="tc-side-label">' + title + '</div>' +
+          (lines.length
+            ? '<ul class="tc-evidence">' + lines.map(function (line) { return '<li>' + escapeHtml(line) + '</li>'; }).join('') + '</ul>'
+            : '<div class="tc-muted">Nothing right now</div>') + '</div>';
+      }
+      var html = bias === 'BULLISH' ? column('bullish', 'For bullish') + column('bearish', 'Against')
+        : bias === 'BEARISH' ? column('bearish', 'For bearish') + column('bullish', 'Against')
+        : column('bullish', 'Bullish') + column('bearish', 'Bearish');
+      return '<div class="tc-section"><div class="tc-section-label">Evidence</div><div class="tc-sides">' + html + '</div></div>';
+    }
+
+    function strengthSection(rs) {
+      if (!rs) return '';
+      var body;
+      if (rs.error) {
+        body = '<div class="tc-muted">' + escapeHtml(rs.error) + '</div>';
+      } else {
+        var label = rs.state === 'STRONGER' ? 'Stronger than BTC' : rs.state === 'WEAKER' ? 'Weaker than BTC' : 'In line with BTC';
+        var cell = function (name, w) {
+          return w ? '<div title="This pair ' + fmtPct(w.tokenPct) + ', BTC ' + fmtPct(w.btcPct) + '"><dt>' + name + '</dt><dd>' +
+            (w.diffPp > 0 ? '+' : '') + w.diffPp.toFixed(2) + ' pts</dd></div>' : '';
+        };
+        body = '<div class="tc-row"><strong class="tc-strength tc-strength--' + rs.state.toLowerCase().replace('_', '') + '">' + label + '</strong></div>' +
+          '<dl class="tc-metrics">' + cell('Last ' + escapeHtml(rs.interval) + ' candle', rs.last) +
+          (rs.window ? cell('Last ' + rs.window.bars + ' candles', rs.window) : '') + '</dl>';
+      }
+      return '<div class="tc-section"><div class="tc-section-label">Relative strength</div>' + body + '</div>';
+    }
+
+    // The Decision Engine's levels on this card's own timeframe. They describe
+    // where the bias would be confirmed or proven wrong, not what to do.
+    var PRICE_STATUS = {
+      WAITING: 'Trigger not reached', TRIGGERED: 'Past the trigger', INVALIDATED: 'Past invalidation',
+      TARGET_REACHED: 'Target already reached', UNKNOWN: 'Price unavailable'
+    };
+
+    function executionSection(ex) {
+      if (!ex) return '';
+      var body;
+      if (ex.error) {
+        body = '<div class="tc-muted">Levels unavailable: ' + escapeHtml(ex.error) + '</div>';
+      } else if (ex.state === 'NO_PLAN') {
+        body = '<div class="tc-muted">' + escapeHtml(ex.reason) + '</div>';
+      } else {
+        var count = ex.cautions.length;
+        var item = function (name, value, title) {
+          return '<div' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '><dt>' + name + '</dt><dd>' + value + '</dd></div>';
+        };
+        body = '<div class="tc-row"><span class="tc-pill ' + (count ? 'tc-pill--candidate' : 'tc-pill--confirmed') + '">' +
+            (count ? count + (count === 1 ? ' caution' : ' cautions') : 'No cautions') + '</span>' +
+            '<span class="tc-meta">' + PRICE_STATUS[ex.priceStatus] +
+              (ex.priceStatus === 'WAITING' && ex.triggerDistancePct != null ? ' · ' + fmtPct(ex.triggerDistancePct) + ' away' : '') + '</span></div>' +
+          '<dl class="tc-metrics tc-levels">' +
+            item('Trigger', fmtPrice(ex.trigger), '20-candle swing level that would confirm the bias') +
+            item('Invalidation', fmtPrice(ex.invalidation), 'Level that would prove the bias wrong') +
+            item('Target', fmtPrice(ex.target)) +
+            item('Risk / reward', ex.riskReward == null ? '—' : '1 : ' + ex.riskReward) +
+            item('ATR', ex.atrPercent == null ? '—' : ex.atrPercent + '% of price', 'Average candle range on this timeframe') +
+            item('Stop distance', (ex.riskPct == null ? '—' : ex.riskPct + '%') + (ex.stopAtr == null ? '' : ' · ' + ex.stopAtr + ' ATR'), 'Trigger to invalidation') +
+          '</dl>' +
+          (count ? '<ul class="tc-cautions">' + ex.cautions.map(function (line) { return '<li>' + escapeHtml(line) + '</li>'; }).join('') + '</ul>' : '');
+      }
+      return '<div class="tc-section"><div class="tc-section-label">Execution &amp; risk · ' + escapeHtml(ex.interval) + '</div>' + body + '</div>';
+    }
+
+    function chartLevels(card) {
+      var ex = card.execution;
+      if (!ex || ex.trigger == null) return [];
+      return [
+        { label: 'Target', price: ex.target, color: '#79f2c0' },
+        { label: 'Trigger', price: ex.trigger, color: '#73d7ff' },
+        { label: 'Invalidation', price: ex.invalidation, color: '#ff8b7b' }
+      ];
+    }
+
+    function chartLabel(card) {
+      var levels = chartLevels(card).map(function (level) { return level.label + ' ' + fmtPrice(level.price); });
+      return card.symbol + ' ' + card.interval + ' candles' + (levels.length ? '. ' + levels.join(', ') : '');
+    }
+
+    function trackedFor(addedAt) {
+      var ms = Date.now() - Date.parse(addedAt);
+      if (!(ms >= 0)) return '';
+      var hours = Math.floor(ms / 3600000);
+      var text = hours < 1 ? 'under 1h' : hours < 48 ? hours + 'h' : Math.floor(hours / 24) + 'd';
+      return '<span class="tc-tracked" title="Tracking since ' + escapeHtml(new Date(addedAt).toLocaleString()) + '">Tracked ' + text + '</span>';
+    }
+
+    var marketData = null;
+    function renderMarket() {
+      var el = document.getElementById('tc-market');
+      el.hidden = !marketData;
+      if (!marketData) return;
+      var r = marketData.regime;
+      var n = marketData.news;
+      var next = '';
+      if (n.next) {
+        next = n.next.title;
+        if (n.next.at) {
+          var min = Math.round((Date.parse(n.next.at) - Date.now()) / 60000);
+          var abs = Math.abs(min);
+          var span = abs < 60 ? abs + 'm' : Math.floor(abs / 60) + 'h ' + (abs % 60) + 'm';
+          next += min >= 0 ? ' in ' + span : ' released ' + span + ' ago';
+        } else {
+          next += ', time not published';
+        }
+      }
+      el.innerHTML =
+        '<span title="' + escapeHtml(r.summary) + '"><b>Regime</b> ' + escapeHtml(r.label) + ' ' + r.score + '/100' +
+          (r.volatility !== 'Unknown' ? ' · volatility ' + escapeHtml(r.volatility.toLowerCase()) : '') + '</span>' +
+        (r.degraded ? '<span class="tc-market-warn">' + (r.fallbackInputs.length
+          ? 'Placeholder data for ' + escapeHtml(r.fallbackInputs.join(', ')) + ', so do not rely on this score'
+          : 'No live regime inputs') + '</span>' : '') +
+        '<span class="tc-market-news tc-market-news--' + escapeHtml(n.level) + '" title="' + escapeHtml(n.reason) + '"><b>News risk</b> ' +
+          (n.available ? escapeHtml(n.level) + (next ? ' · ' + escapeHtml(next) : '') : 'unknown · live calendar unavailable') + '</span>';
+    }
+    // Keeps the countdown honest between refreshes.
+    setInterval(renderMarket, 30000);
 
     // Age of the data behind the card, not the age of the page load. Without
     // it a cached BULLISH 67 and a live one are indistinguishable, so a stale
@@ -378,8 +593,10 @@
             // evidence it summarises. The reasoning stays at the bottom.
             '<span class="tc-head-state tc-head-state--' + escapeHtml(String(context.state).toLowerCase()) + '">' +
               escapeHtml(context.state) + '</span></div>' +
-            '<span class="tc-price">' + fmtPrice(card.price) + '</span>' +
-            '<div class="tc-head-tools">' + chartLink(card.symbol, card.interval) +
+            '<span class="tc-price">' + fmtPrice(card.price) +
+              (card.change24hPct == null ? '' : ' <span class="tc-change24 tc-change24--' + (card.change24hPct > 0 ? 'up' : card.change24hPct < 0 ? 'down' : 'flat') + '">' +
+                fmtPct(card.change24hPct) + ' 24h</span>') + '</span>' +
+            '<div class="tc-head-tools">' + chartLink(card.symbol, card.interval) + trackedFor(card.addedAt) +
               changedBadge(card.changes) + freshnessBadge(card.freshness) +
               '<button class="tc-remove" type="button" data-role="remove" data-symbol="' + escapeHtml(card.symbol) +
                 '" data-interval="' + escapeHtml(card.interval) + '" aria-label="Remove ' + escapeHtml(card.symbol) + ' ' + escapeHtml(card.interval) +
@@ -389,19 +606,19 @@
           freshnessLine(card.freshness) +
           changesBlock(card.changes) +
           '<div class="tc-section"><div class="tc-section-label">Directional bias</div>' + biasSection(card.directionalBias) + '</div>' +
-          '<div class="tc-section"><div class="tc-section-label">Local extremes</div>' + extremesSection(card.extremes) + '</div>' +
-          '<div class="tc-section"><div class="tc-section-label">Pattern scanner</div>' + patternsSection(card.patterns) + '</div>' +
+          '<div class="tc-section"><div class="tc-section-label">Local extremes</div>' + extremesSection(card.extremes, card) + '</div>' +
+          '<div class="tc-section"><div class="tc-section-label">Pattern scanner</div>' + patternsSection(card.patterns, card) + '</div>' +
           (card.openInterest
             ? '<div class="tc-section"><div class="tc-section-label">Open interest (perps)</div>' + oiSection(card.openInterest) + '</div>'
             : '') +
           (card.rsi
             ? '<div class="tc-section"><div class="tc-section-label">RSI 14 · multi-timeframe</div>' + rsiSection(card.rsi) + '</div>'
             : '') +
-          (card.evidence && card.evidence.length
-            ? '<div class="tc-section"><div class="tc-section-label">Evidence</div><ul class="tc-evidence">' +
-              card.evidence.map(function (line) { return '<li>' + escapeHtml(line) + '</li>'; }).join('') + '</ul></div>'
-            : '') +
-          (card.chart ? '<canvas class="tc-chart" data-chart-index="' + index + '"></canvas>' : '') +
+          strengthSection(card.relativeStrength) +
+          evidenceSection(card) +
+          executionSection(card.execution) +
+          (card.chart ? '<canvas class="tc-chart" width="640" height="280" role="img" aria-label="' + escapeHtml(chartLabel(card)) +
+            '" data-chart-index="' + index + '"></canvas>' : '') +
           // Why it reads that way, under the evidence it is drawn from. The
           // state itself now lives in the head, so repeating it here would
           // just be the same word twice on one card.
@@ -510,6 +727,8 @@
     }
 
     function renderGrid() {
+      // Read before redrawing: the toggle event arrives too late for this.
+      grid.querySelectorAll('[data-more]').forEach(function (el) { openDetails[el.getAttribute('data-more')] = el.open; });
       var cards = visibleCards();
       renderedCards = cards;
       if (!currentCards.length) {
@@ -523,7 +742,7 @@
       grid.innerHTML = cards.map(renderCard).join('');
       grid.querySelectorAll('canvas[data-chart-index]').forEach(function (canvas) {
         var card = cards[Number(canvas.getAttribute('data-chart-index'))];
-        if (card && card.chart) PatternRender.drawChart(canvas, card.chart);
+        if (card && card.chart) PatternRender.drawChart(canvas, card.chart, chartLevels(card));
       });
     }
 
@@ -635,6 +854,8 @@
           if (version !== loadVersion) return;
           var cards = data.cards || [];
           render(cards, data.tagCounts || {});
+          marketData = data.market || null;
+          renderMarket();
           // "Page refreshed" rather than "updated": the data's own age lives
           // on each card and can be far older than this timestamp.
           var stale = data.stale || 0;

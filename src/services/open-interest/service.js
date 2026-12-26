@@ -475,10 +475,8 @@ class OpenInterestService {
       errors.push(`Price: ${err.message}`);
     }
 
-    const [funding, longShort] = await Promise.all([
-      this._firstAnswer(symbol, preferredId, "funding", errors),
-      this._firstAnswer(symbol, preferredId, "longShort", errors),
-    ]);
+    const { funding, longShort, errors: positioningErrors } = await this.positioning(symbol, { preferredId });
+    errors.push(...positioningErrors);
 
     return {
       symbol,
@@ -501,6 +499,19 @@ class OpenInterestService {
       errors,
       updatedAt: new Date(this._now()).toISOString(),
     };
+  }
+
+  /**
+   * Funding and long/short account ratio for one pair, without the detail
+   * view's history series. `preferredId` is the venue the pair's OI came from.
+   */
+  async positioning(symbol, { preferredId = null } = {}) {
+    const errors = [];
+    const [funding, longShort] = await Promise.all([
+      this._firstAnswer(symbol, preferredId, "funding", errors),
+      this._firstAnswer(symbol, preferredId, "longShort", errors),
+    ]);
+    return { funding, longShort, errors };
   }
 
   /** Funding / long-short from the row's venue first, then any other. */

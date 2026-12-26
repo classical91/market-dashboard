@@ -111,7 +111,9 @@
 
   // Minimal candlestick renderer with pattern trendlines and a dashed
   // divergence connector — geometry comes precomputed from the server.
-  function drawChart(canvas, chart) {
+  // `levels` (optional) is [{ label, price, color }], drawn as dashed lines.
+  function drawChart(canvas, chart, levels) {
+    levels = (levels || []).filter(function (level) { return isFinite(level.price) && level.price != null; });
     var ctx = canvas.getContext("2d");
     var W = canvas.width;
     var H = canvas.height;
@@ -132,6 +134,10 @@
         if (y > max) max = y;
       });
     }
+    levels.forEach(function (level) {
+      if (level.price < min) min = level.price;
+      if (level.price > max) max = level.price;
+    });
     var span = max - min || 1;
 
     function x(i) { return pad.left + (i / Math.max(1, n - 1)) * (W - pad.left - pad.right); }
@@ -184,6 +190,27 @@
         ctx.fill();
       });
     }
+
+    // Last, so a level is never hidden behind the candles it runs through.
+    ctx.font = "600 18px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    levels.forEach(function (level) {
+      var at = y(level.price);
+      ctx.strokeStyle = level.color;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, at);
+      ctx.lineTo(W - pad.right, at);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      var width = ctx.measureText(level.label).width + 12;
+      var labelY = Math.max(12, Math.min(H - 12, at));
+      ctx.fillStyle = "rgba(6, 6, 15, 0.85)";
+      ctx.fillRect(pad.left, labelY - 11, width, 22);
+      ctx.fillStyle = level.color;
+      ctx.fillText(level.label, pad.left + 6, labelY);
+    });
   }
 
   global.PatternRender = {

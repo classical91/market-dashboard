@@ -629,6 +629,7 @@ market-dashboard/
       local-extreme-engine.js  independent local top/bottom scoring
       screener-projections.js  reshapes one cached scan for either page
       trade-context.js    combines bias + extremes + patterns per tracked pair
+      trade-execution.js  Active Trades levels, cautions and strength against BTC
       trading/            Trading Lab engines (ported from TraderClaw)
         config.js         risk policy, kill-switch thresholds, live-mode gates
         round.js          Python-compatible half-to-even rounding
