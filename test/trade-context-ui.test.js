@@ -227,3 +227,18 @@ test("the filter controls are reachable by keyboard and state their selection", 
   assert.match(css, /\.tc-filter:focus-visible\s*\{[^}]*outline/s);
   assert.match(css, /\.tc-filter:disabled\s*\{/);
 });
+
+test("the GPT brief carries the levels, the evidence sides and the bias checks", () => {
+  const TradeGpt = require("../public/assets/js/trade-gpt.js");
+  const brief = TradeGpt.buildBrief({
+    symbol: "PEPEUSDT", interval: "15m", price: 0.0000123,
+    directionalBias: { bias: "BULLISH", score: 67, checks: [{ label: "MACD", detail: "below signal" }] },
+    evidence: ["a", "b"],
+    evidenceSides: { reference: "bullish", supporting: ["a"], opposing: ["b"], neutral: [], bullish: ["a"], bearish: ["b"] },
+    execution: { state: "WAITING", direction: "bullish", trigger: 0.0000125, invalidation: 0.0000121, target: 0.0000131, riskReward: 1.5, riskPercent: 3.2, atrPercent: 2 },
+  });
+  assert.match(brief, /MACD below signal/);
+  assert.match(brief, /supporting the bullish bias:\n- a\nEvidence opposing it:\n- b/);
+  assert.match(brief, /Trigger 0\.000012500 · Invalidation 0\.000012100/);
+  assert.match(brief, /News and market regime were not checked/);
+});

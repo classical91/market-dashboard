@@ -29,7 +29,8 @@
     if (px == null || !isFinite(px)) return "—";
     if (px >= 1000) return Number(px).toFixed(2);
     if (px >= 1) return Number(px).toFixed(4);
-    return Number(px).toFixed(6);
+    if (px >= 0.01 || px <= 0) return Number(px).toFixed(6);
+    return Number(px).toFixed(Math.min(16, 4 - Math.floor(Math.log10(px))));
   }
 
   function biasLines(bias) {
@@ -38,6 +39,9 @@
     var lines = ["- " + (bias.bias || "—") + " (score " + (bias.score == null ? "—" : bias.score) + "/100)"];
     if (bias.trendRegime) lines.push("- Trend regime: " + bias.trendRegime);
     if (bias.rsi != null || bias.adx != null) lines.push("- RSI " + num(bias.rsi, 1) + " · ADX " + num(bias.adx, 1));
+    if (bias.checks && bias.checks.length) {
+      lines.push("- Checks: " + bias.checks.map(function (c) { return c.label + " " + c.detail; }).join(" | "));
+    }
     return lines;
   }
 
@@ -89,6 +93,29 @@
     return lines.length ? lines : ["- unavailable"];
   }
 
+  function evidenceLines(card) {
+    var sides = card.evidenceSides;
+    if (!sides) return ["Evidence:"].concat(card.evidence.map(function (line) { return "- " + line; }));
+    function group(title, lines) {
+      return [title + ":"].concat(lines.length ? lines.map(function (line) { return "- " + line; }) : ["- none"]);
+    }
+    var out = sides.reference
+      ? group("Evidence supporting the " + sides.reference + " bias", sides.supporting).concat(group("Evidence opposing it", sides.opposing))
+      : group("Bullish evidence", sides.bullish).concat(group("Bearish evidence", sides.bearish));
+    return sides.neutral.length ? out.concat(group("Evidence leaning neither way", sides.neutral)) : out;
+  }
+
+  function executionLines(plan) {
+    if (plan.error) return ["- unavailable: " + plan.error];
+    if (plan.state === "NO_BIAS") return ["- " + plan.note];
+    return [
+      "- " + plan.direction + " side · " + plan.state,
+      "- Trigger " + price(plan.trigger) + " · Invalidation " + price(plan.invalidation) + " · Target " + price(plan.target),
+      "- Risk/reward 1:" + num(plan.riskReward) + " (target is set to at least 1.5x risk) · Risk " + num(plan.riskPercent) + "% · ATR 14 " + num(plan.atrPercent) + "%",
+      "- News and market regime were not checked",
+    ];
+  }
+
   /* Plain text, one labelled block per engine, so the GPT sees the same
      separation the card draws and can't mistake one engine for the verdict. */
   function buildBrief(card) {
@@ -108,8 +135,9 @@
     if (card.openInterest) out = out.concat(["", "Open interest (perps):"], oiLines(card.openInterest));
     if (card.rsi) out = out.concat(["", "RSI 14 multi-timeframe:"], rsiLines(card.rsi));
     if (card.evidence && card.evidence.length) {
-      out = out.concat(["", "Evidence:"], card.evidence.map(function (line) { return "- " + line; }));
+      out = out.concat([""], evidenceLines(card));
     }
+    if (card.execution) out = out.concat(["", "Execution & risk levels:"], executionLines(card.execution));
     out.push("", "Context: " + (context.state || "—") + (context.summary ? " — " + context.summary : ""));
     if (card.errors && card.errors.length) out.push("Engine errors: " + card.errors.join("; "));
     out.push("", "Captured " + new Date().toISOString());

@@ -309,6 +309,29 @@
 .tc-evidence { margin: 0; padding-left: 16px; color: #c9d4e8; font-size: 12px; line-height: 1.7; }
 .tc-evidence li::marker { color: #4da3ff; }
 
+.tc-evidence-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tc-evidence-group { min-width: 0; }
+.tc-evidence-sides + .tc-evidence-group { margin-top: 8px; }
+.tc-evidence-title { color: #97a6bf; font-size: 11px; font-weight: 700; }
+.tc-evidence-title--for { color: #79f2c0; }
+.tc-evidence-title--against { color: #ff8b7b; }
+
+.tc-details { margin-top: 6px; color: #a8b6cf; font-size: 11px; }
+.tc-details summary { padding: 4px 0; cursor: pointer; }
+.tc-details summary:focus-visible { outline: 2px solid #73d7ff; outline-offset: 2px; }
+.tc-checks { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.tc-check { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; }
+.tc-check-detail { color: #97a6bf; }
+.tc-check b { color: #b8c2d4; text-transform: capitalize; }
+.tc-check--bullish b { color: #00e676; }
+.tc-check--bearish b { color: #ff6b80; }
+
+.tc-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.tc-level b { display: block; color: #edf3ff; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tc-level--stop b { color: #ff8b7b; }
+.tc-level--target b { color: #79f2c0; }
+.tc-levels-note { margin-top: 8px; font-size: 11px; }
+
 /* The context strip is the only synthesis on the card, and it says whether
    the engines agree — never what to do about it. */
 .tc-context {
