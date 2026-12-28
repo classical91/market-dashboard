@@ -34,18 +34,21 @@ function pctOf(part, whole) {
 /**
  * Where live price stands against the plan's levels.
  *
- * An ATR stop sits inside the range and only matters once the trigger has been
- * hit, so price resting beyond it beforehand is still an ordinary wait. What
- * voids a setup before its trigger is price leaving the far edge of the range.
+ * The invalidation level only applies once the trigger has been hit. In a wide
+ * range it is an ATR stop sitting INSIDE the range, where price routinely waits
+ * before any trigger, so being beyond it is still an ordinary wait. What voids
+ * a setup before its trigger is breaking the far edge of the range.
  */
 function priceStatus(plan, candles) {
-  const { price, trigger, invalidation, target } = plan;
-  if (![price, trigger, invalidation, target].every(Number.isFinite)) return "UNKNOWN";
-  const side = plan.signal === "LONG" ? 1 : -1;
+  const { price, trigger, target } = plan;
+  const long = plan.signal === "LONG";
   const range = dropUnclosedCandle(candles).slice(-LEVEL_BARS);
-  const farEdge = side === 1 ? Math.min(...range.map((c) => c.low)) : Math.max(...range.map((c) => c.high));
-  if ((price - farEdge) * side <= 0) return "INVALIDATED";
-  if ((price - target) * side >= 0) return "TARGET_REACHED";
+  const farEdge = long ? Math.min(...range.map((c) => c.low)) : Math.max(...range.map((c) => c.high));
+  if (![price, trigger, farEdge].every(Number.isFinite)) return "UNKNOWN";
+  const side = long ? 1 : -1;
+  if ((price - farEdge) * side < 0) return "RANGE_BROKEN";
+  // A plan can have no target: see buildPlan.
+  if (target != null && (price - target) * side >= 0) return "TARGET_REACHED";
   if ((price - trigger) * side >= 0) return "TRIGGERED";
   return "WAITING";
 }

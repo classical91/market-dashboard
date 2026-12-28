@@ -184,8 +184,15 @@ test("Active Trades removal and responsive cards", { skip: !executablePath && "C
     assert.match(market, /Placeholder data for SPY/);
     assert.match(market, /<b>CPI<\/b> in 3[12]m/, "titles are escaped and counted down to");
 
+    // Diagnostics start folded, and say what they hold before being opened.
+    assert.equal(await xrp.locator("details[open]").count(), 0);
+    assert.equal(await xrp.getByText("price below", { exact: true }).isVisible(), false);
+    const checks = xrp.locator("summary", { hasText: "Checks: 1 bullish · 4 bearish" });
+    await checks.click();
+    assert.equal(await xrp.getByText("price below", { exact: true }).isVisible(), true);
+
     // An opened Details block stays open when the grid is redrawn.
-    await xrp.locator("summary").first().click();
+    await xrp.locator("summary", { hasText: /^Details$/ }).first().click();
     await page.locator("#tc-sort").selectOption("symbol");
     assert.equal(await xrp.getByText("Swept level").isVisible(), true);
   });
