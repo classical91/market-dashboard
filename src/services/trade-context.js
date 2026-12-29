@@ -52,7 +52,7 @@ function titleCase(value) {
  * Directional bias from the screener row, or an error placeholder. The score
  * is passed through untouched — it is the screener's own confluence count.
  */
-function buildDirectionalBias(row) {
+function buildDirectionalBias(row, interval) {
   if (!row || row.error) {
     return { bias: null, score: null, trendRegime: null, error: (row && row.error) || "Directional bias unavailable" };
   }
@@ -71,6 +71,9 @@ function buildDirectionalBias(row) {
     vwap: checks.vwap,
     macd: checks.macd,
     volume: checks.volume,
+    // The screener's VWAP resets daily, so on a weekly card price is only
+    // compared with that one bar's own typical price.
+    vwapSingleBar: interval === "1W",
   };
 }
 
@@ -174,7 +177,8 @@ function buildEvidenceSides({ directionalBias, extremes, patterns, openInterest 
       sides[direction].push(line);
     }
   };
-  if (!extremes.error && extremes.dominant) {
+  // Same rule as classifyContext: a side whose state is NONE is not a read.
+  if (!extremes.error && extremes.dominant && extremes.state && extremes.state !== "NONE") {
     for (const reason of extremes.reasons || []) add(EXTREME_DIRECTION[extremes.dominant], reason);
   }
   if (patterns.divergence) add(patterns.divergenceBias, `${patterns.divergence} divergence`);
@@ -183,7 +187,7 @@ function buildEvidenceSides({ directionalBias, extremes, patterns, openInterest 
   const { emaStructure, ema200, vwap, macd } = directionalBias;
   if (emaStructure) add(emaStructure.toLowerCase(), `EMA 20 ${emaStructure === "BULLISH" ? "above" : "below"} EMA 50`);
   if (ema200) add(ema200 === "ABOVE" ? "bullish" : "bearish", `Price ${ema200.toLowerCase()} EMA 200`);
-  if (vwap) add(vwap === "ABOVE" ? "bullish" : "bearish", `Price ${vwap.toLowerCase()} VWAP`);
+  if (vwap) add(vwap === "ABOVE" ? "bullish" : "bearish", `Price ${vwap.toLowerCase()} VWAP${directionalBias.vwapSingleBar ? " (this bar only)" : ""}`);
   if (macd) add(macd.toLowerCase(), `MACD ${macd.toLowerCase()}`);
 
   const oiState = openInterest && !openInterest.error && openInterest.state;
@@ -428,7 +432,7 @@ function buildRsi(row) {
 function buildCard({
   item, screenerRow, patternRow, oiRow, rsiRow, positioning, candles, dayCandles, benchmarkCandles, market = null, now = Date.now(),
 }) {
-  const directionalBias = buildDirectionalBias(screenerRow);
+  const directionalBias = buildDirectionalBias(screenerRow, item.interval);
   const extremes = buildExtremes(screenerRow);
   const patterns = buildPatterns(patternRow);
   // Undefined when the engine isn't wired in at all, so the page omits the
@@ -608,7 +612,8 @@ class TradeContextService {
     const marketPromise = this._marketState();
     const cards = await Promise.all(items.map(async (item) => {
       const [screener, pattern, oi, rsi, candles, dayCandles, benchmarkCandles] = await Promise.allSettled([
-        this._screener.scanToken(item.symbol, item.interval, undefined, { force }),
+        // Shares one candle download with the levels and relative strength below.
+        this._screener.scanToken(item.symbol, item.interval, undefined, { force, shareCandles: true }),
         this._patterns.scanToken(item.symbol, item.interval, { force }),
         this._openInterest ? this._openInterestFor(item.symbol, force) : undefined,
         this._rsi ? this._rsi.tokenRow(item.symbol) : undefined,

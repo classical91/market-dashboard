@@ -476,18 +476,6 @@
 .tc-change24--flat { color: #8892a6; }
 .tc-tracked { color: #8892a6; font-size: 11px; }
 
-.tc-checks { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-.tc-check {
-  padding: 2px 6px;
-  border: 1px solid rgba(137, 146, 166, 0.25);
-  border-radius: 5px;
-  color: #a8b6cf;
-  font-size: 10px;
-}
-.tc-check--bull b { color: #00e676; }
-.tc-check--bear b { color: #ff6b80; }
-.tc-check--info b { color: #73d7ff; }
-
 .tc-more { margin-top: 8px; }
 .tc-more summary { width: fit-content; color: #88c7ff; font-size: 11px; cursor: pointer; }
 .tc-more summary:focus-visible { outline: 2px solid #88c7ff; outline-offset: 3px; }

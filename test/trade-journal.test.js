@@ -138,3 +138,10 @@ test("remove deletes an entry and persists across instances", () => {
   assert.equal(second.list().length, 1);
   assert.equal(second.list()[0].id, kept.id);
 });
+
+test("a plan with no target is journaled without one, not as target 0", () => {
+  const item = makeService().log(sampleEntry({ plan: { trigger: 40, invalidation: 190, target: null, riskReward: null } }));
+  assert.equal(item.plan.target, null);
+  assert.equal(item.plan.riskReward, null);
+  assert.equal(item.plan.trigger, 40);
+});

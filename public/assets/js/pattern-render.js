@@ -194,7 +194,10 @@
     // Last, so a level is never hidden behind the candles it runs through.
     ctx.font = "600 18px system-ui, sans-serif";
     ctx.textBaseline = "middle";
-    levels.forEach(function (level) {
+    // Top to bottom, so labels of levels that sit close together are pushed
+    // apart instead of printed over each other. The lines stay at their price.
+    var lowest = -Infinity;
+    levels.slice().sort(function (a, b) { return b.price - a.price; }).forEach(function (level, i) {
       var at = y(level.price);
       ctx.strokeStyle = level.color;
       ctx.lineWidth = 1.5;
@@ -205,7 +208,8 @@
       ctx.stroke();
       ctx.setLineDash([]);
       var width = ctx.measureText(level.label).width + 12;
-      var labelY = Math.max(12, Math.min(H - 12, at));
+      var labelY = Math.max(12, lowest + 24, Math.min(H - 12 - 24 * (levels.length - 1 - i), at));
+      lowest = labelY;
       ctx.fillStyle = "rgba(6, 6, 15, 0.85)";
       ctx.fillRect(pad.left, labelY - 11, width, 22);
       ctx.fillStyle = level.color;

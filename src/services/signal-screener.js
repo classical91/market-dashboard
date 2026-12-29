@@ -281,13 +281,19 @@ class SignalScreenerService {
     };
   }
 
-  async scanToken(symbol, interval, minChecks, { force } = {}) {
+  // `shareCandles` is for callers that read getCandles() for the same pair at
+  // the same time: the scan then joins that download instead of repeating it.
+  async scanToken(symbol, interval, minChecks, { force, shareCandles = false } = {}) {
     const binanceInterval = INTERVAL_MAP[interval];
     if (!binanceInterval) return { symbol, error: `Unsupported interval "${interval}"` };
     const resolvedMinChecks = minChecks ?? this._options.minChecks;
     const key = `signal-screener:${symbol}:${interval}:${resolvedMinChecks}`;
     const load = async () => {
-      const candles = await this._fetchKlines(symbol, binanceInterval, interval);
+      // Always a fresh download, never the cached snapshot, so a new scan is
+      // not computed from candles that are already part-way through their TTL.
+      const candles = shareCandles
+        ? await this.getCandles(symbol, interval, { force: true })
+        : await this._fetchKlines(symbol, binanceInterval, interval);
       const livePrice = candles.length ? candles[candles.length - 1].close : null;
       const result = this._computeSignal(dropUnclosedCandle(candles), resolvedMinChecks, interval);
       // Signal checks confirm on closed candles, but the displayed price
@@ -376,8 +382,9 @@ class SignalScreenerService {
     // concurrent refresh across all live-research runners. A zero-TTL refresh
     // key is never retained after loading; the ordinary key receives the new
     // finalized payload for other readers.
-    if (force) return this._cache.getOrLoad(`${key}:forced-refresh`, 0, load);
-    return this._cache.getOrLoad(key, this._cacheMs, load);
+    const refresh = () => this._cache.getOrLoad(`${key}:forced-refresh`, 0, load);
+    // An ordinary read that misses the cache joins a refresh already running.
+    return force ? refresh() : this._cache.getOrLoad(key, this._cacheMs, refresh);
   }
 }
 

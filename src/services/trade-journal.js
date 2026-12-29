@@ -16,6 +16,8 @@ function toBool(value) {
 }
 
 function cleanNumber(value) {
+  // Number(null) is 0, which would journal a plan with no target as "target 0".
+  if (value == null) return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }

@@ -634,7 +634,9 @@
   function price(value) {
     if (typeof value !== "number" || !isFinite(value)) return null;
     var abs = Math.abs(value);
-    var digits = abs >= 1000 ? 0 : abs >= 1 ? 2 : 6;
+    // Below a cent, five significant digits: six decimals would flatten a
+    // PEPE-sized trigger and stop onto the same number.
+    var digits = abs >= 1000 ? 0 : abs >= 1 ? 2 : abs >= 0.01 || abs === 0 ? 6 : Math.min(16, 4 - Math.floor(Math.log10(abs)));
     return value.toLocaleString(undefined, { maximumFractionDigits: digits });
   }
 
