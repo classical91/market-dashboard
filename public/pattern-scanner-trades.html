@@ -212,7 +212,7 @@
       return details(card, 'bias', [
         ['EMA 20/50', word(bias.emaStructure), '20-period EMA against the 50-period EMA'],
         ['EMA 200', bias.ema200 && 'price ' + word(bias.ema200)],
-        ['VWAP', bias.vwap && 'price ' + word(bias.vwap) + (bias.vwapSingleBar ? ' (this bar only)' : '')],
+        ['VWAP', bias.vwap && 'price ' + word(bias.vwap)],
         ['MACD', word(bias.macd), 'MACD line against its signal line'],
         ['RSI 50', bias.rsi == null ? null : bias.rsi > 50 ? 'above' : bias.rsi < 50 ? 'below' : 'at 50'],
         ['Volume', word(bias.volume), 'Above or below its 20-bar average']

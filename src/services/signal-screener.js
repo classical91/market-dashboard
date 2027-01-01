@@ -95,6 +95,7 @@ function macd(closes, fastLen, slowLen, signalLen) {
 }
 
 function vwapPeriodKey(openTime, anchor) {
+  if (anchor === "year") return new Date(openTime).getUTCFullYear();
   if (anchor === "month") {
     const d = new Date(openTime);
     return d.getUTCFullYear() * 12 + d.getUTCMonth();
@@ -127,6 +128,14 @@ function vwapSeries(candles, anchor = "day") {
     out[i] = cumV > 0 ? cumPV / cumV : null;
   }
   return out;
+}
+
+// The reset period has to span many bars, or VWAP collapses to the bar's own
+// typical price: a day on intraday candles, a month on daily ones, and a year
+// on anything slower.
+function vwapAnchorFor(interval) {
+  if (interval === "1D") return "month";
+  return ["3D", "1W", "1M", "3M"].includes(interval) ? "year" : "day";
 }
 
 function adxSeries(candles, length) {
@@ -227,9 +236,7 @@ class SignalScreenerService {
 
     const rsiSeries = rsi(closes, this._options.rsiLen);
     const { macdLine, signalLine } = macd(closes, this._options.macdFast, this._options.macdSlow, this._options.macdSignal);
-    // A daily VWAP reset is a no-op on 1D candles (one bar = one reset), so
-    // anchor to the calendar month there instead — see vwapSeries' comment.
-    const vwap = vwapSeries(candles, interval === "1D" ? "month" : "day");
+    const vwap = vwapSeries(candles, vwapAnchorFor(interval));
     const ema20 = ema(closes, 20);
     const ema50 = ema(closes, 50);
     const ema200 = ema(closes, 200);
@@ -388,4 +395,4 @@ class SignalScreenerService {
   }
 }
 
-module.exports = { SignalScreenerService, DEFAULT_TOKENS, INTERVAL_MAP, dropUnclosedCandle, rsi, ema, macd, vwapSeries, adxSeries };
+module.exports = { SignalScreenerService, DEFAULT_TOKENS, INTERVAL_MAP, dropUnclosedCandle, rsi, ema, macd, vwapSeries, vwapAnchorFor, adxSeries };

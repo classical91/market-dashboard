@@ -52,7 +52,7 @@ function titleCase(value) {
  * Directional bias from the screener row, or an error placeholder. The score
  * is passed through untouched — it is the screener's own confluence count.
  */
-function buildDirectionalBias(row, interval) {
+function buildDirectionalBias(row) {
   if (!row || row.error) {
     return { bias: null, score: null, trendRegime: null, error: (row && row.error) || "Directional bias unavailable" };
   }
@@ -71,9 +71,6 @@ function buildDirectionalBias(row, interval) {
     vwap: checks.vwap,
     macd: checks.macd,
     volume: checks.volume,
-    // The screener's VWAP resets daily, so on a weekly card price is only
-    // compared with that one bar's own typical price.
-    vwapSingleBar: interval === "1W",
   };
 }
 
@@ -187,7 +184,7 @@ function buildEvidenceSides({ directionalBias, extremes, patterns, openInterest 
   const { emaStructure, ema200, vwap, macd } = directionalBias;
   if (emaStructure) add(emaStructure.toLowerCase(), `EMA 20 ${emaStructure === "BULLISH" ? "above" : "below"} EMA 50`);
   if (ema200) add(ema200 === "ABOVE" ? "bullish" : "bearish", `Price ${ema200.toLowerCase()} EMA 200`);
-  if (vwap) add(vwap === "ABOVE" ? "bullish" : "bearish", `Price ${vwap.toLowerCase()} VWAP${directionalBias.vwapSingleBar ? " (this bar only)" : ""}`);
+  if (vwap) add(vwap === "ABOVE" ? "bullish" : "bearish", `Price ${vwap.toLowerCase()} VWAP`);
   if (macd) add(macd.toLowerCase(), `MACD ${macd.toLowerCase()}`);
 
   const oiState = openInterest && !openInterest.error && openInterest.state;
@@ -432,7 +429,7 @@ function buildRsi(row) {
 function buildCard({
   item, screenerRow, patternRow, oiRow, rsiRow, positioning, candles, dayCandles, benchmarkCandles, market = null, now = Date.now(),
 }) {
-  const directionalBias = buildDirectionalBias(screenerRow, item.interval);
+  const directionalBias = buildDirectionalBias(screenerRow);
   const extremes = buildExtremes(screenerRow);
   const patterns = buildPatterns(patternRow);
   // Undefined when the engine isn't wired in at all, so the page omits the
