@@ -309,6 +309,8 @@ test("a bearish plan never targets a price at or below zero", () => {
   const fallback = plan(45); // range 56 projects to -11; 1.5R does not
   assert.ok(fallback.target > 0);
   assert.equal(fallback.riskReward, 1.5);
+  assert.ok(fallback.doNotTrade.some((c) => /not a chart level/.test(c)), "the fallback says what it is");
+  assert.ok(!plan(95).doNotTrade.some((c) => /not a chart level/.test(c)), "an ordinary projected target does not");
 
   const candles = series("1W", { step: 0 }).map((c) => ({ ...c, high: 190, low: 40 }));
   const none = buildExecution({ interval: "1W", screenerRow: screener({ signal: "SHORT", price: 100 }), candles, market: null });

@@ -451,6 +451,7 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
   let trigger;
   let invalidation;
   let target;
+  let minimumTarget = false;
   if (signal === "LONG") {
     trigger = swingHigh;
     // Structure stop at the swing low, but never further than 2.5 ATR from
@@ -467,7 +468,10 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
     // to the 1.5R minimum, and to no target at all when even that is
     // impossible: a price cannot go negative.
     // Judged on the rounded level, so a sliver above zero cannot display as 0.
-    if (roundPrice(target, last) <= 0) target = trigger - 1.5 * risk;
+    if (roundPrice(target, last) <= 0) {
+      target = trigger - 1.5 * risk;
+      minimumTarget = true;
+    }
     if (roundPrice(target, last) <= 0) target = null;
   }
 
@@ -490,6 +494,8 @@ function buildPlan({ symbol, signal, candles, price, regime, newsRisk, lookback 
     doNotTrade.push("Volatile regime — reduce size or skip");
   }
   if (target == null) doNotTrade.push("No realistic target: the stop is too wide for a 1.5 risk/reward");
+  // Otherwise it reads like every other target, which projects the chart range.
+  else if (minimumTarget) doNotTrade.push("Target is only 1.5x the risk, not a chart level: the range projects below zero");
   if (rr != null && rr < 1.5) doNotTrade.push("Risk/reward below 1.5 at the marked levels");
 
   return {

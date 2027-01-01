@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 
-const { rsi, ema, macd, vwapSeries, adxSeries, dropUnclosedCandle, SignalScreenerService } = require("../src/services/signal-screener");
+const { rsi, ema, macd, vwapSeries, vwapAnchorFor, adxSeries, dropUnclosedCandle, SignalScreenerService } = require("../src/services/signal-screener");
 const { MemoryCache } = require("../src/services/cache");
 
 test("ema converges to a constant series' value", () => {
@@ -53,6 +53,19 @@ test("vwapSeries with anchor='month' does not reset on daily candles", () => {
   const monthAnchored = vwapSeries(candles, "month");
   assert.equal(dayAnchored[2], 100, "day anchor collapses to the last bar's own typical price");
   assert.ok(monthAnchored[2] < 100, "month anchor should still be dragged down by the earlier bars");
+});
+
+test("every scanned interval gets a VWAP spanning more than one bar", () => {
+  const DAY = 86400000;
+  const steps = { "15m": DAY / 96, "1h": DAY / 24, "4h": DAY / 6, "12h": DAY / 2, "1D": DAY, "3D": 3 * DAY, "1W": 7 * DAY, "1M": 30 * DAY };
+  for (const [interval, step] of Object.entries(steps)) {
+    // Ends mid-year, mid-month and late in the day, clear of any reset.
+    const end = Date.UTC(2026, 6, 20, 23, 0);
+    const candles = Array.from({ length: 5 }, (_, i) => ({ openTime: end - (4 - i) * step, high: 10 * (i + 1), low: 10 * (i + 1), close: 10 * (i + 1), volume: 1 }));
+    assert.ok(vwapSeries(candles, vwapAnchorFor(interval))[4] < 50, `${interval} VWAP is not just the last bar`);
+  }
+  assert.equal(vwapAnchorFor("4h"), "day");
+  assert.equal(vwapAnchorFor("1D"), "month");
 });
 
 test("adxSeries returns null until warmed up, then a finite number", () => {
